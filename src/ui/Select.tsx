@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CLASSES, GUIDE, INVESTIGATORS, PCARDS, type Cls } from '../data/data'
 import type { Difficulty } from '../engine/types'
-import type { Party } from '../store'
+import { deckById, deleteDeck, type Party } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
@@ -85,6 +85,15 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 		if (has >= 0) setParty({ ...party, members: party.members.filter((_, i) => i !== has), lead: 0 })
 		else if (party.members.length < 4) setParty({ ...party, members: [...party.members, { code, deck: null }] })
 	}
+	const removeDeck = (id: string | null) => {
+		const deck = deckById(id)
+		if (!deck || !confirm(`Delete “${deck.name}” from your saved decks?`)) return
+		if (!deleteDeck(deck.id)) {
+			alert('Could not delete the deck.')
+			return
+		}
+		setParty({ ...party, members: party.members.map((m) => (m.deck === deck.id ? { ...m, deck: null } : m)) })
+	}
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
 			<div className="frame" style={{ left: 8, top: 8, right: 8, height: 56, display: 'flex', alignItems: 'center', padding: '0 18px', gap: 16 }}>
@@ -128,9 +137,20 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 									{party.lead === i ? 'Lead investigator' : <span style={{ cursor: 'pointer' }} onClick={() => setParty({ ...party, lead: i })}>Make lead</span>}
 								</div>
 							</div>
-							<button className="btn small" onClick={() => onBuild(i)}>
-								Deck
-							</button>
+							<div style={{ display: 'grid', gap: 4 }}>
+								<button className="btn small" onClick={() => onBuild(i)}>
+									Deck
+								</button>
+								<button
+									className="btn small"
+									style={{ fontSize: 13, whiteSpace: 'nowrap' }}
+									disabled={!deckById(m.deck)}
+									aria-label={`Delete deck for ${PCARDS[m.code].name}`}
+									onClick={() => removeDeck(m.deck)}
+								>
+									Delete deck
+								</button>
+							</div>
 						</div>
 					))}
 				</div>
