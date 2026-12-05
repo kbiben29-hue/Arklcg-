@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
-import { clearGame, deckById, deleteDeck, loadParty, loadSaved, saveGame, saveParty, type Party } from './store'
+import { clearGame, deckById, deleteDeck, loadParty, loadSaved, loadValeLog, saveGame, saveParty, type Party } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
@@ -41,7 +41,8 @@ export default function App() {
 		}
 	}, [])
 	const vale = game?.campaign === 'fhv'
-	useEffect(() => setAmbience(screen === 'play' || (screen === 'intro' && vale) ? (vale ? 'vale' : 'caves') : 'menu'), [screen, vale])
+	const mine = game?.scenario === 'written_in_rock'
+	useEffect(() => setAmbience(screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : vale ? 'vale' : 'caves') : 'menu'), [screen, vale, mine])
 
 	const setParty = (p: Party) => {
 		setPartyState(p)
@@ -95,6 +96,24 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** The Feast of Hemlock Vale, Day 1: the survey chosen after the prelude, with what each investigator kept. */
+	const log = loadValeLog()
+	const surveyReady = !!log?.carry && !!log.decks && log.nextSurvey === 'written_in_rock' && !log.areas?.includes('north_point_mine')
+	const startSurvey = () => {
+		const l = loadValeLog()
+		if (!l?.carry || !l.decks) return
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: l.decks![k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'written_in_rock',
+			carry: l.carry,
+			vale: { rel: l.rel, added: l.added, why: l.why, day: 1 },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	const act = (it: Intent) => {
 		if (!game) return
 		try {
@@ -120,6 +139,7 @@ export default function App() {
 				canContinue={!!game}
 				continueName={game ? GUIDE[game.scenario]?.name : undefined}
 				onContinue={() => setScreen('play')}
+				onSurvey={surveyReady ? startSurvey : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -163,6 +183,7 @@ export default function App() {
 					setGame(null)
 					setScreen('select')
 				}}
+				onSurvey={startSurvey}
 			/>
 		)
 	else

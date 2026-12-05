@@ -17,9 +17,13 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (tr.includes('nightgaunt')) return ['wings']
 		if (tr.includes('cultist')) return ['chant']
 		if (tr.includes('hound') || name.includes('wolf') || name.includes('dog')) return ['howl']
+		if (tr.includes('insect') || tr.includes('mutated')) return ['chitter']
 		return ['growl', 0, tr.includes('elite') ? 1 : 0]
 	}
 	if (c.type === 'treachery') {
+		if (name === 'cave-in') return ['rumble']
+		if (name === 'wild ride') return ['cart']
+		if (tr.includes('colour') || tr.includes('blight')) return ['crystal']
 		if (tr.includes('terror')) return ['horror']
 		if (tr.includes('hazard')) return ['water']
 		if (tr.includes('omen')) return ['bell', 0, 87.3, 2]
@@ -149,7 +153,7 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			played += left.filter((c) => !committedNow.has(c.uid)).length
 			coins += Math.max(0, i.resources - o.resources)
 			keys += Math.max(0, i.keys.length - o.keys.length)
-			if (i.loc && o.loc && i.loc !== o.loc) {
+			if (i.loc && o.loc && i.loc !== o.loc && !(g.rock?.cart && a.rock?.cart && g.rock.cart.loc !== a.rock.cart.loc)) {
 				const l = g.locs.find((x) => x.id === i.loc)
 				play('steps', 0, l?.flood ?? 0)
 			}
@@ -191,6 +195,24 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			const rel = (v: typeof g.vale) => Object.values(v!.rel).reduce((n, x) => n + x, 0)
 			if (rel(g.vale) > rel(a.vale)) play('chime', 0.3)
 			if (g.vale.residents.length > a.vale.residents.length) play('bird', 0.6)
+		}
+
+		// Written in Rock: the cart rolls, crashes; tunnels grind into new places; rocks come down
+		if (g.rock && a.rock) {
+			if (g.rock.cart && a.rock.cart && g.rock.cart.loc !== a.rock.cart.loc) play('cart')
+			if (!g.rock.cart && a.rock.cart) {
+				play('crash')
+				shake(14)
+				flash('hit', 900)
+			}
+			const moved = g.locs.some((l) => {
+				const o = a.locs.find((x) => x.id === l.id)
+				return o && (o.x !== l.x || o.y !== l.y) && g.act.stage === a.act.stage
+			})
+			if (moved) play('grind')
+			if (g.rock.attached.filter((x) => x.code === '10520').length > a.rock.attached.filter((x) => x.code === '10520').length) shake(6)
+			if (g.rock.ref > a.rock.ref) play('coin')
+			if (!a.rock.cart && g.rock.cart) play('rumble')
 		}
 
 		// doom

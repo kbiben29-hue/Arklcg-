@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Difficulty, Enemy, Game, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Difficulty, Dir, Enemy, Game, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -82,6 +82,10 @@ export interface Setup {
 	removedTokens?: string[]
 	/** which scenario to set up (default The Pit of Despair) */
 	scenario?: Game['scenario']
+	/** Hemlock Vale surveys: what each investigator kept from the prelude (their hand is their opening hand) */
+	carry?: { hand: string[]; asset?: string; resources: number; clues: number }[]
+	/** Hemlock Vale surveys: the campaign log so far */
+	vale?: { rel: Record<string, number>; added: string[]; why?: 'work' | 'feast'; day?: number }
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -108,6 +112,7 @@ export function connected(g: Game, id: string): string[] {
 	const l = loc(g, id)
 	if (!l) return []
 	if (isVale(g)) return valeConnected(g, l)
+	if (isRock(g) && g.act.stage === 2) return railConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -132,6 +137,7 @@ export function shroud(g: Game, l: Location): number {
 	let s = c?.shroud ?? 0
 	if (l.code === PIT.tidalPool) s += l.flood
 	if (l.code === PIT.bonePit) s -= g.invs.filter((i) => i.loc === l.id && !isOut(i)).reduce((n, i) => n + i.keys.length, 0)
+	if (isRock(g)) s = rockShroud(g, l, s)
 	return Math.max(0, s)
 }
 export function enemyHp(g: Game, e: Enemy) {
@@ -139,6 +145,8 @@ export function enemyHp(g: Game, e: Enemy) {
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
 }
 export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
+	// Frenzied Miner: X is its column number
+	if (e.code === ROCK.miner) return loc(g, e.loc)?.x ?? 0
 	return (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
 }
 export function maxSan(g: Game, i: Investigator) {
@@ -151,13 +159,15 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 		if (t.code === DREAMS && s === 'w') v -= 1
 		if (card(t.code).name === 'Haunted') v -= 1
 	}
+	if (g.rock) for (const a of g.rock.allies) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
 
-function drawPlayer(g: Game, i: Investigator, n = 1) {
+function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 	if (n < 1 || isOut(i)) return
 	const steps: Step[] = []
+	if (!cont && g.rock) chromaBlight(g, i)
 	if (!i.deck.length) {
 		if (!i.discard.length) return
 		i.deck = shuffle(i.discard, rng(g))
@@ -170,7 +180,7 @@ function drawPlayer(g: Game, i: Investigator, n = 1) {
 		say(g, `${i.name} draws ${pc.name}.`)
 		steps.push({ k: 'weakness', inv: i.idx, uid: c.uid, code: c.code })
 	} else i.hand.push(c)
-	if (n > 1) steps.push({ k: 'draw', inv: i.idx, n: n - 1 })
+	if (n > 1) steps.push({ k: 'draw', inv: i.idx, n: n - 1, cont: true })
 	now(g, ...steps)
 }
 
@@ -181,7 +191,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -262,6 +272,11 @@ export function newGame(s: Setup): Game {
 	})
 	if (g.scenario === 'fhv_prologue') {
 		setupVale(g)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'written_in_rock') {
+		setupRock(g, s)
 		run(g)
 		return g
 	}
@@ -371,6 +386,7 @@ function run(g: Game) {
 			g.prompt = g.notices.shift()!
 			break
 		}
+		if (g.rock && gleamCheck(g)) continue
 		const s = g.steps.shift()
 		if (!s) {
 			// nothing to do: give the active investigator their turn back
@@ -511,7 +527,7 @@ function exec(g: Game, s: Step) {
 		case 'checkDefeat':
 			return checkDefeat(g)
 		case 'draw':
-			if (i && !isOut(i)) drawPlayer(g, i, s.n)
+			if (i && !isOut(i)) drawPlayer(g, i, s.n, !!s.cont)
 			return
 		case 'gain':
 			if (i && !isOut(i)) i.resources += s.n
@@ -560,6 +576,7 @@ function exec(g: Game, s: Step) {
 			return
 		default:
 			if (s.k.startsWith('vale')) return valeStep(g, s)
+			if (s.k.startsWith('rock')) return rockStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -569,6 +586,7 @@ function phase(g: Game, p: Game['phase']) {
 	g.phase = p
 	g.active = null
 	for (const i of g.invs) i.used = i.used.filter((u) => !u.endsWith('@phase'))
+	if (g.rock) g.rock.switchUses = 0
 	if (p === 'mythos') {
 		g.round++
 		say(g, `— Round ${g.round}: Mythos phase —`)
@@ -583,7 +601,7 @@ function phase(g: Game, p: Game['phase']) {
 		later(g, { k: 'nextTurn' })
 	} else if (p === 'enemy') {
 		say(g, '— Enemy phase —')
-		later(g, { k: 'enemyMoves' }, { k: 'enemyAttacks' }, { k: 'phase', p: 'upkeep' })
+		later(g, { k: 'enemyMoves' }, { k: 'enemyAttacks' }, ...(g.rock ? [{ k: 'rockEnemyPhaseEnds' }] : []), { k: 'phase', p: 'upkeep' })
 	} else if (p === 'upkeep') {
 		say(g, '— Upkeep phase —')
 		later(g, { k: 'upkeep' })
@@ -644,6 +662,7 @@ function upkeep(g: Game) {
 		...order.map((i) => ({ k: 'draw', inv: i.idx, n: 1 })),
 		...order.map((i) => ({ k: 'gain', inv: i.idx, n: 1 })),
 		...order.map((i) => ({ k: 'handSize', inv: i.idx })),
+		...(g.rock ? [{ k: 'rockRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -658,10 +677,10 @@ export function totalDoom(g: Game) {
 	)
 }
 export function agendaCard(g: Game) {
-	return ENC[(isVale(g) ? [VALE.agenda] : PIT.agendas)[g.agenda.stage - 1]]
+	return ENC[(isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
-	return ENC[(isVale(g) ? [VALE.act] : PIT.acts)[g.act.stage - 1]]
+	return ENC[(isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
 	if (totalDoom(g) >= (agendaCard(g).doom ?? 99)) now(g, { k: 'advanceAgenda' })
@@ -671,13 +690,14 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
 
 function advanceAgenda(g: Game) {
 	if (isVale(g)) return valeAgendaEnds(g)
+	if (isRock(g)) return rockAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -704,6 +724,7 @@ function advanceAgenda(g: Game) {
 }
 
 function advanceAct(g: Game) {
+	if (isRock(g)) return rockAct(g)
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -765,6 +786,7 @@ function revealLocation(g: Game, id: string) {
 	l.clues = clueValue(g, l.code)
 	say(g, `${nameOf(l.code)} is revealed.`)
 	notice(g, { kind: 'notice', style: 'location', title: nameOf(l.code), code: l.code })
+	if (isRock(g)) return rockRevealed(g, l)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -826,6 +848,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	const l = loc(g, i.loc)
 	if (!l || !l.revealed) return []
 	if (isVale(g)) return valeLocAbilities(g, i, l)
+	if (isRock(g)) return rockLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -908,6 +931,17 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		}
 		case 'move': {
 			if (!needAction() || !connected(g, l.id).includes(it.loc)) return false
+			if (isRock(g)) {
+				const why = rockCantMove(g, i, it.loc)
+				if (why) return false
+				const extra = rockMoveCost(g, i)
+				if (!needAction(1 + extra)) return false
+				g.prompt = null
+				rockPayToEnter(g, i, it.loc)
+				spendAction(g, i, 1 + extra)
+				later(g, { k: 'moveTo', inv: i.idx, loc: it.loc })
+				return
+			}
 			g.prompt = null
 			spendAction(g, i)
 			later(g, { k: 'moveTo', inv: i.idx, loc: it.loc })
@@ -968,6 +1002,20 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		case 'threat': {
 			const t = i.threat.find((x) => x.uid === it.uid)
 			if (!t) return false
+			if (t.code === ROCK.calcification) {
+				if (!needAction()) return false
+				g.prompt = null
+				spendAction(g, i)
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: 'Calcification: test Agility (3) to discard it',
+					options: [
+						{ id: 'test', label: `Test Agility (${skillValue(g, i, 'a')}) vs 3` },
+						{ id: 'auto', label: 'Take 1 direct damage: succeed automatically' },
+					],
+					then: 'rockCalcTest', data: t.uid,
+				}
+				return
+			}
 			if (t.code === DREAMS) {
 				if (!needAction()) return false
 				g.prompt = null
@@ -1237,6 +1285,7 @@ function choice(g: Game, s: Step) {
 			const l = loc(g, s.loc)
 			if (!l) return
 			discover(g, i!, 1 + (s.extra ?? 0))
+			if (g.rock) fogLifts(g, l)
 			return
 		}
 		case 'manualEff':
@@ -1248,6 +1297,7 @@ function choice(g: Game, s: Step) {
 function locAbility(g: Game, i: Investigator, what: string) {
 	const l = loc(g, i.loc)!
 	if (isVale(g)) return valeLocAbility(g, i, l, what)
+	if (isRock(g)) return rockLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1291,7 +1341,8 @@ function moveTo(g: Game, i: Investigator, id: string) {
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
 	for (const e of g.enemies) if (e.engaged === i.idx) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : isRock(g) ? 'an unexplored cavern' : 'a Tidal Tunnel'}.`)
+	if (g.rock) rockMoved(g, i)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
@@ -1314,6 +1365,7 @@ function engageAll(g: Game) {
 function prey(g: Game, e: Enemy, opts: Investigator[]): Investigator {
 	if (opts.length === 1) return opts[0]
 	const t = card(e.code).text ?? ''
+	if (/Prey<\/b> - Lowest remaining health/.test(t)) return [...opts].sort((a, b) => a.hp - a.damage - (b.hp - b.damage))[0]
 	const m = t.match(/Prey<\/b> - Lowest \[(\w+)\]/)
 	if (m) {
 		const s = ({ willpower: 'w', intellect: 'i', combat: 'c', agility: 'a' } as Record<string, Skill>)[m[1]]
@@ -1347,6 +1399,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 }
 
 function hunters(g: Game) {
+	if (isRock(g)) return rockHunters(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
 		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
@@ -1387,6 +1440,7 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 		now(g, { k: 'surge', inv: i.idx })
 	}
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
+	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	switch (code) {
 		case UNDERTOW:
 			if (!l || l.flood === 0) {
@@ -1494,6 +1548,7 @@ function spawnEngaged(g: Game, code: string, i: Investigator) {
 	g.enemies.push(e)
 	say(g, `${nameOf(code)} spawns.`)
 	engage(g, e, i)
+	if (code === ROCK.hybrid && isRock(g)) later(g, { k: 'rockHybrid', inv: i.idx })
 }
 
 // The Amalgam and the depths
@@ -1589,6 +1644,7 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 		later(g, { k: 'checkDoom' })
 	}
 	now(g, { k: 'damage', inv: idx, dmg: c.dmg ?? 0, hor: c.hor ?? 0, direct: false, src: nameOf(e.code) })
+	if (isRock(g)) rockAfterAttack(g, e, i)
 }
 
 // ---------------------------------------------------------------- damage and horror
@@ -1689,18 +1745,20 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isRock(g) ? 'no_resolution' : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
 function endScenario(g: Game, res: string) {
+	if (isRock(g)) res = rockEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
 	const trauma: Record<number, { physical: number; mental: number }> = {}
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
-	g.over = { resolution: res, xp, trauma }
+	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
+	if (isRock(g)) return say(g, `${GUIDE.written_in_rock.resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -1954,6 +2012,7 @@ function commitIntent(g: Game, it: Intent): boolean | void {
 export function tokenValue(g: Game, tok: string, i: Investigator, parley = false): { v: number; note: string; auto?: boolean; win?: boolean; again?: boolean } {
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
 	if (isVale(g)) return valeToken(g, tok, i, parley, hard)
+	if (isRock(g)) return rockToken(g, tok, i, parley, hard)
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2007,9 +2066,10 @@ function revealToken(g: Game) {
 	// scenario token effects
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
 	const l = loc(g, i.loc)
-	if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
-	if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
-	if (tok === 'elder_thing' && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
+	if (isRock(g)) t.after.push(...rockTokenAfter(g, tok, t.success!, hard, i))
+	else if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
+	if (!isRock(g) && tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
+	if (!isRock(g) && tok === 'elder_thing' && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 
@@ -2040,6 +2100,7 @@ function testDone(g: Game) {
 			if (engaged != null && engaged !== i.idx) steps.push({ k: 'damage', inv: engaged, dmg: 1 + t.extraDamage, hor: 0, src: t.label })
 		}
 		steps.push(...t.onFail)
+		if (isRock(g)) steps.push(...rockFailed(g, t))
 	}
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
@@ -2294,9 +2355,10 @@ export const residentsAt = residentAt
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
 	if (!g.vale) return []
 	const day = g.vale.day
-	return residentAt(g, i.loc).flatMap((r) => {
+	const mine = (g.rock?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
+	return [...residentAt(g, i.loc), ...mine].flatMap((r) => {
 		const p = PARLEY[r.code]
-		if (!p || g.vale!.codex.includes(String(p.n))) return []
+		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.vale!.codex.includes(String(p.n)))) return []
 		const cost = '➤'.repeat(p.actions) + (p.pay === 'resources' ? ` spend ${day} resource${day > 1 ? 's' : ''}` : p.pay === 'discard' ? ` discard ${day} card${day > 1 ? 's' : ''}` : '')
 		const test = p.skill ? ` · test ${p.skill === 'wi' ? 'Willpower or Intellect' : SKILL_NAME[p.skill]} (${p.diff})` : ''
 		let why = ''
@@ -2493,6 +2555,7 @@ function valeStep(g: Game, s: Step) {
 }
 
 function readCodex(g: Game, i: Investigator, n: number) {
+	if (isRock(g)) return rockCodex(g, i, n)
 	const v = g.vale!
 	const id = String(n)
 	if (n === 14) {
@@ -2571,6 +2634,1223 @@ function valeToken(g: Game, tok: string, i: Investigator, parley: boolean, hard:
 		}
 	}
 	return { v: Number(tok), note: '' }
+}
+
+
+// ================================================================ Written in Rock (The Feast of Hemlock Vale, Day 1)
+// Act 1: four caves and the Control Station in a row; gather scraps before the mine caves in.
+// Act 2: a maze of Rail locations. The investigators ride the Mine Cart, which moves along aligned rail icons at the
+// end of each enemy phase; slide and swap locations to build a line to the Rail Exit, and spend switches to steer.
+export const ROCK = {
+	scenario: '10501',
+	scenarioHard: '10502',
+	agendas: ['10503', '10504'],
+	acts: ['10505', '10506'],
+	cart: '10507',
+	station: '10508',
+	exit: '10509',
+	leftA: '10510a',
+	leftB: '10510b',
+	rightA: '10511a',
+	rightB: '10511b',
+	alkalineRail: '10512',
+	warped: '10513',
+	sunken: '10514',
+	forked: '10515',
+	bridge: '10516',
+	beast: '10517',
+	hybrid: '10518',
+	miner: '10519',
+	caveIn: '10520',
+	wildRide: '10521',
+	shard: '10522',
+	dryBurrow: '10716',
+	alkalineForest: '10717',
+	iridescent: '10718',
+	overgrown: '10719',
+	mineral: '10720',
+	parasite: '10721',
+	chroma: '10722',
+	calcification: '10723',
+	empyrean: '10730',
+	gleam: '10731',
+	ghoulMinion: '01160',
+	ravenous: '01161',
+	grasping: '01162',
+	cryptChill: '01167',
+	fog: '01168',
+}
+/** "While you control X, you get +1 [skill]." */
+export const RESIDENT_BOOST: Record<string, Skill> = { '10694': 'c', '10695': 'a', '10696': 'i', '10697': 'w' }
+const CAVES = [ROCK.dryBurrow, ROCK.dryBurrow, ROCK.alkalineForest, ROCK.iridescent, ROCK.overgrown, ROCK.mineral]
+/** The Rail locations of act 2 (the campaign guide's Location Placement): fixed ones with the rail icons shown there. */
+const RAIL_FIXED: [number, number, string, string][] = [
+	[5, 0, ROCK.exit, 'S'],
+	[2, 1, ROCK.sunken, 'ESW'],
+	[4, 1, ROCK.rightB, 'ES'],
+	[3, 2, ROCK.forked, 'NESW'],
+	[5, 2, ROCK.alkalineRail, 'NS'],
+	[2, 3, ROCK.forked, 'NESW'],
+	[4, 3, ROCK.bridge, 'EW'],
+	[5, 4, ROCK.leftB, 'NW'],
+]
+/** …and the ones shuffled into the "?" spaces, with the rail icons printed on them. */
+const RAIL_RANDOM: [string, string][] = [
+	[ROCK.forked, 'NESW'],
+	[ROCK.sunken, 'ESW'],
+	[ROCK.alkalineRail, 'NS'],
+	[ROCK.warped, 'NES'],
+	[ROCK.warped, 'NES'],
+	[ROCK.leftA, 'NSW'],
+	[ROCK.rightA, 'NES'],
+]
+const RAIL_RANDOM_AT: [number, number][] = [[1, 1], [3, 1], [1, 2], [1, 3], [5, 3], [2, 4], [4, 4]]
+const EMPTY_AT: [number, number][] = [[5, 1], [2, 2], [4, 2], [3, 3], [3, 4]]
+const STATION_AT: [number, number] = [1, 4]
+
+export const isRock = (g: Game) => g.scenario === 'written_in_rock'
+const DIRS: Record<Dir, [number, number]> = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] }
+const OPP: Record<Dir, Dir> = { N: 'S', E: 'W', S: 'N', W: 'E' }
+const TURNS: Record<Dir, [Dir, Dir]> = { N: ['W', 'E'], E: ['N', 'S'], S: ['E', 'W'], W: ['S', 'N'] }
+export const DIR_NAME: Record<Dir, string> = { N: 'north ↑', E: 'east →', S: 'south ↓', W: 'west ←' }
+const perInv = (g: Game, n: number) => n * players(g)
+const hardMode = (g: Game) => g.difficulty === 'hard' || g.difficulty === 'expert'
+
+/** The rail icons on a location (act 2). */
+export const railsOf = (g: Game, l: Location) => g.rock?.rails[l.id] ?? ''
+/** Two neighbouring locations are connected when their rail icons face each other (aligned). */
+function aligned(g: Game, a: Location, d: Dir): Location | undefined {
+	const [dx, dy] = DIRS[d]
+	const b = locAt(g, a.x + dx, a.y + dy)
+	if (!b) return undefined
+	return railsOf(g, a).includes(d) && railsOf(g, b).includes(OPP[d]) ? b : undefined
+}
+function railConnected(g: Game, l: Location): string[] {
+	return (['N', 'E', 'S', 'W'] as Dir[]).map((d) => aligned(g, l, d)?.id).filter((x): x is string => !!x)
+}
+function gridNeighbours(g: Game, l: Location): Location[] {
+	return (['N', 'E', 'S', 'W'] as Dir[]).map((d) => locAt(g, l.x + DIRS[d][0], l.y + DIRS[d][1])).filter((x): x is Location => !!x)
+}
+/** Act 2 spaces without a location. */
+export function emptySpaces(g: Game): [number, number][] {
+	if (!g.rock || g.act.stage !== 2) return []
+	return g.rock.spaces.filter(([x, y]) => !locAt(g, x, y))
+}
+const spaceId = (x: number, y: number) => `E:${x},${y}`
+/** The location the Mine Cart is facing (whether or not the rails line up). */
+export function facing(g: Game): { x: number; y: number; l?: Location } | null {
+	const c = g.rock?.cart
+	const at = c && loc(g, c.loc)
+	if (!c || !at) return null
+	const [dx, dy] = DIRS[c.dir]
+	return { x: at.x + dx, y: at.y + dy, l: locAt(g, at.x + dx, at.y + dy) }
+}
+/** Story assets (the Mine Cart, residents, the Prismatic Shard) pin their location: it cannot be slid or swapped. */
+export function canShift(g: Game, l: Location, railOnly = false): boolean {
+	const r = g.rock
+	if (!r || g.act.stage !== 2) return false
+	if (l.code === ROCK.exit) return false
+	if (railOnly && !hasTrait(l.code, 'rail')) return false
+	if (r.cart?.loc === l.id) return false
+	if (r.shard.loc === l.id) return false
+	if (residentAt(g, l.id).length) return false
+	return true
+}
+const slideTargets = (g: Game, l: Location) => emptySpaces(g).filter(([x, y]) => Math.abs(x - l.x) + Math.abs(y - l.y) === 1)
+const swapTargets = (g: Game, l: Location, railOnly = false) => gridNeighbours(g, l).filter((b) => canShift(g, b, railOnly))
+
+function setupRock(g: Game, s: Setup) {
+	const sv = s.vale
+	g.vale = { day: sv?.day ?? 1, time: 'day', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	for (const t of g.vale.added) g.bag.push(t)
+	g.rock = {
+		ref: 0,
+		rails: {},
+		cart: null,
+		spaces: [],
+		switchUses: 0,
+		allies: [],
+		hurt: {},
+		shard: { loc: null, owner: null, uses: 4, exhausted: false },
+		attached: [],
+		used: [],
+		moved: [],
+		brilliance: {},
+		notes: [],
+	}
+	// act 1: four random caves in columns 1-4, the Control Station in column 5
+	const caves = shuffle(CAVES, rng(g)).slice(0, 4)
+	caves.forEach((c, k) => addLoc(g, c, k + 1, 0))
+	addLoc(g, ROCK.station, 5, 0)
+	for (const l of g.locs) l.scrap = 1
+	const first = locAt(g, 1, 0)!
+	for (const i of g.invs) i.loc = first.id
+	// residents (Day 1): River Hawthorne in column 3, Simeon Atwood set aside
+	g.vale.residents.push({ code: VALE.river, loc: locAt(g, 3, 0)!.id })
+	g.setAside = [VALE.simeon, ROCK.parasite, ROCK.parasite, ROCK.cart, ROCK.shard]
+	// encounter deck; the Written in Rock cards wait for act 2 (the Subterranean Beast stays home by day)
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!['horrors_in_the_rock', 'refractions', 'chilling_cold', 'ghouls', 'written_in_rock'].includes(c.set)) continue
+		if (!['enemy', 'treachery'].includes(c.type) || c.code === ROCK.parasite || c.code === ROCK.beast) continue
+		for (let k = 0; k < c.qty; k++) (c.set === 'written_in_rock' ? g.setAside : enc).push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	// what each investigator kept from the prelude: hand, one asset, resources and clues
+	g.invs.forEach((i, k) => {
+		const c = s.carry?.[k]
+		if (!c) return drawOpening(g, i)
+		for (const code of c.hand) {
+			const at = i.deck.findIndex((x) => x.code === code)
+			if (at >= 0) i.hand.push(...i.deck.splice(at, 1))
+		}
+		if (c.asset) {
+			const at = i.deck.findIndex((x) => x.code === c.asset)
+			if (at >= 0) i.play.push(inPlay(g, i.deck.splice(at, 1)[0], i.idx))
+		}
+		i.resources = Math.min(5, c.resources)
+		i.clues = c.clues
+	})
+	say(g, 'Day One. Written in Rock: the survey of North Point Mine begins.')
+	g.steps = [{ k: 'revealLoc', loc: first.id }]
+	g.invs.forEach((i, k) => {
+		// a Day scenario after a prelude: your kept hand is your opening hand (no mulligan)
+		if (!s.carry?.[k]) later(g, { k: 'mulligan', inv: i.idx })
+	})
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+function rockShroud(g: Game, l: Location, s: number) {
+	if (l.code === ROCK.bridge) s = l.x
+	if (l.code === ROCK.mineral) {
+		const i = g.test?.kind === 'investigate' ? g.invs[g.test.inv] : g.active != null ? g.invs[g.active] : null
+		if (i && i.loc === l.id) s += hardMode(g) ? i.hand.length : Math.min(6, i.hand.length)
+	}
+	if (g.rock!.attached.some((a) => a.code === ROCK.fog && a.loc === l.id)) s += 2
+	return s
+}
+
+function rockToken(g: Game, tok: string, i: Investigator, _parley: boolean, hard: boolean): { v: number; note: string; auto?: boolean; win?: boolean } {
+	const col = loc(g, i.loc)?.x ?? 1
+	const act2 = g.act.stage === 2
+	const what = act2 ? 'switch' : 'scrap'
+	switch (tok) {
+		case 'skull':
+			return { v: -(hard ? 2 * col : col), note: `-X: X is ${hard ? 'twice ' : ''}your location's column number (${col}).` }
+		case 'cultist':
+			return act2
+				? { v: hard ? -3 : -2, note: hard ? 'If you succeed, place 1 switch on the scenario reference card.' : 'Place 1 switch on the scenario reference card.' }
+				: { v: hard ? -3 : -1, note: hard ? 'If you succeed, place 1 scrap on the scenario reference card.' : 'Place 1 scrap on the scenario reference card.' }
+		case 'tablet':
+			return act2
+				? { v: hard ? -4 : -3, note: hard ? 'Move the Mine Cart once.' : 'If you fail, move the Mine Cart once.' }
+				: { v: hard ? -4 : -2, note: hard ? 'Remove 1 scrap from the scenario reference card.' : 'If you fail, remove 1 scrap from the scenario reference card.' }
+		case 'elder_thing':
+			return act2
+				? { v: hard ? -5 : -4, note: hard ? `Remove 1 ${what} from the scenario reference card.` : `If you fail, remove 1 ${what} from the scenario reference card.` }
+				: { v: hard ? -5 : -3, note: hard ? 'Take 1 damage.' : 'If you fail, take 1 damage.' }
+		case 'auto_fail':
+			return { v: 0, note: 'Auto-fail token: skill counts as 0.', auto: true }
+		case 'elder_sign': {
+			const es = elderSign(i.code)
+			return { v: es.n, note: `Elder sign: ${es.text}` }
+		}
+	}
+	return { v: Number(tok), note: '' }
+}
+function rockTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	const act2 = g.act.stage === 2
+	if (tok === 'cultist' && (!hard || success)) return [{ k: 'rockRef', n: 1 }]
+	if (tok === 'tablet' && (hard || !success)) return act2 ? [{ k: 'rockCart', n: 1, why: 'The tablet token' }] : [{ k: 'rockRef', n: -1 }]
+	if (tok === 'elder_thing' && (hard || !success)) return act2 ? [{ k: 'rockRef', n: -1 }] : [{ k: 'tokenDamage', inv: i.idx, dmg: 1 }]
+	return []
+}
+const refName = (g: Game) => (g.act.stage === 2 ? 'switch' : 'scrap')
+function addRef(g: Game, n: number) {
+	const r = g.rock!
+	const before = r.ref
+	r.ref = Math.max(0, r.ref + n)
+	const d = r.ref - before
+	if (d > 0) say(g, `${d} ${refName(g)}${d > 1 ? (g.act.stage === 2 ? 'es' : 's') : ''} placed on the scenario reference card (${r.ref}).`)
+	if (d < 0) say(g, `${-d} ${refName(g)} removed from the scenario reference card (${r.ref}).`)
+}
+
+// ---------------------------------------------------------------- moving in act 1
+/** Why can't you move there (act 2: only with the Mine Cart; the Control Station's cost in act 1)? */
+export function rockCantMove(g: Game, i: Investigator, to: string): string | null {
+	if (g.act.stage === 2) return 'You can only move with the Mine Cart'
+	const l = loc(g, to)
+	if (l?.code === ROCK.station && !l.revealed) {
+		const here = active(g).filter((x) => x.loc === i.loc)
+		if (here.reduce((n, x) => n + x.clues, 0) < perInv(g, 2)) return `Entering the Control Station costs ${perInv(g, 2)} clues from the investigators here`
+	}
+	return null
+}
+/** Overgrown Tunnel: one more action to move out while it has clues. */
+export function rockMoveCost(g: Game, i: Investigator) {
+	const l = loc(g, i.loc)
+	return l?.code === ROCK.overgrown && l.revealed && l.clues > 0 ? 1 : 0
+}
+function rockPayToEnter(g: Game, i: Investigator, to: string) {
+	const l = loc(g, to)
+	if (l?.code !== ROCK.station || l.revealed) return
+	let need = perInv(g, 2)
+	for (const x of [i, ...active(g).filter((x) => x.loc === i.loc && x !== i)]) {
+		const k = Math.min(need, x.clues)
+		x.clues -= k
+		need -= k
+	}
+	say(g, `The investigators spend ${perInv(g, 2)} clues to reach the Control Station.`)
+}
+function rockMoved(g: Game, i: Investigator) {
+	const r = g.rock!
+	if (r.moved.includes(i.idx)) return
+	r.moved.push(i.idx)
+	if (i.threat.some((t) => t.code === ROCK.calcification)) {
+		say(g, `Calcification: ${i.name}'s joints crack as they move.`)
+		later(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: true, src: 'Calcification' })
+	}
+}
+
+// ---------------------------------------------------------------- locations
+function rockRevealed(g: Game, l: Location) {
+	if (l.code === ROCK.alkalineForest) {
+		const i = g.invs.find((x) => x.loc === l.id && !isOut(x)) ?? g.invs[g.lead]
+		later(g, { k: 'rockForest', inv: i.idx })
+	}
+	if (l.code === ROCK.sunken) later(g, { k: 'rockSunken' })
+}
+
+export function rockLocAbilities(g: Game, i: Investigator, l: Location) {
+	const r = g.rock!
+	const out: { what: string; label: string; action: boolean; code?: string }[] = []
+	if (g.act.stage === 1) {
+		if (g.agenda.stage === 1 && (l.scrap ?? 0) > 0) out.push({ what: 'survey', label: 'Draw an encounter card: move this scrap to the scenario reference card', action: true, code: ROCK.agendas[0] })
+		if (l.code === ROCK.dryBurrow && !r.used.includes('burrow@round') && connected(g, l.id).length) out.push({ what: 'burrow', label: 'Move to a connecting location (Dry Burrow, once per round)', action: false })
+	} else {
+		const pi = players(g)
+		const clues = active(g).reduce((n, x) => n + x.clues, 0)
+		const anyShift = g.locs.some((x) => canShift(g, x) && (slideTargets(g, x).length || swapTargets(g, x).length))
+		if (clues >= pi && anyShift) out.push({ what: 'mazeClues', label: `Spend ${pi} clue${pi > 1 ? 's' : ''} as a group: slide or swap a location`, action: false, code: ROCK.acts[1] })
+		if (!r.used.includes('maze@round') && i.resources >= pi && g.locs.some((x) => x.revealed && canShift(g, x) && slideTargets(g, x).length))
+			out.push({ what: 'mazeRes', label: `Spend ${pi} resource${pi > 1 ? 's' : ''}: slide a revealed location (once per round)`, action: true, code: ROCK.acts[1] })
+		if (r.shard.loc === l.id) out.push({ what: 'shard', label: 'Take control of the Prismatic Shard', action: true, code: ROCK.shard })
+		const swapRail = g.locs.some((x) => canShift(g, x, true) && swapTargets(g, x, true).length)
+		if (l.code === ROCK.station && l.revealed && !r.used.includes('station@game') && swapRail) out.push({ what: 'station', label: 'Swap 2 adjacent Rail locations (once per game)', action: false })
+		if ((l.code === ROCK.leftA || l.code === ROCK.rightA) && l.revealed && !r.used.includes(`turn${l.id}@game`) && swapRail && i.actions >= 2)
+			out.push({ what: 'turnSwap', label: '➤➤ Swap 2 adjacent Rail locations (once per game)', action: true })
+		if ((l.code === ROCK.leftB || l.code === ROCK.rightB) && l.revealed && !r.used.includes(`turn${l.id}@game`) && i.resources >= 2 && g.locs.some((x) => canShift(g, x) && slideTargets(g, x).length))
+			out.push({ what: 'turnSlide', label: 'Spend 2 resources: slide a location into an empty space (once per game)', action: true })
+		if (l.code === ROCK.bridge && l.revealed && !r.used.includes('bridge@round') && i.resources >= pi) out.push({ what: 'bridge', label: `Spend ${pi} resource${pi > 1 ? 's' : ''}: place 1 switch (once per round)`, action: true })
+	}
+	// Cave-In on your location or the one next to it
+	for (const a of r.attached.filter((a) => a.code === ROCK.caveIn)) {
+		const at = loc(g, a.loc)
+		if (at && (at.id === l.id || Math.abs(at.x - l.x) + Math.abs(at.y - l.y) === 1)) out.push({ what: `cavein:${a.uid}`, label: 'Clear the Cave-In: test Combat or Agility (2)', action: true, code: ROCK.caveIn })
+	}
+	return out
+}
+
+function rockLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const r = g.rock!
+	const pi = players(g)
+	if (what.startsWith('cavein:')) {
+		const uid = Number(what.slice(7))
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: 'Cave-In: test which skill against 2?',
+			options: (['c', 'a'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+			then: 'rockCaveInTest', data: uid,
+		}
+		return
+	}
+	switch (what) {
+		case 'survey': {
+			if (!g.encDeck.length) {
+				g.encDeck = shuffle(g.encDiscard, rng(g))
+				g.encDiscard = []
+			}
+			const code = g.encDeck[0]
+			say(g, `${i.name} searches the old equipment for scrap.`)
+			now(g, { k: 'mythosDraw', inv: i.idx }, { k: 'rockSurveyed', inv: i.idx, loc: l.id, power: !!code && hasTrait(code, 'power') })
+			return
+		}
+		case 'burrow':
+			r.used.push('burrow@round')
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Dry Burrow: move to a connecting location',
+				options: connected(g, l.id).filter((id) => !rockCantMove(g, i, id)).map((id) => ({ id, label: loc(g, id)!.revealed ? nameOf(loc(g, id)!.code) : 'Cavern' })),
+				then: 'pickMove', optional: true,
+			}
+			return
+		case 'mazeClues': {
+			let need = pi
+			for (const x of [i, ...active(g).filter((x) => x !== i)]) {
+				const k = Math.min(need, x.clues)
+				x.clues -= k
+				need -= k
+			}
+			say(g, `The investigators spend ${pi} clue${pi > 1 ? 's' : ''} to shift the tunnels.`)
+			return now(g, { k: 'rockShift', inv: i.idx, mode: 'either', title: 'The Underground Maze: slide or swap a location' })
+		}
+		case 'mazeRes':
+			r.used.push('maze@round')
+			i.resources -= pi
+			return now(g, { k: 'rockShift', inv: i.idx, mode: 'slide', revealed: true, title: 'The Underground Maze: slide a revealed location into an empty space' })
+		case 'shard':
+			r.shard = { loc: null, owner: i.idx, uses: r.shard.uses, exhausted: false }
+			return say(g, `${i.name} takes the Prismatic Shard.`)
+		case 'station':
+			r.used.push('station@game')
+			return now(g, { k: 'rockShift', inv: i.idx, mode: 'swap', rail: true, title: 'Control Station: swap 2 adjacent Rail locations' })
+		case 'turnSwap':
+			r.used.push(`turn${l.id}@game`)
+			i.actions -= 1 // the second action of ➤➤
+			return now(g, { k: 'rockShift', inv: i.idx, mode: 'swap', rail: true, title: `${nameOf(l.code)}: swap 2 adjacent Rail locations` })
+		case 'turnSlide':
+			r.used.push(`turn${l.id}@game`)
+			i.resources -= 2
+			return now(g, { k: 'rockShift', inv: i.idx, mode: 'slide', title: `${nameOf(l.code)}: slide a location into an empty space` })
+		case 'bridge':
+			r.used.push('bridge@round')
+			i.resources -= pi
+			return addRef(g, 1)
+	}
+}
+
+// ---------------------------------------------------------------- the scenario's steps
+function rockStep(g: Game, s: Step) {
+	const r = g.rock!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'rockRef':
+			return addRef(g, s.n)
+		case 'rockSurveyed': {
+			const l = loc(g, s.loc)
+			if (l && (l.scrap ?? 0) > 0) {
+				l.scrap!--
+				addRef(g, 1)
+			}
+			if (s.power && i && !isOut(i)) {
+				i.resources += 5
+				say(g, `It was a Power treachery: ${i.name} gains 5 resources.`)
+			}
+			return
+		}
+		case 'rockRoundEnds':
+			return roundEnds(g)
+		case 'rockEnemyPhaseEnds':
+			if (g.act.stage === 2 && r.cart) {
+				say(g, 'The Mine Cart rolls on.')
+				now(g, { k: 'rockCart', n: 1, why: 'Mine Cart' })
+			}
+			return
+		case 'rockCart':
+			return cartMoves(g, s.n, s.asked)
+		case 'rockCartAnswer': {
+			const n = s.data as number
+			if (s.choice === 'cancel') {
+				r.ref--
+				r.switchUses++
+				say(g, `A switch is thrown: the Mine Cart stays put (${r.ref} switch${r.ref === 1 ? '' : 'es'} left).`)
+				return now(g, { k: 'rockCart', n: n - 1 })
+			}
+			if (s.choice === 'extra') {
+				r.ref--
+				r.switchUses++
+				say(g, `A switch is thrown: the Mine Cart will roll an extra space (${r.ref} switch${r.ref === 1 ? '' : 'es'} left).`)
+				return cartStep(g, n + 1)
+			}
+			return cartStep(g, n)
+		}
+		case 'rockWildRide': {
+			const owner = g.invs[s.inv]
+			const t = owner.threat.find((x) => x.uid === s.data.uid)
+			if (t) {
+				owner.threat = owner.threat.filter((x) => x !== t)
+				g.encDiscard.push(t.code)
+			}
+			if (s.choice === 'more') {
+				say(g, 'Wild Ride: the cart lurches on — 2 more spaces!')
+				return now(g, { k: 'rockCart', n: s.data.n + 2, asked: s.data.asked })
+			}
+			say(g, 'Wild Ride: the investigators are thrown about the cart.')
+			const steps: Step[] = []
+			for (const x of active(g)) {
+				steps.push({ k: 'damage', inv: x.idx, dmg: 1, hor: 1, direct: true, src: 'Wild Ride' })
+				for (const c of x.play.filter((c) => hasTrait(c.code, 'ally'))) (c.damage++, c.horror++)
+				for (const a of r.allies.filter((a) => a.owner === x.idx)) steps.push({ k: 'rockHurtResident', code: a.code, d: 1, h: 1 })
+			}
+			allyCheck(g)
+			return now(g, ...steps, { k: 'rockCart', n: s.data.n, asked: s.data.asked })
+		}
+		case 'rockFace':
+			return faceCart(g, s.dirs as Dir[], s.title)
+		case 'rockFaced':
+			r.cart!.dir = s.choice as Dir
+			return say(g, `The Mine Cart faces ${DIR_NAME[s.choice as Dir]}.`)
+		case 'rockCrash':
+			return crash(g)
+		case 'rockShift':
+			return shiftPick(g, s)
+		case 'rockShiftFrom':
+			return shiftTarget(g, s)
+		case 'rockShiftTo':
+			return shiftDo(g, s)
+		case 'rockHurtResident':
+			return hurtResident(g, s.code, s.d, s.h)
+		case 'rockCaveInTest':
+			return now(g, testStep(g, i!, s.choice as Skill, 2, 'other', 'Cave-In', { onWin: [{ k: 'rockCaveInClear', uid: s.data }] }))
+		case 'rockCaveInClear': {
+			const a = r.attached.find((x) => x.uid === s.uid)
+			if (a) {
+				r.attached = r.attached.filter((x) => x !== a)
+				g.encDiscard.push(a.code)
+				say(g, 'The Cave-In is cleared.')
+			}
+			return
+		}
+		case 'rockCalcTest':
+			if (s.choice === 'auto') {
+				now(g, { k: 'damage', inv: i!.idx, dmg: 1, hor: 0, direct: true, src: 'Calcification' }, { k: 'discardThreat', inv: i!.idx, uid: s.data })
+				return
+			}
+			return now(g, testStep(g, i!, 'a', 3, 'treachery', 'Calcification', { onWin: [{ k: 'discardThreat', inv: i!.idx, uid: s.data }] }))
+		case 'rockByDamage':
+			return now(g, { k: 'damage', inv: i!.idx, dmg: g.test?.by ?? 1, hor: 0, direct: false, src: s.src })
+		case 'rockCryptChill': {
+			const assets = i!.play.filter((c) => !PCARDS[c.code]?.permanent)
+			if (!assets.length) return now(g, { k: 'damage', inv: i!.idx, dmg: 2, hor: 0, direct: false, src: 'Crypt Chill' })
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Crypt Chill: choose an asset to discard', options: assets.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'riptide' }
+			return
+		}
+		case 'rockEmpyreanFail':
+			return handDiscard(g, i!, 2, false, 'Empyrean Brilliance')
+		case 'rockForest':
+			if (!i || isOut(i)) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Alkaline Forest: the red gas burns your lungs',
+				options: [
+					{ id: 'horror', label: 'Take 1 direct horror' },
+					{ id: 'discard', label: 'Discard 2 cards at random from your hand', disabled: !i.hand.length },
+				],
+				then: 'rockForestPick',
+			}
+			return
+		case 'rockForestPick':
+			if (s.choice === 'horror') return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 1, direct: true, src: 'Alkaline Forest' })
+			return handDiscard(g, i!, 2, true, 'Alkaline Forest')
+		case 'rockDiscard':
+			return discardNow(g, i!, s.n, s.random, s.src)
+		case 'rockShardAnswer':
+			if (s.choice === 'shard') {
+				r.shard.exhausted = true
+				r.shard.uses--
+				say(g, `The Prismatic Shard flares: ${i!.name} draws ${s.data.n} card${s.data.n > 1 ? 's' : ''} instead of discarding.`)
+				return now(g, { k: 'draw', inv: i!.idx, n: s.data.n })
+			}
+			return discardNow(g, i!, s.data.n, s.data.random, s.data.src)
+		case 'rockSunken': {
+			// discard from the top of the encounter deck until an enemy is discarded; the lead investigator draws it
+			for (let k = 0; k < 60; k++) {
+				if (!g.encDeck.length) {
+					if (!g.encDiscard.length) return
+					g.encDeck = shuffle(g.encDiscard, rng(g))
+					g.encDiscard = []
+				}
+				const code = g.encDeck.shift()!
+				if (ENC[code]?.type === 'enemy') {
+					const lead = g.invs[g.lead]
+					say(g, `Sunken Rail: something stirs in the water — ${nameOf(code)}!`)
+					if (lead && !isOut(lead)) now(g, { k: 'revealEnc', inv: lead.idx, code })
+					return
+				}
+				g.encDiscard.push(code)
+			}
+			return
+		}
+		case 'rockHybrid':
+			return hybrid(g, i!)
+		case 'rockTrauma': {
+			const x = g.invs[s.inv]
+			if (s.choice === 'mental') x.mental++
+			else x.physical++
+			say(g, `${x.name} suffers 1 ${s.choice === 'mental' ? 'mental' : 'physical'} trauma.`)
+			return
+		}
+		case 'rockActTwo':
+			return actTwo(g)
+		case 'rockAllToStation': {
+			const st = g.locs.find((l) => l.code === ROCK.station)!
+			for (const x of active(g)) {
+				x.loc = st.id
+				x.clues = 0
+			}
+			for (const e of g.enemies) if (e.engaged != null) e.loc = st.id
+			say(g, 'The investigators scramble to the Control Station, losing their clues in the rubble.')
+			return engageAll(g)
+		}
+		case 'rockTraumaAsk':
+			g.prompt = {
+				kind: 'choose', inv: s.inv, title: `Utter Collapse: ${g.invs[s.inv].name} suffers 1 physical or 1 mental trauma`,
+				options: [
+					{ id: 'physical', label: '1 physical trauma' },
+					{ id: 'mental', label: '1 mental trauma' },
+				],
+				then: 'rockTrauma',
+			}
+			return
+		case 'rockShardAsk': {
+			const owners = g.invs
+			if (owners.length === 1) return now(g, { k: 'rockShardOwner', choice: '0' })
+			g.prompt = { kind: 'choose', inv: g.lead, title: 'Prismatic Shard: choose an investigator to add it to their deck', options: owners.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'rockShardOwner' }
+			return
+		}
+		case 'rockToDiscard':
+			g.encDiscard.push(s.code)
+			return
+		case 'rockWildRideIn':
+			i!.threat.push(threatCard(g, ROCK.wildRide, i!.idx))
+			return say(g, `Wild Ride: ${i!.name} braces for a rough ride.`)
+		case 'rockResolve':
+			return resolveAct2(g)
+		case 'rockShardOwner':
+			r.notes.push(`${g.invs[Number(s.choice)].name} adds Prismatic Shard to their deck (it does not count toward deck size).`)
+			return
+	}
+}
+
+// ---------------------------------------------------------------- end of round / agenda / act
+function roundEnds(g: Game) {
+	const r = g.rock!
+	r.used = r.used.filter((u) => !u.endsWith('@round'))
+	r.moved = []
+	if (r.shard.owner != null) r.shard.exhausted = false
+	const steps: Step[] = []
+	for (const l of g.locs.filter((l) => l.code === ROCK.alkalineRail && l.revealed)) {
+		for (const i of active(g).filter((i) => i.loc === l.id)) {
+			steps.push({ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Alkaline Rail' })
+			for (const a of r.allies.filter((a) => a.owner === i.idx)) steps.push({ k: 'rockHurtResident', code: a.code, d: 0, h: 1 })
+		}
+		for (const res of residentAt(g, l.id)) steps.push({ k: 'rockHurtResident', code: res.code, d: 0, h: 1 })
+	}
+	const at = r.cart && loc(g, r.cart.loc)
+	if (at?.code === ROCK.forked && at.revealed && r.ref > 0) {
+		say(g, 'Forked Rail: a switch jams and breaks.')
+		addRef(g, -1)
+	}
+	// act 1 objective: everyone at the Control Station at the end of the round
+	if (g.act.stage === 1) {
+		const st = g.locs.find((l) => l.code === ROCK.station)
+		if (st && active(g).length && active(g).every((i) => i.loc === st.id)) steps.push({ k: 'advanceAct' })
+	}
+	now(g, ...steps)
+}
+
+function rockAgenda(g: Game) {
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	if (g.agenda.stage === 1) {
+		// Caved-In: 2 damage each, 1 direct damage to each Ally, everyone to the Control Station, lose all clues; doom carries over
+		const st = g.locs.find((l) => l.code === ROCK.station)!
+		const steps: Step[] = []
+		for (const i of active(g)) {
+			steps.push({ k: 'damage', inv: i.idx, dmg: 2, hor: 0, direct: false, src: 'Caved-In' })
+			for (const c of i.play.filter((c) => hasTrait(c.code, 'ally'))) c.damage++
+		}
+		allyCheck(g)
+		g.agenda.stage = 2
+		now(g, ...steps, { k: 'revealLoc', loc: st.id }, { k: 'rockAllToStation' }, { k: 'advanceAct' })
+		return
+	}
+	// Utter Collapse: each surviving investigator is defeated and suffers 1 physical or 1 mental trauma
+	const steps: Step[] = []
+	for (const i of active(g)) {
+		i.defeated = true
+		steps.push({ k: 'rockTraumaAsk', inv: i.idx })
+	}
+	g.steps = []
+	now(g, ...steps, { k: 'end', res: 'no_resolution' })
+}
+
+function rockAct(g: Game) {
+	const r = g.rock!
+	if (g.act.stage === 2) {
+		const a = actCard(g)
+		say(g, `The act advances: ${a.backName}.`)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+		g.steps = []
+		return later(g, { k: 'rockResolve' })
+	}
+	const a = actCard(g)
+	say(g, `The act advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	// remove the caves (and everything at them)
+	const caves = g.locs.filter((l) => hasTrait(l.code, 'cave'))
+	const ids = caves.map((l) => l.id)
+	for (const e of g.enemies.filter((e) => e.loc && ids.includes(e.loc) && e.engaged == null)) g.encDiscard.push(e.code)
+	g.enemies = g.enemies.filter((e) => !(e.loc && ids.includes(e.loc) && e.engaged == null))
+	for (const at of r.attached.filter((x) => ids.includes(x.loc))) g.encDiscard.push(at.code)
+	r.attached = r.attached.filter((x) => !ids.includes(x.loc))
+	g.locs = g.locs.filter((l) => !ids.includes(l.id))
+	const river = g.vale!.residents.find((x) => x.code === VALE.river)
+	if (river) {
+		g.vale!.residents = g.vale!.residents.filter((x) => x !== river)
+		say(g, 'River Hawthorne is left behind in the caves.')
+	}
+	for (const i of g.invs) if (i.clues > 2) i.clues = 2
+	if (g.agenda.stage === 1) g.agenda.stage = 2
+	say(g, `The scraps you gathered become switches (${r.ref}).`)
+	g.act.stage = 2
+	later(g, { k: 'rockActTwo' })
+}
+
+/** Scenario Interlude: The Cave-In — the rail maze, the Mine Cart, Simeon and the Prismatic Shard. */
+function actTwo(g: Game) {
+	const r = g.rock!
+	const story = (id: string, title: string) => notice(g, { kind: 'notice', style: 'story', title, story: id })
+	story('cave_in_1', 'Scenario Interlude: The Cave-In')
+	story(g.vale!.time === 'day' ? 'cave_in_2' : 'cave_in_3', 'The Cave-In')
+	story('cave_in_4', 'The Cave-In')
+	const st = g.locs.find((l) => l.code === ROCK.station)!
+	;[st.x, st.y] = STATION_AT
+	st.scrap = 0
+	r.rails[st.id] = 'NE'
+	for (const [x, y, code, icons] of RAIL_FIXED) {
+		const l = addLoc(g, code, x, y)
+		r.rails[l.id] = icons
+		take(g.setAside, code)
+	}
+	const pool = shuffle(RAIL_RANDOM, rng(g))
+	RAIL_RANDOM_AT.forEach(([x, y], k) => {
+		const l = addLoc(g, pool[k][0], x, y)
+		r.rails[l.id] = pool[k][1]
+	})
+	r.spaces = []
+	for (let y = 1; y <= 4; y++) for (let x = 1; x <= 5; x++) r.spaces.push([x, y])
+	r.spaces.push([5, 0])
+	void EMPTY_AT
+	r.ref += 1
+	say(g, `1 switch is placed on the scenario reference card (${r.ref}).`)
+	take(g.setAside, ROCK.cart)
+	r.cart = { loc: st.id, dir: 'E' }
+	for (const i of active(g)) i.loc = st.id
+	for (const e of g.enemies) if (e.engaged != null) e.loc = st.id
+	if (g.setAside.includes(VALE.simeon)) {
+		take(g.setAside, VALE.simeon)
+		g.vale!.residents.push({ code: VALE.simeon, loc: locAt(g, 2, 1)!.id })
+		say(g, 'Somewhere up the line, a voice cries for help.')
+	}
+	take(g.setAside, ROCK.shard)
+	r.shard.loc = locAt(g, 5, 4)!.id
+	const wir = g.setAside.filter((c) => ENC[c]?.set === 'written_in_rock' && ['enemy', 'treachery'].includes(ENC[c].type) && c !== ROCK.beast)
+	g.setAside = g.setAside.filter((c) => !wir.includes(c))
+	g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, ...wir], rng(g))
+	g.encDiscard = []
+	notice(g, { kind: 'notice', style: 'card', title: 'Mine Cart', code: ROCK.cart, text: card(ROCK.cart).text })
+	now(g, { k: 'rockFace', dirs: ['N', 'E'], title: 'Place the Mine Cart at the Control Station: which way does it face?' })
+}
+
+function resolveAct2(g: Game) {
+	const r = g.rock!
+	const simeon = r.allies.some((a) => a.code === VALE.simeon)
+	const res = simeon ? 'R1' : 'R3'
+	finishSteps(g, res)
+}
+/** R6 and the campaign log, then the end. */
+function finishSteps(g: Game, res: string) {
+	const r = g.rock!
+	const steps: Step[] = []
+	if (r.shard.owner != null) {
+		steps.push({ k: 'rockShardAsk' })
+	}
+	g.steps = []
+	later(g, ...steps, { k: 'end', res })
+	void r
+}
+
+function rockEnding(g: Game, res: string) {
+	const r = g.rock!
+	const v = g.vale!
+	const log: string[] = []
+	let bonus = 0
+	const rel = (key: string, n: number, why: string) => {
+		v.rel[key] = Math.max(0, (v.rel[key] ?? 0) + n)
+		log.push(`${why}: ${n > 0 ? 'increase' : 'decrease'} ${key === 'simeon' ? 'Simeon Atwood' : 'River Hawthorne'}'s Relationship Level${Math.abs(n) > 1 ? ` by ${Math.abs(n)}` : ''}.`)
+	}
+	if (res === 'no_resolution') {
+		log.push('No resolution was reached: it is Day 1 (→R3).')
+		res = 'R3'
+	}
+	if (res === 'R1') {
+		log.push('In Simeon Atwood’s Notes: Simeon survived.')
+		rel('simeon', 2, 'Simeon survived')
+		bonus += 2
+		log.push('Each investigator earns 2 bonus experience.')
+	}
+	if (res === 'R3') {
+		log.push('In Simeon Atwood’s Notes: Simeon disappeared. Cross out Simeon Atwood’s name.')
+		r.notes.push('simeon_disappeared')
+	}
+	// River Hawthorne
+	if (r.used.includes('codex5')) {
+		const hasRiver = r.allies.some((a) => a.code === VALE.river)
+		const clues = g.invs.reduce((n, i) => n + i.clues, 0)
+		if (hasRiver && clues >= perInv(g, 2)) {
+			log.push('You helped River.')
+			rel('river', 1, 'You helped River')
+			bonus += 1
+			log.push('Each investigator earns 1 bonus experience.')
+		} else rel('river', -1, 'River went home without your help')
+	}
+	log.push('Areas surveyed: North Point Mine.')
+	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: bonus, log }
+	g.prompt = null
+	g.steps = []
+	return res
+}
+
+// ---------------------------------------------------------------- the Mine Cart
+function cartMoves(g: Game, n: number, asked?: boolean) {
+	const r = g.rock!
+	if (!r.cart || g.over || n <= 0) return
+	if (!active(g).length) return
+	const at = loc(g, r.cart.loc)!
+	// Subterranean Beast: ready at the cart's location, the cart cannot move
+	if (g.enemies.some((e) => e.code === ROCK.beast && !e.exhausted && e.loc === at.id)) return say(g, 'The Subterranean Beast blocks the Mine Cart!')
+	// Wild Ride: when the cart moves
+	for (const i of active(g)) {
+		const t = i.threat.find((x) => x.code === ROCK.wildRide)
+		if (t) {
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Wild Ride! The Mine Cart moves…',
+				options: [
+					{ id: 'more', label: 'It moves 2 additional times' },
+					{ id: 'hurt', label: 'Each investigator takes 1 direct damage and 1 direct horror' },
+				],
+				then: 'rockWildRide', data: { uid: t.uid, n, asked },
+			}
+			return
+		}
+	}
+	// a switch may cancel the move or add one (group limit twice per phase)
+	if (!asked && r.ref > 0 && r.switchUses < 2) {
+		const ahead = facing(g)
+		const safe = ahead?.l && aligned(g, at, r.cart.dir)
+		const blocked = ahead?.l && r.attached.some((a) => a.code === ROCK.caveIn && a.loc === ahead.l!.id)
+		const where = blocked ? 'into the Cave-In!' : safe ? `into ${ahead!.l!.revealed ? nameOf(ahead!.l!.code) : 'the Rail Tunnel ahead'}` : 'OFF THE RAILS — everyone is defeated!'
+		g.prompt = {
+			kind: 'choose', inv: g.lead,
+			title: `The Mine Cart is about to move ${DIR_NAME[r.cart.dir]} ${where}`,
+			text: `${n > 1 ? `${n} moves to go. ` : ''}Spend a switch? ${r.ref} on the scenario reference card · ${2 - r.switchUses} use${2 - r.switchUses === 1 ? '' : 's'} left this phase.`,
+			options: [
+				{ id: 'go', label: safe && !blocked ? 'Let it roll' : '⚠ Let it roll' },
+				{ id: 'cancel', label: 'Spend a switch: cancel this move' },
+				{ id: 'extra', label: 'Spend a switch: move an additional time' },
+			],
+			then: 'rockCartAnswer', data: n,
+		}
+		return
+	}
+	cartStep(g, n)
+}
+/** One move of the Mine Cart (n moves still to come, this one included). */
+function cartStep(g: Game, n: number) {
+	const r = g.rock!
+	const at = loc(g, r.cart!.loc)!
+	const d = r.cart!.dir
+	const [dx, dy] = DIRS[d]
+	const to = locAt(g, at.x + dx, at.y + dy)
+	const cave = to && r.attached.find((a) => a.code === ROCK.caveIn && a.loc === to.id)
+	if (cave) {
+		say(g, 'The Mine Cart slams into the Cave-In!')
+		const steps: Step[] = []
+		for (const i of active(g)) {
+			steps.push({ k: 'damage', inv: i.idx, dmg: 2, hor: 0, direct: false, src: 'Cave-In' })
+			for (const a of r.allies.filter((a) => a.owner === i.idx)) steps.push({ k: 'rockHurtResident', code: a.code, d: 2, h: 0 })
+		}
+		return now(g, ...steps, { k: 'rockCart', n: n - 1 })
+	}
+	if (!to || !aligned(g, at, d)) {
+		say(g, `The Mine Cart rolls ${DIR_NAME[d]} — and off the rails!`)
+		return now(g, { k: 'rockCrash' })
+	}
+	r.cart!.loc = to.id
+	for (const i of active(g)) {
+		i.loc = to.id
+		rockMoved(g, i)
+	}
+	for (const e of g.enemies) if (e.engaged != null) e.loc = to.id
+	say(g, `The Mine Cart rattles ${DIR_NAME[d]} into ${to.revealed ? nameOf(to.code) : 'a Rail Tunnel'}.`)
+	const steps: Step[] = []
+	if (!to.revealed) steps.push({ k: 'revealLoc', loc: to.id })
+	if (to.code === ROCK.exit) {
+		g.steps = []
+		return now(g, ...steps, { k: 'advanceAct' })
+	}
+	// it may turn 90 degrees to face a rail icon on its new location
+	const icons = railsOf(g, to)
+	let dirs = [d, ...TURNS[d]].filter((x) => icons.includes(x))
+	if (!dirs.length) dirs = [OPP[d]]
+	steps.push({ k: 'rockFace', dirs, title: `The Mine Cart enters ${to.revealed ? nameOf(to.code) : 'the tunnel'}: which way will it face?` })
+	if (to.code === ROCK.warped) steps.push({ k: 'say', text: 'Warped Rail: the track spirals and the cart keeps going!' })
+	steps.push({ k: 'rockCart', n: n - 1 + (to.code === ROCK.warped ? 1 : 0) })
+	now(g, ...steps)
+	engageAll(g)
+}
+function faceCart(g: Game, dirs: Dir[], title: string) {
+	const r = g.rock!
+	if (!r.cart || g.over) return
+	if (dirs.length === 1) {
+		r.cart.dir = dirs[0]
+		return
+	}
+	const at = loc(g, r.cart.loc)!
+	g.prompt = {
+		kind: 'choose', inv: g.lead, title,
+		text: 'The cart rolls the way it faces at the end of each enemy phase. Only rails that line up with the next tunnel are safe.',
+		options: dirs.map((d) => {
+			const next = aligned(g, at, d)
+			const there = locAt(g, at.x + DIRS[d][0], at.y + DIRS[d][1])
+			return { id: d, label: `Face ${DIR_NAME[d]}${next ? '' : there ? ' (rails don’t line up yet)' : ' (no tunnel there yet)'}` }
+		}),
+		then: 'rockFaced', data: { map: 'face' },
+	}
+}
+function crash(g: Game) {
+	const r = g.rock!
+	r.cart = null
+	for (const i of active(g)) {
+		i.defeated = true
+		i.physical++
+		say(g, `${i.name} is thrown from the cart: defeated, 1 physical trauma.`)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: 'no_resolution' })
+}
+
+// ---------------------------------------------------------------- sliding and swapping
+function shiftPick(g: Game, s: Step) {
+	const i = g.invs[s.inv]
+	const rail = !!s.rail
+	const from = g.locs.filter((l) => {
+		if (!canShift(g, l, rail)) return false
+		if (s.only && !s.only.includes(l.id)) return false
+		const slide = (s.mode === 'slide' || s.mode === 'either') && (!s.revealed || l.revealed) && slideTargets(g, l).length > 0
+		const swap = (s.mode === 'swap' || s.mode === 'either') && swapTargets(g, l, rail).length > 0
+		return slide || swap
+	})
+	if (!from.length) return say(g, 'There is nothing that can be moved.')
+	g.prompt = {
+		kind: 'choose', inv: i.idx, title: s.title, text: 'Tap a location on the map.',
+		options: from.map((l) => ({ id: l.id, label: l.revealed ? nameOf(l.code) : `Rail Tunnel (column ${l.x})` })),
+		then: 'rockShiftFrom', data: { map: 'shift', mode: s.mode, rail, revealed: !!s.revealed, title: s.title },
+	}
+}
+function shiftTarget(g: Game, s: Step) {
+	const d = s.data as { mode: string; rail: boolean; revealed: boolean; title: string }
+	const l = loc(g, s.choice)
+	if (!l) return
+	const opts: Option[] = []
+	if (d.mode === 'slide' || d.mode === 'either') for (const [x, y] of slideTargets(g, l)) opts.push({ id: spaceId(x, y), label: `Slide into the empty space (${x}, ${y})` })
+	if (d.mode === 'swap' || d.mode === 'either') for (const b of swapTargets(g, l, d.rail)) opts.push({ id: b.id, label: `Swap with ${b.revealed ? nameOf(b.code) : 'the Rail Tunnel'}` })
+	g.prompt = {
+		kind: 'choose', inv: s.inv, title: `${nameOf(l.revealed ? l.code : ROCK.exit) && (l.revealed ? nameOf(l.code) : 'Rail Tunnel')}: ${d.mode === 'slide' ? 'slide it where?' : d.mode === 'swap' ? 'swap it with?' : 'slide it into an empty space, or swap it with a neighbour?'}`,
+		text: 'Tap a highlighted space or location on the map.',
+		options: opts, then: 'rockShiftTo', data: { map: 'shift', from: l.id, title: d.title },
+	}
+}
+function shiftDo(g: Game, s: Step) {
+	const a = loc(g, s.data.from)
+	if (!a) return
+	const id = s.choice as string
+	if (id.startsWith('E:')) {
+		const [x, y] = id.slice(2).split(',').map(Number)
+		say(g, `${a.revealed ? nameOf(a.code) : 'A Rail Tunnel'} slides from (${a.x}, ${a.y}) to (${x}, ${y}).`)
+		a.x = x
+		a.y = y
+		return
+	}
+	const b = loc(g, id)
+	if (!b) return
+	;[a.x, b.x] = [b.x, a.x]
+	;[a.y, b.y] = [b.y, a.y]
+	say(g, `${a.revealed ? nameOf(a.code) : 'A Rail Tunnel'} and ${b.revealed ? nameOf(b.code) : 'a Rail Tunnel'} swap places.`)
+}
+
+/** Burrowing Hybrid: the location the cart faces slides into an empty space, or else swaps with a neighbour. */
+function hybrid(g: Game, i: Investigator) {
+	const r = g.rock!
+	if (!r.cart || g.act.stage !== 2) return
+	const at = loc(g, r.cart.loc)!
+	const t = aligned(g, at, r.cart.dir)
+	if (!t || !canShift(g, t)) return
+	say(g, 'The Burrowing Hybrid tunnels through the rock — the track ahead shifts!')
+	const mode = slideTargets(g, t).length ? 'slide' : swapTargets(g, t).length ? 'swap' : null
+	if (!mode) return
+	now(g, { k: 'rockShiftFrom', inv: g.invs[g.lead] && !isOut(g.invs[g.lead]) ? g.lead : i.idx, choice: t.id, data: { mode, rail: false, revealed: false, title: 'Burrowing Hybrid' } })
+}
+
+// ---------------------------------------------------------------- residents
+function hurtResident(g: Game, code: string, d: number, h: number) {
+	const r = g.rock!
+	const c = ENC[code] as ECardLike
+	const cur = (r.hurt[code] ??= { d: 0, h: 0 })
+	cur.d += d
+	cur.h += h
+	if ((c.hp != null && cur.d >= c.hp) || (c.san != null && cur.h >= c.san)) {
+		r.allies = r.allies.filter((a) => a.code !== code)
+		g.vale!.residents = g.vale!.residents.filter((x) => x.code !== code)
+		g.setAside.push(code)
+		delete r.hurt[code]
+		const key = RESIDENT_KEY[code]
+		if (key) g.vale!.rel[key] = Math.max(0, (g.vale!.rel[key] ?? 0) - 1)
+		say(g, `${nameOf(code)} is defeated and set aside. Their Relationship Level decreases.`)
+	}
+}
+type ECardLike = { hp?: number; san?: number }
+function allyCheck(g: Game) {
+	for (const i of g.invs)
+		for (const c of [...i.play]) {
+			const pc = PCARDS[c.code]
+			if (pc && ((pc.hp && c.damage >= pc.hp) || (pc.san && c.horror >= pc.san))) {
+				say(g, `${pc.name} is defeated.`)
+				discardInPlay(g, i, c)
+			}
+		}
+}
+
+export function rockCodexClosed(g: Game, n: number) {
+	const r = g.rock!
+	if (n === 3) return r.used.includes('codex3b')
+	if (n === 5) return r.used.includes('codex5')
+	if (n === 2) return r.used.includes('codex2b')
+	return true
+}
+function rockCodex(g: Game, i: Investigator, n: number) {
+	const r = g.rock!
+	const story = (id: string, title: string, code: string, text?: string) =>
+		notice(g, { kind: 'notice', style: 'story', title, story: id, code, text: text ?? GUIDE.written_in_rock.story[id.replace('_story', '_effects')]?.text })
+	if (n === 3) {
+		if (!r.used.includes('codex3')) {
+			r.used.push('codex3')
+			story('take_simeon_story', 'Codex 3: Simeon Atwood', VALE.simeon, 'You take control of Simeon Atwood. You may trigger this codex again (his Parley).')
+			g.vale!.residents = g.vale!.residents.filter((x) => x.code !== VALE.simeon)
+			r.allies.push({ code: VALE.simeon, owner: i.idx })
+			return say(g, `${i.name} pulls Simeon Atwood into the cart and takes control of him.`)
+		}
+		r.used.push('codex3b')
+		story('simeon_switch_story', 'Codex 3: Simeon Atwood', VALE.simeon)
+		return addRef(g, 2)
+	}
+	if (n === 5) {
+		r.used.push('codex5')
+		story('codex_5_story', 'Codex 5: River Hawthorne', VALE.river)
+		g.vale!.residents = g.vale!.residents.filter((x) => x.code !== VALE.river)
+		r.allies.push({ code: VALE.river, owner: i.idx })
+		return say(g, `${i.name} takes control of River Hawthorne.`)
+	}
+}
+
+// ---------------------------------------------------------------- encounter cards
+function rockTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const r = g.rock!
+	const l = loc(g, i.loc)
+	const limitOne = () => {
+		if (i.threat.some((t) => t.code === code)) {
+			g.encDiscard.push(code)
+			say(g, `${nameOf(code)}: limit 1 per investigator — it is discarded.`)
+			return true
+		}
+		i.threat.push(threatCard(g, code, i.idx))
+		return false
+	}
+	switch (code) {
+		case ROCK.grasping:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 3, 'treachery', 'Grasping Hands', { onFail: [{ k: 'rockByDamage', inv: i.idx, src: 'Grasping Hands' }] }))
+			return true
+		case ROCK.cryptChill:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 4, 'treachery', 'Crypt Chill', { onFail: [{ k: 'rockCryptChill', inv: i.idx }] }))
+			return true
+		case ROCK.fog:
+			if (!l || r.attached.some((a) => a.code === ROCK.fog && a.loc === l.id)) {
+				g.encDiscard.push(code)
+				return true
+			}
+			r.attached.push({ uid: g.uid++, code, loc: l.id })
+			say(g, `Obscuring Fog settles over ${nameOf(l.code)} (+2 shroud).`)
+			return true
+		case ROCK.chroma: {
+			if (limitOne()) return true
+			const t = i.threat[i.threat.length - 1]
+			r.brilliance[t.uid] = 0
+			return true
+		}
+		case ROCK.calcification:
+			limitOne()
+			return true
+		case ROCK.empyrean: {
+			g.encDiscard.push(code)
+			const diff = 2 + (i.hand.length >= 5 ? 2 : 0)
+			now(g, testStep(g, i, 'w', diff, 'treachery', 'Empyrean Brilliance', { onFail: [{ k: 'rockEmpyreanFail', inv: i.idx }] }))
+			return true
+		}
+		case ROCK.gleam:
+			limitOne()
+			surge()
+			return true
+		case ROCK.caveIn: {
+			const f = facing(g)
+			if (!f?.l || r.attached.some((a) => a.code === ROCK.caveIn && a.loc === f.l!.id)) {
+				g.encDiscard.push(code)
+				surge()
+				return true
+			}
+			r.attached.push({ uid: g.uid++, code, loc: f.l.id })
+			say(g, `Cave-In! Rocks bury the track ahead at ${f.l.revealed ? nameOf(f.l.code) : 'the Rail Tunnel'}.`)
+			return true
+		}
+		case ROCK.wildRide:
+			now(g, testStep(g, i, 'a', 5, 'treachery', 'Wild Ride', { onWin: [{ k: 'rockToDiscard', code }], onFail: [{ k: 'rockWildRideIn', inv: i.idx }] }))
+			return true
+	}
+	return false
+}
+
+/** Chroma Blight: each time you draw from your deck, 1 brilliance; at 6 a Crystal Parasite hatches. */
+function chromaBlight(g: Game, i: Investigator) {
+	const r = g.rock!
+	const t = i.threat.find((x) => x.code === ROCK.chroma)
+	if (!t) return
+	r.brilliance[t.uid] = (r.brilliance[t.uid] ?? 0) + 1
+	say(g, `Chroma Blight glows brighter (${r.brilliance[t.uid]}/6).`)
+	if (r.brilliance[t.uid] < 6) return
+	i.threat = i.threat.filter((x) => x !== t)
+	delete r.brilliance[t.uid]
+	if (g.setAside.includes(ROCK.parasite)) {
+		take(g.setAside, ROCK.parasite)
+		say(g, 'The Chroma Blight hatches: a Crystal Parasite crawls out!')
+		later(g, { k: 'spawnEngaged', code: ROCK.parasite, inv: i.idx })
+	}
+}
+/** Captivating Gleam: with no cards in hand, take 5 horror and discard it. */
+function gleamCheck(g: Game): boolean {
+	if (g.test) return false
+	for (const i of active(g)) {
+		const t = i.threat.find((x) => x.code === ROCK.gleam)
+		if (t && !i.hand.length) {
+			i.threat = i.threat.filter((x) => x !== t)
+			g.encDiscard.push(t.code)
+			say(g, `Captivating Gleam: ${i.name} has nothing left to hold on to.`)
+			now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 5, direct: false, src: 'Captivating Gleam' })
+			return true
+		}
+	}
+	return false
+}
+
+function fogLifts(g: Game, l: Location) {
+	const r = g.rock!
+	const f = r.attached.find((a) => a.code === ROCK.fog && a.loc === l.id)
+	if (!f) return
+	r.attached = r.attached.filter((a) => a !== f)
+	g.encDiscard.push(f.code)
+	say(g, 'The Obscuring Fog lifts.')
+}
+
+function rockAfterAttack(g: Game, e: Enemy, i: Investigator) {
+	const r = g.rock!
+	if (e.code === ROCK.miner) {
+		const steps: Step[] = []
+		for (const x of active(g).filter((x) => x !== i && x.loc === i.loc)) steps.push({ k: 'damage', inv: x.idx, dmg: 1, hor: 0, direct: false, src: 'Frenzied Miner' })
+		for (const a of r.allies.filter((a) => g.invs[a.owner].loc === i.loc)) steps.push({ k: 'rockHurtResident', code: a.code, d: 1, h: 0 })
+		for (const res of residentAt(g, i.loc)) steps.push({ k: 'rockHurtResident', code: res.code, d: 1, h: 0 })
+		later(g, ...steps)
+	}
+	if (e.code === ROCK.parasite && g.vale?.time !== 'night' && e.damage > 0) {
+		e.damage = Math.max(0, e.damage - 2)
+		say(g, 'The Crystal Parasite feeds and heals.')
+	}
+}
+
+/** After a failed test: Retaliate enemies strike back; Iridescent Passage makes you discard. */
+function rockFailed(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	if (t.kind === 'fight' && typeof t.target === 'number') {
+		const e = enemy(g, t.target)
+		if (e && !e.exhausted && /\bRetaliate\b/.test(card(e.code).text ?? '')) {
+			say(g, `${nameOf(e.code)} retaliates!`)
+			if (e.engaged !== t.inv) out.push({ k: 'engageNow', enemy: e.uid, inv: t.inv })
+			out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false })
+		}
+	}
+	const l = loc(g, g.invs[t.inv].loc)
+	if (t.kind === 'investigate' && l?.code === ROCK.iridescent) out.push({ k: 'rockDiscard', inv: t.inv, n: 1, random: false, src: 'Iridescent Passage', ask: true })
+	return out
+}
+
+/** Scenario effects that make you discard from hand (the Prismatic Shard can turn them into draws). */
+function handDiscard(g: Game, i: Investigator, n: number, random: boolean, src: string) {
+	const r = g.rock!
+	if (!i.hand.length) return
+	if (r.shard.owner === i.idx && !r.shard.exhausted && r.shard.uses > 0) {
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: `${src}: discard ${n} card${n > 1 ? 's' : ''}${random ? ' at random' : ''}?`,
+			options: [
+				{ id: 'shard', label: `Prismatic Shard: draw ${n} instead (${r.shard.uses} brilliance)`, code: ROCK.shard },
+				{ id: 'discard', label: 'Discard' },
+			],
+			then: 'rockShardAnswer', data: { n, random, src },
+		}
+		return
+	}
+	discardNow(g, i, n, random, src)
+}
+function discardNow(g: Game, i: Investigator, n: number, random: boolean, src: string) {
+	const k = Math.min(n, i.hand.length)
+	if (!k) return
+	if (random) {
+		for (let x = 0; x < k; x++) {
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			discardFromHand(g, i, c)
+			say(g, `${src}: ${i.name} discards ${nameOf(c.code)}.`)
+		}
+		return
+	}
+	g.prompt = { kind: 'pickHand', inv: i.idx, title: `${src}: choose and discard ${k} card${k > 1 ? 's' : ''}`, count: k, then: 'discardPicked' }
+}
+
+// ---------------------------------------------------------------- enemies hunt (Dangerous Ride: twice, through the rock)
+function rockHunters(g: Game) {
+	const act2 = g.act.stage === 2
+	const near = (id: string) => (act2 ? gridNeighbours(g, loc(g, id)!).map((l) => l.id) : connected(g, id))
+	const dist = (from: string) => {
+		const d: Record<string, number> = { [from]: 0 }
+		const q = [from]
+		while (q.length) {
+			const cur = q.shift()!
+			for (const n of near(cur)) if (d[n] == null) (d[n] = d[cur] + 1), q.push(n)
+		}
+		return d
+	}
+	for (let pass = 0; pass < (act2 ? 2 : 1); pass++) {
+		for (const e of g.enemies) {
+			if (e.engaged != null || e.exhausted || !e.loc) continue
+			if (!act2 && !/Hunter\./.test(card(e.code).text ?? '')) continue
+			const d = dist(e.loc)
+			const targets = active(g).filter((i) => i.loc && d[i.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!])
+			if (!targets.length || d[targets[0].loc!] === 0) continue
+			const back = dist(targets[0].loc!)
+			const step = near(e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+			if (step) {
+				e.loc = step
+				say(g, `${nameOf(e.code)} hunts toward ${targets[0].name}.`)
+			}
+		}
+		engageAll(g)
+	}
 }
 
 export { SKILLS }

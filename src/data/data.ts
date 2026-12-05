@@ -155,6 +155,16 @@ export function scenarioRules(scenario: string): Story[] {
 			{ title: 'Parley', text: 'Some residents and locations have Parley abilities. When you parley with a skill test, the cultist token makes you succeed automatically and the elder thing token reveals another token (see the scenario reference).' },
 			{ title: 'Supplies for your first survey', text: story.prelude_supplies?.text, bullets: story.prelude_supplies?.bullets },
 		].filter((x): x is Story => !!x)
+	if (scenario === 'written_in_rock')
+		return [
+			{ title: 'Day One', text: 'This survey takes place during the Day. Your hand from the prelude is your opening hand (no mulligan), and you keep the asset, resources and clues you chose.' },
+			{ title: 'Scraps', text: 'Each location starts with 1 resource on it, as a scrap. Use the agenda\'s ➤ ability (draw the top card of the encounter deck) to move a scrap from your location to the scenario reference card. The scraps you gather become switches when the mine caves in. To enter the Control Station from the cave next to it, the investigators there spend 2 clues per investigator, as a group.' },
+			{ title: 'The Rail Line and Adjacency in Act 2', text: story.rail_line_and_adjacency_rule?.text, bullets: story.rail_line_and_adjacency_rule?.bullets },
+			{ title: 'Sliding and Swapping Locations', text: story.sliding_and_swapping_locations_rule?.text, bullets: story.sliding_and_swapping_locations_rule?.bullets },
+			{ title: 'The Mine Cart and Switches', text: story.the_mine_cart_and_switches_rule?.text, bullets: story.the_mine_cart_and_switches_rule?.bullets },
+			F.rules['$codex_rule'],
+			F.rules['$residents_rule'],
+		].filter((x): x is Story => !!x)
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }
 

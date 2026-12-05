@@ -15,6 +15,12 @@ export function botMove(g: Game, r: () => number): Intent {
 			return { t: 'pickInv', inv: p.options[0] }
 		case 'choose': {
 			const o = p.options.filter((x) => !x.disabled)
+			// Written in Rock: keep the Mine Cart on the rails when it can
+			if (p.then === 'rockCartAnswer') return { t: 'choose', id: /OFF THE RAILS|Cave-In/.test(p.title) && o.some((x) => x.id === 'cancel') ? 'cancel' : 'go' }
+			if (p.then === 'rockFaced') {
+				const safe = o.filter((x) => !x.label.includes('('))
+				if (safe.length) return { t: 'choose', id: safe[Math.floor(r() * safe.length)].id }
+			}
 			return { t: 'choose', id: o[Math.floor(r() * o.length)]?.id ?? 'skip' }
 		}
 		case 'pickHand': {
@@ -48,6 +54,13 @@ export function botMove(g: Game, r: () => number): Intent {
 			const talk = parleyOptions(g, i).filter((o) => o.ok)
 			if (talk.length && r() < 0.7) return { t: 'parley', code: talk[Math.floor(r() * talk.length)].code }
 			const vale = la.filter((x) => !x.action || i.actions > 0)
+			if (g.rock && g.act.stage === 2) {
+				// ride the cart: investigate for clues, sometimes reshape the maze
+				const shift = vale.filter((x) => x.what !== 'mazeClues' || r() < 0.3)
+				if (shift.length && r() < 0.35) return { t: 'loc', loc: l.id, what: shift[Math.floor(r() * shift.length)].what }
+				if (r() < 0.5) return { t: 'investigate' }
+				return r() < 0.5 ? { t: 'draw' } : { t: 'endTurn' }
+			}
 			if (g.vale && vale.length && r() < 0.6) return { t: 'loc', loc: l.id, what: vale[Math.floor(r() * vale.length)].what }
 			const engaged = g.enemies.filter((e) => e.engaged === i.idx)
 			if (engaged.length && r() < 0.8) return r() < 0.6 ? { t: 'fight', enemy: engaged[0].uid } : { t: 'evade', enemy: engaged[0].uid }

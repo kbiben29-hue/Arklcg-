@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
-import { PIT, VALE, type Game } from '../engine/engine'
+import { PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { useStageWidth } from './Stage'
 
@@ -15,10 +15,14 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const x0 = center - total / 2
 	const vale = game.campaign === 'fhv'
 	// the Vale: Mother Rachel greets you, with golden light instead of the Amalgam's glare
-	const glow = vale ? '#f0d78a' : '#ff7a3a'
+	const mine = game.scenario === 'written_in_rock'
+	// North Point Mine: crystal light, and something burrowing toward you
+	const glow = mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
+	const bg = mine ? ROCK.station : vale ? VALE.crossroads : '07042'
+	const face = mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code={vale ? VALE.crossroads : '07042'} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
+			<Art code={bg} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
 			{/* glowing lines from the enemy to each investigator */}
 			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: step === 0 ? 1 : 0.35, transition: 'opacity .5s' }}>
@@ -57,13 +61,13 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 					width: 170,
 					height: 170,
 					borderRadius: 10,
-					border: `3px solid ${vale ? '#f5e2a8' : '#ff9a5a'}`,
-					boxShadow: vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					border: `3px solid ${mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
+					boxShadow: mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
 					overflow: 'hidden',
 					opacity: step === 0 ? 1 : 0.4,
 				}}
 			>
-				<Art code={vale ? VALE.rachel : PIT.amalgam} crop={vale ? CROP.asset : undefined} style={{ width: '100%', height: '100%' }} />
+				<Art code={face} crop={mine ? CROP.enemy : vale ? CROP.asset : undefined} style={{ width: '100%', height: '100%' }} />
 			</div>
 			{game.invs.map((inv, k) => (
 				<div

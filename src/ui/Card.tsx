@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { play } from './sound'
-import { PCARDS, card, img, imgBuild } from '../data/data'
+import { ENC, PCARDS, card, img, imgBuild } from '../data/data'
+
+/** Written in Rock's locations: ArkhamDB has some sides swapped or missing; arkham.build has both sides right. */
+const buildOnly = (code: string) => {
+	const c = ENC[code]
+	return !!c && c.type === 'location' && (c.set === 'written_in_rock' || c.set === 'horrors_in_the_rock')
+}
 
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
 export function useImage(code: string, back = false): string | null {
@@ -17,10 +23,12 @@ export function useImage(code: string, back = false): string | null {
 	}
 	// ArkhamDB has no picture for a few hundred cards (Custom Grip, much of Hemlock Vale…): arkham.build's image
 	// bucket has them all, so it is the last resort for each printing
-	const urls = alts.flatMap((c) => [
-		...(jpgFirst(c) ? [img(c, back).replace('.png', '.jpg'), img(c, back)] : [img(c, back), img(c, back).replace('.png', '.jpg')]),
-		imgBuild(c, back),
-	])
+	const urls = buildOnly(code)
+		? [imgBuild(code, back)]
+		: alts.flatMap((c) => [
+				...(jpgFirst(c) ? [img(c, back).replace('.png', '.jpg'), img(c, back)] : [img(c, back), img(c, back).replace('.png', '.jpg')]),
+				imgBuild(c, back),
+			])
 	const [n, setN] = useState(0)
 	const [ok, setOk] = useState<string | null>(null)
 	useEffect(() => {

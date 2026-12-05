@@ -10,11 +10,14 @@ export function Home({
 	continueName,
 	onContinue,
 	onNew,
+	onSurvey,
 }: {
 	canContinue: boolean
 	continueName?: string
 	onContinue: () => void
 	onNew: (c: CampaignId) => void
+	/** The Feast of Hemlock Vale: start the survey chosen at the end of the prelude */
+	onSurvey?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -28,6 +31,11 @@ export function Home({
 				{canContinue && (
 					<button className="btn glow" style={{ width: 340, fontSize: 21, margin: '8px 0 4px' }} onClick={onContinue}>
 						Continue{continueName ? ` · ${continueName}` : ''}
+					</button>
+				)}
+				{onSurvey && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onSurvey}>
+						Hemlock Vale · Day One: Written in Rock
 					</button>
 				)}
 				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
@@ -51,7 +59,7 @@ export function Home({
 					})}
 				</div>
 				<div className="muted" style={{ fontSize: 13, marginTop: 24 }}>
-					Unofficial fan table. Card pictures load from ArkhamDB.
+					Unofficial fan table. Card pictures load from ArkhamDB and arkham.build.
 				</div>
 			</div>
 		</div>

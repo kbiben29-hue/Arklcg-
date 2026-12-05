@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -321,6 +321,53 @@ const SFX = {
 		for (const f of [146.8, 155.6, 207.7, 311.1, 329.6]) tone(c, o, { f, t: t + 0.65, a: 0.02, hold: 0.2, rel: 2.6, peak: 0.12, type: 'triangle' })
 		tone(c, o, { f: 55, t: t + 0.65, a: 0.02, rel: 2.5, peak: 0.5 })
 	},
+	/** the Mine Cart rattling over old rails */
+	cart(c: AudioContext, t: number) {
+		const o = out(c, 0.7, 0.25)
+		noise(c, o, { t, a: 0.15, hold: 1.1, rel: 0.5, peak: 0.35, brown: true, type: 'lowpass', f: 260 })
+		for (let i = 0; i < 12; i++) {
+			const s = t + i * 0.13 + rnd(-0.02, 0.02)
+			noise(c, o, { t: s, a: 0.003, rel: 0.05, peak: 0.5, f: rnd(1800, 2600), q: 3 })
+			if (i % 4 === 0) tone(c, o, { f: rnd(900, 1300), t: s, a: 0.002, rel: 0.25, peak: 0.05, type: 'square', lp: 2400 })
+		}
+	},
+	/** off the rails: a screech, then the crash */
+	crash(c: AudioContext, t: number) {
+		const o = out(c, 1, 0.4)
+		tone(c, o, { f: 1900, to: 1100, type: 'sawtooth', t, a: 0.05, hold: 0.5, rel: 0.2, peak: 0.08, vib: 60, vibRate: 30, lp: 4000 })
+		noise(c, o, { t: t + 0.6, a: 0.005, hold: 0.25, rel: 1.6, peak: 1, brown: true, type: 'lowpass', f: 900, to: 120 })
+		tone(c, o, { f: 70, to: 30, t: t + 0.6, a: 0.005, rel: 1.2, peak: 0.8 })
+		for (let i = 0; i < 10; i++) noise(c, out(c, 0.6, 0.3, rnd(-0.8, 0.8)), { t: t + 0.8 + rnd(0, 1.2), a: 0.003, rel: rnd(0.05, 0.15), peak: 0.4, f: rnd(600, 3000), q: 2 })
+	},
+	/** rocks coming down */
+	rumble(c: AudioContext, t: number) {
+		const o = out(c, 0.9, 0.5)
+		noise(c, o, { t, a: 0.4, hold: 0.8, rel: 1.4, peak: 0.9, brown: true, type: 'lowpass', f: 220, to: 90, trem: 9 })
+		for (let i = 0; i < 7; i++) {
+			const s = t + 0.3 + rnd(0, 1.6)
+			tone(c, o, { f: rnd(60, 110), to: 35, t: s, a: 0.004, rel: 0.35, peak: 0.5 })
+			noise(c, o, { t: s, a: 0.003, rel: 0.12, peak: 0.3, f: rnd(400, 1500), q: 1.5 })
+		}
+	},
+	/** stone grinding over stone: a tunnel slides or swaps */
+	grind(c: AudioContext, t: number) {
+		const o = out(c, 0.8, 0.35)
+		noise(c, o, { t, a: 0.1, hold: 0.7, rel: 0.4, peak: 0.6, brown: true, f: 300, to: 180, q: 3, trem: 17 })
+		noise(c, o, { t: t + 0.05, a: 0.1, hold: 0.6, rel: 0.3, peak: 0.12, f: 1400, to: 900, q: 5 })
+		tone(c, o, { f: 48, t: t + 0.9, a: 0.004, rel: 0.5, peak: 0.45 })
+	},
+	/** the crystals hum and ring */
+	crystal(c: AudioContext, t: number, vol = 1) {
+		const base = rnd(1200, 2200)
+		for (let i = 0; i < 3; i++) tone(c, out(c, 0.25 * vol, 0.9, rnd(-0.8, 0.8)), { f: base * [1, 1.5, 2.01][i], t: t + i * rnd(0.05, 0.3), a: 0.004, rel: rnd(1.5, 3), peak: 0.06, vib: 3, vibRate: 6 })
+	},
+	/** a noisome clicking from deeper in the mine */
+	chitter(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.5 * vol, 0.6, rnd(-0.7, 0.7))
+		const n = 6 + Math.floor(Math.random() * 8)
+		for (let i = 0; i < n; i++) noise(c, o, { t: t + i * rnd(0.05, 0.09), a: 0.002, rel: 0.03, peak: 0.6, f: rnd(2500, 4200), q: 8 })
+		tone(c, o, { f: 2300, to: 3100, t: t + n * 0.07, a: 0.01, hold: 0.08, rel: 0.2, peak: 0.05, type: 'sawtooth', lp: 5000 })
+	},
 	whispers(c: AudioContext, t: number, vol = 1, len = 1.8) {
 		const n = Math.floor(len * 14)
 		for (let i = 0; i < n; i++) {
@@ -614,7 +661,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -626,7 +673,21 @@ function startBed(a: Ambience) {
 		nodes.push(o)
 	}
 
-	if (a === 'caves') {
+	if (a === 'mine') {
+		// the mine breathes: a slow rumble deep in the rock
+		const s = c.createBufferSource()
+		s.buffer = brown
+		s.loop = true
+		const lp = c.createBiquadFilter()
+		lp.type = 'lowpass'
+		lp.frequency.value = 140
+		const sg = c.createGain()
+		sg.gain.value = 0.28
+		lfo(0.04, 0.18, sg.gain)
+		s.connect(lp).connect(sg).connect(g)
+		s.start(t)
+		nodes.push(s)
+	} else if (a === 'caves') {
 		// surf in the tunnels: brown noise swelling like waves
 		const s = c.createBufferSource()
 		s.buffer = brown
@@ -699,6 +760,17 @@ function startBed(a: Ambience) {
 				else if (r < 0.82) quiet(ctx, () => SFX.growl(ctx!, t), 0.25)
 				else if (r < 0.92) SFX.bell(ctx, t, 82.4, 1, 0.35)
 				else SFX.howl(ctx, t, 0.4)
+			} else if (a === 'mine') {
+				// drips, singing crystals, a far-off clicking, timbers creaking, pebbles falling
+				const r = Math.random()
+				if (r < 0.3) {
+					const n = 1 + Math.floor(Math.random() * 3)
+					for (let i = 0; i < n; i++) SFX.drip(ctx, t + i * rnd(0.3, 0.9), 0.7)
+				} else if (r < 0.5) SFX.crystal(ctx, t, 0.8)
+				else if (r < 0.65) SFX.chitter(ctx, t, 0.35)
+				else if (r < 0.8) SFX.creak(ctx, t)
+				else if (r < 0.9) quiet(ctx, () => SFX.rumble(ctx!, t), 0.25)
+				else SFX.whispers(ctx, t, 0.25, 2)
 			} else if (a === 'vale') {
 				// birdsong, the chapel bell on the hill, and once in a while something that doesn't belong
 				const r = Math.random()

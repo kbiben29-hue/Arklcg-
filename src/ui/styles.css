@@ -778,3 +778,101 @@ input.search:focus {
 		animation-name: fxhit;
 	}
 }
+
+/* ---------------------------------------------------------------- Written in Rock */
+.token.scrap {
+	border-radius: 4px;
+	background: radial-gradient(circle at 35% 35%, #d9a35b, #6b4321);
+	color: #fff4dc;
+	border: 2px solid #f0cf96;
+}
+.empty-space {
+	position: absolute;
+	border: 2px dashed #6b5a3866;
+	border-radius: 6px;
+	background: repeating-linear-gradient(45deg, #ffffff05 0 6px, transparent 6px 12px);
+}
+.empty-space.pick {
+	cursor: pointer;
+	border-color: #f2d58a;
+	background: #f2d58a22;
+	box-shadow: 0 0 16px #f2d58a88;
+	animation: pickpulse 1.2s ease-in-out infinite;
+}
+.loc.pick {
+	box-shadow:
+		0 0 0 3px #b9a3ff,
+		0 0 22px #b9a3ffaa;
+	animation: pickpulse 1.2s ease-in-out infinite;
+}
+.loc.ahead::after {
+	content: '';
+	position: absolute;
+	inset: -3px;
+	border-radius: 8px;
+	border: 2px dashed #f2d58a99;
+	pointer-events: none;
+}
+.loc.ahead.bad::after {
+	border-color: #ff6a4acc;
+	animation: pickpulse 1s ease-in-out infinite;
+}
+@keyframes pickpulse {
+	50% {
+		filter: brightness(1.25);
+	}
+}
+.mine-cart {
+	position: absolute;
+	z-index: 5;
+	cursor: pointer;
+	filter: drop-shadow(0 3px 5px #000);
+	transition:
+		left 0.8s cubic-bezier(0.5, 0, 0.3, 1),
+		top 0.8s cubic-bezier(0.5, 0, 0.3, 1);
+}
+.map-banner {
+	position: absolute;
+	left: 50%;
+	bottom: 8px;
+	transform: translateX(-50%);
+	z-index: 30;
+	width: 640px;
+	padding: 10px 16px;
+	text-align: center;
+	background: linear-gradient(#efe4cbf2, #ddcca8f2);
+	color: #2a2117;
+	border: 2px solid #8c7347;
+	border-radius: 6px;
+	box-shadow: 0 8px 30px #000a;
+}
+@media (prefers-reduced-motion: reduce) {
+	.mine-cart,
+	.loc.pick,
+	.empty-space.pick {
+		transition: none;
+		animation: none;
+	}
+}
+.rail-tile {
+	position: relative;
+	border-radius: 6px;
+	overflow: hidden;
+	border: 2px solid #8c7347;
+	box-shadow: 0 3px 10px #000c;
+}
+.rail-name {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 1px 2px;
+	font-family: var(--title);
+	font-size: 11px;
+	text-align: center;
+	color: #f5e9cc;
+	background: linear-gradient(transparent, #000c 40%);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}

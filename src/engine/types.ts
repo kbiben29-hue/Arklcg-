@@ -67,6 +67,8 @@ export interface Location {
 	hiddenKeys: Key[] // the real colours of facedown keys ('?'), same order
 	x: number
 	y: number
+	/** Written in Rock: resources on the location, as scraps */
+	scrap?: number
 }
 
 export interface Enemy {
@@ -154,11 +156,45 @@ export interface ValeState {
 	round: string[]
 }
 
+export type Dir = 'N' | 'E' | 'S' | 'W'
+
+/** Written in Rock: the scenario reference card's scraps/switches, the rail maze and the Mine Cart. */
+export interface RockState {
+	/** resources on the scenario reference card: scraps during act 1, switches during act 2 */
+	ref: number
+	/** rail icons printed on each Rail location (by location id), e.g. 'NE' */
+	rails: Record<string, string>
+	/** the Mine Cart: its location and the way its rail icon faces (act 2) */
+	cart: { loc: string; dir: Dir } | null
+	/** act 2 spaces (x,y) that can hold a location; those without one are empty spaces */
+	spaces: [number, number][]
+	/** switch reactions spent this phase (group limit twice per phase) */
+	switchUses: number
+	/** residents under an investigator's control (their story asset side) */
+	allies: { code: string; owner: number }[]
+	/** damage and horror on resident story assets, in play or controlled (by code) */
+	hurt: Record<string, { d: number; h: number }>
+	/** the Prismatic Shard story asset: at a location, or controlled */
+	shard: { loc: string | null; owner: number | null; uses: number; exhausted: boolean }
+	/** cards attached to locations (Cave-In, Obscuring Fog) */
+	attached: { uid: number; code: string; loc: string }[]
+	/** group limits and once-per-scenario markers (e.g. 'station@game', 'bridge@round', 'codex5') */
+	used: string[]
+	/** investigators who have moved this round (Calcification) */
+	moved: number[]
+	/** brilliance on each Chroma Blight (by its uid) */
+	brilliance: Record<number, number>
+	/** campaign log notes made during the scenario */
+	notes: string[]
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock'
+	/** Written in Rock */
+	rock?: RockState
 	/** missing in games saved before Hemlock Vale: The Innsmouth Conspiracy */
 	campaign?: 'tic' | 'fhv'
 	vale?: ValeState
@@ -190,7 +226,7 @@ export interface Game {
 	flashbacks: number[]
 	memories: string[]
 	removedTokens: string[]
-	over: null | { resolution: string; xp: number; trauma: Record<number, { physical: number; mental: number }> }
+	over: null | { resolution: string; xp: number; trauma: Record<number, { physical: number; mental: number }>; bonusXp?: number; log?: string[] }
 	/** temporary effects: "this attack deals +1 damage" etc. */
 	turnFlags: Record<string, number>
 	/** the table just before the current action was taken, while that action can still be called off

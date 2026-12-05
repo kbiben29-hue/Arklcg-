@@ -66,6 +66,17 @@ export interface ValeLog {
 	added: string[]
 	why?: 'work' | 'feast'
 	nextSurvey?: string
+	difficulty?: Difficulty
+	/** each investigator's full deck (card codes) */
+	decks?: string[][]
+	/** what each investigator keeps from the prelude: hand, one asset, resources, clues */
+	carry?: { hand: string[]; asset?: string; resources: number; clues: number }[]
+	/** areas surveyed so far (e.g. north_point_mine) */
+	areas?: string[]
+	/** unspent experience by investigator */
+	xp?: number[]
+	/** campaign log notes ("Simeon survived", …) */
+	notes?: string[]
 }
 export const loadValeLog = (): ValeLog | null => read<ValeLog | null>('ark.fhv', null)
 export const saveValeLog = (l: ValeLog) => write('ark.fhv', l)

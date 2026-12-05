@@ -13,6 +13,12 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   came (it adds a token to the bag), walk the Vale on Day One, read the codex at each location, meet the residents
   and parley with them (each has their own cost or test), raise Relationship Levels, and choose where to survey first.
   No damage, no encounter deck; the agenda ends the day. The Vale has its own daytime sounds (breeze, birds, bell).
+- **The Feast of Hemlock Vale — Day One: Written in Rock**, fully automated: start it from the prelude's end screen
+  with the hand, asset, resources and clues you kept. Gather scraps in the caves of North Point Mine and reach the
+  Control Station before the cave-in; then ride the Mine Cart through a maze of Rail Tunnels — slide and swap tunnels
+  on the map to line up the tracks, throw switches to stop or speed the cart, rescue Simeon, and reach the Rail
+  Exit before you go off the rails. Every encounter card, River Hawthorne, the Prismatic Shard, the campaign log.
+  Its own mine sounds (dripping water, singing crystals, a far-off clicking, the cart's rattle and crash).
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.
