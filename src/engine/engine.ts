@@ -149,21 +149,22 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
 
 function drawPlayer(g: Game, i: Investigator, n = 1) {
-	for (let k = 0; k < n; k++) {
-		if (!i.deck.length) {
-			if (!i.discard.length) return
-			i.deck = shuffle(i.discard, rng(g))
-			i.discard = []
-			say(g, `${i.name} shuffles their discard pile back into their deck and takes 1 horror.`)
-			now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Empty deck' })
-		}
-		const c = i.deck.shift()!
-		const pc = PCARDS[c.code]
-		if (pc?.subtype && (pc.type === ('treachery' as never) || pc.type === ('enemy' as never))) {
-			say(g, `${i.name} draws ${pc.name}.`)
-			later(g, { k: 'weakness', inv: i.idx, uid: c.uid, code: c.code })
-		} else i.hand.push(c)
+	if (n < 1 || isOut(i)) return
+	const steps: Step[] = []
+	if (!i.deck.length) {
+		if (!i.discard.length) return
+		i.deck = shuffle(i.discard, rng(g))
+		i.discard = []
+		steps.push({ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Empty deck' })
 	}
+	const c = i.deck.shift()!
+	const pc = PCARDS[c.code]
+	if (pc?.subtype && ['treachery', 'enemy'].includes(pc.type)) {
+		say(g, `${i.name} draws ${pc.name}.`)
+		steps.push({ k: 'weakness', inv: i.idx, uid: c.uid, code: c.code })
+	} else i.hand.push(c)
+	if (n > 1) steps.push({ k: 'draw', inv: i.idx, n: n - 1 })
+	now(g, ...steps)
 }
 
 // ---------------------------------------------------------------- set up
@@ -288,8 +289,7 @@ export function newGame(s: Setup): Game {
 	return g
 }
 
-function drawOpening(g: Game, i: Investigator) {
-	const aside: PlayerCard[] = []
+function drawOpening(g: Game, i: Investigator, aside: PlayerCard[] = []) {
 	while (i.hand.length < 5 && i.deck.length) {
 		const c = i.deck.shift()!
 		if (PCARDS[c.code]?.subtype) aside.push(c)
@@ -322,9 +322,8 @@ function inPlay(g: Game, c: PlayerCard, owner: number): InPlay {
 // ---------------------------------------------------------------- the loop
 export function apply(g0: Game, intent: Intent): Game {
 	const g: Game = structuredClone(g0)
-	if (g.over) return g
-	const ok = handle(g, intent)
-	if (ok !== false) run(g)
+	if (g.over || handle(g, intent) === false) return g0
+	run(g)
 	return g
 }
 
@@ -352,10 +351,6 @@ function run(g: Game) {
 				if (isOut(i) || i.turnDone) {
 					g.active = null
 					now(g, { k: 'nextTurn' })
-					continue
-				}
-				if (i.actions <= 0) {
-					now(g, { k: 'endTurn', inv: i.idx })
 					continue
 				}
 				g.prompt = { kind: 'turn', inv: i.idx }
@@ -391,8 +386,7 @@ function handle(g: Game, it: Intent): boolean | void {
 			const i = g.invs[p.inv]
 			const back = i.hand.filter((c) => it.uids.includes(c.uid))
 			i.hand = i.hand.filter((c) => !it.uids.includes(c.uid))
-			i.deck = shuffle([...i.deck, ...back], rng(g))
-			drawOpening(g, i)
+			drawOpening(g, i, back)
 			if (back.length) say(g, `${i.name} redraws ${back.length} card${back.length > 1 ? 's' : ''}.`)
 			g.prompt = null
 			return
@@ -421,7 +415,8 @@ function handle(g: Game, it: Intent): boolean | void {
 			if (it.t !== 'pickHand') return false
 			const i = g.invs[p.inv]
 			const need = Math.min(p.count, i.hand.length)
-			if (!p.optional && it.uids.length !== need) return false
+			const validCount = it.uids.length === need || (p.optional && it.uids.length === 0)
+			if (!validCount || new Set(it.uids).size !== it.uids.length || !it.uids.every((uid) => i.hand.some((c) => c.uid === uid))) return false
 			g.prompt = null
 			now(g, { k: p.then, inv: p.inv, uids: it.uids, data: p.data })
 			return
@@ -455,10 +450,17 @@ function exec(g: Game, s: Step) {
 		case 'enemyMoves':
 			return hunters(g)
 		case 'enemyAttacks':
-			for (const x of active(g)) for (const e of g.enemies.filter((e) => e.engaged === x.idx && !e.exhausted)) later(g, { k: 'attack', enemy: e.uid, inv: x.idx, exhaust: true })
+			now(g, ...rotate(g).map((x) => ({ k: 'enemyAttacksFor', inv: x.idx })))
 			return
+		case 'enemyAttacksFor':
+			return enemyAttacksFor(g, s.inv, s.attacks)
 		case 'attack':
-			return attack(g, s.enemy, s.inv, s.exhaust)
+			return attack(g, s.enemy, s.inv, s.exhaust, s.aoo)
+		case 'exhaustEnemy': {
+			const e = enemy(g, s.enemy)
+			if (e) e.exhausted = true
+			return
+		}
 		case 'upkeep':
 			return upkeep(g)
 		case 'handSize':
@@ -477,10 +479,10 @@ function exec(g: Game, s: Step) {
 		case 'checkDefeat':
 			return checkDefeat(g)
 		case 'draw':
-			if (i) drawPlayer(g, i, s.n)
+			if (i && !isOut(i)) drawPlayer(g, i, s.n)
 			return
 		case 'gain':
-			if (i) i.resources += s.n
+			if (i && !isOut(i)) i.resources += s.n
 			return
 		case 'discover':
 			if (i) discover(g, i, s.n)
@@ -603,22 +605,22 @@ function upkeep(g: Game) {
 	}
 	for (const e of g.enemies) e.exhausted = false
 	engageAll(g)
-	for (const i of rotate(g)) {
-		drawPlayer(g, i, 1)
-		i.resources++
-		later(g, { k: 'handSize', inv: i.idx })
-	}
-	say(g, 'Each investigator draws 1 card and gains 1 resource.')
-	later(g, { k: 'phase', p: 'mythos' })
+	const order = rotate(g)
+	now(g,
+		...order.map((i) => ({ k: 'draw', inv: i.idx, n: 1 })),
+		...order.map((i) => ({ k: 'gain', inv: i.idx, n: 1 })),
+		...order.map((i) => ({ k: 'handSize', inv: i.idx })),
+		{ k: 'phase', p: 'mythos' },
+	)
 }
 
 // ---------------------------------------------------------------- doom, agenda, act
-function totalDoom(g: Game) {
+export function totalDoom(g: Game) {
 	return (
 		g.agenda.doom +
 		g.enemies.reduce((n, e) => n + e.doom, 0) +
 		g.locs.reduce((n, l) => n + l.doom, 0) +
-		g.invs.reduce((n, i) => n + i.play.reduce((m, c) => m + c.doom, 0), 0)
+		g.invs.reduce((n, i) => n + [...i.play, ...i.threat].reduce((m, c) => m + c.doom, 0), 0)
 	)
 }
 export function agendaCard(g: Game) {
@@ -645,6 +647,7 @@ function advanceAgenda(g: Game) {
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
 	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) for (const c of [...i.play, ...i.threat]) c.doom = 0
 	say(g, `The agenda advances: ${a.backName}.`)
 	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
 	if (g.agenda.stage === 1) {
@@ -829,21 +832,31 @@ function flashbackNotice(g: Game, n: number): Prompt {
 const ACTION_COST = 1
 function spendAction(g: Game, i: Investigator, n = ACTION_COST, provoke = true) {
 	i.actions -= n
-	if (provoke) for (const e of g.enemies.filter((e) => e.engaged === i.idx && !e.exhausted)) now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, aoo: true })
+	if (provoke) {
+		const attacks = g.enemies.filter((e) => e.engaged === i.idx && !e.exhausted).map((e) => e.uid)
+		if (attacks.length) now(g, { k: 'enemyAttacksFor', inv: i.idx, attacks })
+	}
 }
 
 export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean; why?: string; fast: boolean } {
 	const pc = PCARDS[c.code]
 	const fast = isFast(c.code)
-	if (!pc || pc.type === 'skill') return { ok: false, why: 'Skills are committed to tests', fast }
+	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
 	if ((pc.cost ?? 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
 	if (!fast && i.actions < 1) return { ok: false, why: 'No actions left', fast }
-	if (pc.type === 'asset' && pc.unique && i.play.some((x) => PCARDS[x.code]?.name === pc.name)) return { ok: false, why: 'Already in play', fast }
+	if (pc.type === 'asset') {
+		const slots = slotsOf(c.code)
+		const fixed = i.play.filter((x) => PCARDS[x.code]?.permanent).flatMap((x) => slotsOf(x.code))
+		if (slots.some((slot) => [...fixed, ...slots].filter((s) => s === slot).length > (SLOT_LIMIT[slot] ?? 1))) {
+			return { ok: false, why: 'No available slot', fast }
+		}
+	}
+	if (pc.unique && active(g).some((other) => PCARDS[other.code]?.name === pc.name || other.play.some((x) => PCARDS[x.code]?.name === pc.name))) return { ok: false, why: 'Already in play', fast }
 	return { ok: true, fast }
 }
 
 export function fightTargets(g: Game, i: Investigator) {
-	return g.enemies.filter((e) => e.engaged === i.idx || (e.loc === i.loc && e.engaged == null))
+	return g.enemies.filter((e) => e.loc === i.loc && (e.engaged != null || !/\bAloof\b/.test(card(e.code).text ?? '')))
 }
 
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
@@ -883,7 +896,6 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			if (!needAction() || !e || !fightTargets(g, i).includes(e)) return false
 			g.prompt = null
 			spendAction(g, i, 1, false)
-			for (const x of g.enemies.filter((x) => x.engaged === i.idx && !x.exhausted && x.uid !== e.uid)) now(g, { k: 'attack', enemy: x.uid, inv: i.idx, exhaust: false, aoo: true })
 			later(g, fightStep(g, i, e, 0, 0, 'c', 'Fight'))
 			return
 		}
@@ -892,7 +904,6 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			if (!needAction() || !e || e.engaged !== i.idx) return false
 			g.prompt = null
 			spendAction(g, i, 1, false)
-			for (const x of g.enemies.filter((x) => x.engaged === i.idx && !x.exhausted && x.uid !== e.uid)) now(g, { k: 'attack', enemy: x.uid, inv: i.idx, exhaust: false, aoo: true })
 			later(g, evadeStep(g, i, e, 0, 'a'))
 			return
 		}
@@ -910,8 +921,10 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			const pl = playable(g, i, c)
 			if (!pl.ok) return false
 			g.prompt = null
-			if (!pl.fast) spendAction(g, i)
-			later(g, { k: 'playCard', inv: i.idx, uid: c.uid })
+			i.resources -= PCARDS[c.code].cost ?? 0
+			const combat = PCARDS[c.code].type === 'event' && eventEffects(c.code).effects.some((e) => e.k === 'fight' || e.k === 'evade')
+			if (!pl.fast) spendAction(g, i, 1, !combat)
+			later(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true })
 			return
 		}
 		case 'ability':
@@ -1006,7 +1019,14 @@ function choice(g: Game, s: Step) {
 	const i = s.inv != null ? g.invs[s.inv] : undefined
 	switch (s.k) {
 		case 'moveTo':
-			return moveTo(g, i!, s.loc)
+			if (i && !isOut(i)) return moveTo(g, i, s.loc)
+			return
+		case 'enemyAttackChosen': {
+			const chosen = Number(s.choice)
+			const remaining = (s.data as number[] | undefined)?.filter((uid) => uid !== chosen)
+			now(g, { k: 'attack', enemy: chosen, inv: s.inv, exhaust: !remaining, aoo: !!remaining }, { k: 'enemyAttacksFor', inv: s.inv, attacks: remaining })
+			return
+		}
 		case 'engageNow': {
 			const e = enemy(g, s.enemy)
 			if (e) engage(g, e, i!)
@@ -1030,10 +1050,12 @@ function choice(g: Game, s: Step) {
 			if (s.choice === 'yes') now(g, { k: 'advanceAct' })
 			return
 		case 'playCard':
-			return playCard(g, i!, s.uid)
+			return playCard(g, i!, s.uid, s.paid === true)
 		case 'slotDiscard': {
 			const c = i!.play.find((x) => x.uid === Number(s.choice))
 			if (c) discardInPlay(g, i!, c)
+			const played = i!.play.find((x) => x.uid === s.data)
+			if (played) ensureAssetSlots(g, i!, played)
 			return
 		}
 		case 'discardThreat': {
@@ -1089,9 +1111,19 @@ function choice(g: Game, s: Step) {
 			e.engaged = null
 			say(g, `${i!.name} evades ${nameOf(e.code)}.`)
 			if (e.code === PIT.amalgam && (g.test?.by ?? 0) >= 2 && e.keys.length) {
-				const k = e.keys.shift()!
+				g.prompt = { kind: 'choose', inv: i!.idx, title: 'Take a key from The Amalgam?',
+					options: [...new Set(e.keys)].map((k) => ({ id: k, label: `Take the ${k} key` })),
+					then: 'amalgamEvadeKey', data: e.uid, optional: true }
+			}
+			return
+		}
+		case 'amalgamEvadeKey': {
+			const e = enemy(g, s.data)
+			const k = s.choice as Key
+			if (e?.keys.includes(k)) {
+				take(e.keys, k)
 				i!.keys.push(k)
-				say(g, `${i!.name} snatches the ${k} key from The Amalgam.`)
+				say(g, `${i!.name} takes the ${k} key from The Amalgam.`)
 			}
 			return
 		}
@@ -1109,6 +1141,11 @@ function choice(g: Game, s: Step) {
 				e.keys.push(s.choice as Key)
 				say(g, `${i!.name} places the ${s.choice} key on The Amalgam.`)
 			}
+			return
+		}
+		case 'risingTides': {
+			const l = loc(g, s.choice)
+			if (l) raiseFlood(g, l)
 			return
 		}
 		case 'riptide': {
@@ -1229,7 +1266,7 @@ function moveTo(g: Game, i: Investigator, id: string) {
 
 function engageAll(g: Game) {
 	for (const e of g.enemies) {
-		if (e.engaged != null || e.exhausted || !e.loc) continue
+		if (e.engaged != null || e.exhausted || !e.loc || /\bAloof\b/.test(card(e.code).text ?? '')) continue
 		const here = active(g).filter((i) => i.loc === e.loc)
 		if (!here.length) continue
 		engage(g, e, prey(g, e, here))
@@ -1308,7 +1345,7 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	const l = loc(g, i.loc)
 	const surge = () => {
 		say(g, `${c.name} gains surge.`)
-		later(g, { k: 'surge', inv: i.idx })
+		now(g, { k: 'surge', inv: i.idx })
 	}
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	switch (code) {
@@ -1321,10 +1358,17 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 			return
 		case RISING: {
 			const d = distances(g, i.loc!)
-			const cand = g.locs.filter((x) => d[x.id] != null && x.flood < (x.code === PIT.undergroundRiver ? 1 : 2)).sort((a, b) => d[a.id] - d[b.id])
+			const cand = g.locs.filter((x) => d[x.id] != null && x.flood < (x.code === PIT.undergroundRiver ? 1 : 2))
 			g.encDiscard.push(code)
 			if (!cand.length) return surge()
-			raiseFlood(g, cand[0])
+			const distance = Math.min(...cand.map((x) => d[x.id]))
+			const nearest = cand.filter((x) => d[x.id] === distance)
+			if (nearest.length === 1) raiseFlood(g, nearest[0])
+			else g.prompt = {
+				kind: 'choose', inv: g.lead, title: 'Rising Tides: choose the nearest location to flood',
+				options: nearest.map((x) => ({ id: x.id, label: x.revealed ? nameOf(x.code) : `Tidal Tunnel (${x.x}, ${x.y})` })),
+				then: 'risingTides',
+			}
 			return
 		}
 		case RIPTIDE:
@@ -1399,7 +1443,7 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 			return
 	}
 	g.encDiscard.push(code)
-	later(g, { k: 'manual', inv: i.idx, code, text: c.text ?? '' })
+	now(g, { k: 'manual', inv: i.idx, code, text: c.text ?? '' })
 }
 
 function threatCard(g: Game, code: string, owner: number): InPlay {
@@ -1471,17 +1515,30 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 	}
 	if (/threat area/.test(c.text ?? '')) i.threat.push({ ...threatCard(g, code, i.idx), uid, enc: false })
 	else i.discard.push({ uid, code })
-	later(g, { k: 'manual', inv: i.idx, code, text: c.text ?? '' })
+	now(g, { k: 'manual', inv: i.idx, code, text: c.text ?? '' })
 }
 
 // ---------------------------------------------------------------- enemies attack
-function attack(g: Game, uid: number, idx: number, exhaust: boolean) {
+function enemyAttacksFor(g: Game, idx: number, attacks?: number[]) {
+	const i = g.invs[idx]
+	if (isOut(i)) return
+	const enemies = g.enemies.filter((e) => e.engaged === idx && !e.exhausted && (!attacks || attacks.includes(e.uid)))
+	if (!enemies.length) return
+	if (enemies.length === 1) return now(g, { k: 'attack', enemy: enemies[0].uid, inv: idx, exhaust: !attacks, aoo: !!attacks })
+	g.prompt = {
+		kind: 'choose', inv: idx, title: attacks ? 'Choose the next attack of opportunity' : 'Choose which enemy attacks next',
+		options: enemies.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })),
+		then: 'enemyAttackChosen', data: attacks,
+	}
+}
+
+function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false) {
 	const e = enemy(g, uid)
 	const i = g.invs[idx]
-	if (!e || isOut(i) || e.engaged !== idx) return
+	if (!e || isOut(i) || e.engaged !== idx || ((exhaust || aoo) && e.exhausted)) return
 	const c = card(e.code) as { dmg?: number; hor?: number }
 	say(g, `${nameOf(e.code)} attacks ${i.name}: ${c.dmg ?? 0} damage, ${c.hor ?? 0} horror.`)
-	if (exhaust) e.exhausted = true
+	if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte') {
 		g.agenda.doom++
 		later(g, { k: 'checkDoom' })
@@ -1499,23 +1556,30 @@ export function soakers(i: Investigator) {
 function damage(g: Game, s: Step) {
 	const i = g.invs[s.inv]
 	if (!i || isOut(i)) return
-	let dmg = s.dmg as number
-	let hor = s.hor as number
+	const dmg = s.dmg as number
+	const hor = s.hor as number
 	if (!dmg && !hor) return
-	// weaknesses that add to it
-	if (dmg && i.threat.some((t) => card(t.code).name === 'Hypochondria')) later(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: 'Hypochondria' })
-	if (hor && i.threat.some((t) => card(t.code).name === 'Psychosis')) later(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: true, src: 'Psychosis' })
 	const canSoakD = dmg > 0 && i.play.some((c) => (PCARDS[c.code]?.hp ?? 0) > c.damage)
 	const canSoakH = hor > 0 && i.play.some((c) => (PCARDS[c.code]?.san ?? 0) > c.horror)
 	if (s.direct || (!canSoakD && !canSoakH)) {
 		i.damage += dmg
 		i.horror += hor
+		weaknessDamage(g, i, dmg, hor)
 		if (dmg || hor) say(g, `${i.name} takes ${[dmg && `${dmg} damage`, hor && `${hor} horror`].filter(Boolean).join(' and ')}${s.src ? ` (${s.src})` : ''}.`)
 		now(g, { k: 'checkDefeat' })
 		return
 	}
 	g.prompt = { kind: 'assign', inv: i.idx, damage: dmg, horror: hor, direct: false, source: s.src ?? '' }
 }
+function weaknessDamage(g: Game, i: Investigator, dmg: number, hor: number) {
+	if (dmg && i.threat.some((t) => card(t.code).name === 'Hypochondria')) {
+		now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: 'Hypochondria' })
+	}
+	if (hor && i.threat.some((t) => card(t.code).name === 'Psychosis')) {
+		now(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: true, src: 'Psychosis' })
+	}
+}
+
 function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Intent): boolean | void {
 	if (it.t !== 'assign') return false
 	const i = g.invs[p.inv]
@@ -1524,6 +1588,8 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 	if (it.target === 'inv') {
 		if (it.kind === 'damage') i.damage++
 		else i.horror++
+		if (it.kind === 'damage') p.assignedDamage = true
+		else p.assignedHorror = true
 	} else {
 		const c = i.play.find((x) => x.uid === it.target)
 		const pc = c && PCARDS[c.code]
@@ -1535,15 +1601,19 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 			if ((pc.san ?? 0) <= c.horror) return false
 			c.horror++
 		}
-		if ((pc.hp && c.damage >= pc.hp) || (pc.san && c.horror >= pc.san)) {
-			say(g, `${pc.name} is defeated.`)
-			discardInPlay(g, i, c)
-		}
 	}
 	if (it.kind === 'damage') p.damage--
 	else p.horror--
 	if (p.damage <= 0 && p.horror <= 0) {
 		g.prompt = null
+		for (const c of i.play) {
+			const pc = PCARDS[c.code]
+			if ((pc.hp && c.damage >= pc.hp) || (pc.san && c.horror >= pc.san)) {
+				say(g, `${pc.name} is defeated.`)
+				discardInPlay(g, i, c)
+			}
+		}
+		weaknessDamage(g, i, Number(!!p.assignedDamage), Number(!!p.assignedHorror))
 		say(g, `${i.name} assigns the ${p.source ? p.source + ' ' : ''}damage and horror.`)
 		now(g, { k: 'checkDefeat' })
 	}
@@ -1609,33 +1679,36 @@ function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.discard.push({ uid: c.uid, code: c.code })
 }
 
-function playCard(g: Game, i: Investigator, uid: number) {
+function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
+	for (const slot of new Set(slotsOf(played.code))) {
+		const used = i.play.flatMap((x) => slotsOf(x.code)).filter((s) => s === slot).length
+		if (used <= (SLOT_LIMIT[slot] ?? 1)) continue
+		const opts = i.play.filter((x) => x.uid !== played.uid && slotsOf(x.code).includes(slot) && !PCARDS[x.code]?.permanent)
+		if (!opts.length) {
+			discardInPlay(g, i, played)
+			return
+		}
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: `Too many ${slot} slots: discard an asset`,
+			options: opts.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })),
+			then: 'slotDiscard', data: played.uid,
+		}
+		return
+	}
+}
+
+function playCard(g: Game, i: Investigator, uid: number, paid: boolean) {
+	if (isOut(i)) return
 	const c = i.hand.find((x) => x.uid === uid)
 	if (!c) return
 	const pc = PCARDS[c.code]
-	i.resources -= pc.cost ?? 0
+	if (!paid) i.resources -= pc.cost ?? 0
 	i.hand = i.hand.filter((x) => x !== c)
 	say(g, `${i.name} plays ${pc.name}.`)
 	if (pc.type === 'asset') {
 		const ip = inPlay(g, c, i.idx)
 		i.play.push(ip)
-		// slot limits
-		const need = slotsOf(c.code)
-		for (const slot of new Set(need)) {
-			const used = i.play.flatMap((x) => slotsOf(x.code)).filter((s) => s === slot).length
-			const limit = SLOT_LIMIT[slot] ?? 1
-			if (used > limit) {
-				const opts = i.play.filter((x) => x.uid !== ip.uid && slotsOf(x.code).includes(slot))
-				g.prompt = {
-					kind: 'choose',
-					inv: i.idx,
-					title: `Too many ${slot} slots: discard an asset`,
-					options: opts.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })),
-					then: 'slotDiscard',
-				}
-				return
-			}
-		}
+		ensureAssetSlots(g, i, ip)
 		// "When you play X" etc. and passive text the engine can't read is left to the player
 		const t = (pc.text ?? '').replace(/<[^>]+>/g, '')
 		if (/^(Fast\. )?(When|After) .* (play|enters play)/m.test(t)) later(g, { k: 'manual', inv: i.idx, code: c.code, text: pc.text ?? '' })
@@ -1694,6 +1767,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 		}
 		case 'move': {
 			const opts = connected(g, l.id)
+			if (!opts.length) return
 			g.prompt = {
 				kind: 'choose',
 				inv: i.idx,
@@ -1797,20 +1871,28 @@ export function testTotal(g: Game): number {
 	return Math.max(0, t.base + icons + t.bonus + (t.tokenValue ?? 0))
 }
 
+export function canCommit(g: Game, i: Investigator, c: PlayerCard): boolean {
+	const t = g.test
+	if (!t || isOut(i) || !iconsFor(c.code, t.skill)) return false
+	if (i.idx === t.inv) return true
+	return i.loc === g.invs[t.inv].loc && !t.committed.some((x) => x.owner === i.idx)
+}
+
 function commitIntent(g: Game, it: Intent): boolean | void {
 	const t = g.test!
 	const i = g.invs[t.inv]
 	if (it.t === 'commit') {
-		const inHand = i.hand.find((c) => c.uid === it.uid)
 		const already = t.committed.find((c) => c.uid === it.uid)
 		if (already) {
 			t.committed = t.committed.filter((c) => c !== already)
-			i.hand.push(already)
+			g.invs[already.owner ?? t.inv].hand.push({ uid: already.uid, code: already.code })
 			return
 		}
-		if (!inHand || !iconsFor(inHand.code, t.skill)) return false
-		i.hand = i.hand.filter((c) => c !== inHand)
-		t.committed.push(inHand)
+		const owner = g.invs.find((x) => x.hand.some((c) => c.uid === it.uid))
+		const inHand = owner?.hand.find((c) => c.uid === it.uid)
+		if (!owner || !inHand || !canCommit(g, owner, inHand)) return false
+		owner.hand = owner.hand.filter((c) => c !== inHand)
+		t.committed.push({ ...inHand, owner: owner.idx })
 		return
 	}
 	if (it.t === 'ability') return useAbility(g, i, it.uid, it.ab, true)
@@ -1875,22 +1957,29 @@ function testDone(g: Game) {
 	const i = g.invs[t.inv]
 	const steps: Step[] = []
 	if (t.success) {
-		let draw = 0
+		const draws: Step[] = []
 		for (const c of t.committed) {
 			const b = skillBonus(c.code)
-			draw += b.draw
+			const owner = c.owner ?? t.inv
+			if (b.draw) draws.push({ k: 'draw', inv: owner, n: b.draw })
 			if (t.kind === 'investigate') t.extraClues += b.clues
 			if (t.kind === 'fight') t.extraDamage += b.dmg
-			if (b.manual && PCARDS[c.code]?.type === 'skill') steps.push({ k: 'manualEff', inv: i.idx, code: c.code, text: PCARDS[c.code].text ?? '' })
+			if (b.manual && PCARDS[c.code]?.type === 'skill') steps.push({ k: 'manualEff', inv: owner, code: c.code, text: PCARDS[c.code].text ?? '' })
 		}
 		for (const s of t.onWin) {
 			if (s.k === 'investigated') steps.push({ ...s, extra: t.extraClues })
 			else if (s.k === 'hitEnemy') steps.push({ ...s, n: 1 + t.extraDamage })
 			else steps.push(s)
 		}
-		if (draw) steps.push({ k: 'draw', inv: i.idx, n: draw })
-	} else steps.push(...t.onFail)
-	for (const c of t.committed) i.discard.push(c)
+		steps.push(...draws)
+	} else {
+		if (t.kind === 'fight' && typeof t.target === 'number') {
+			const engaged = enemy(g, t.target)?.engaged
+			if (engaged != null && engaged !== i.idx) steps.push({ k: 'damage', inv: engaged, dmg: 1 + t.extraDamage, hor: 0, src: t.label })
+		}
+		steps.push(...t.onFail)
+	}
+	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
 	steps.push({ k: 'clearTest' })
 	now(g, ...steps)

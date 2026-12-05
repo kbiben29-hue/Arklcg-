@@ -184,12 +184,23 @@ export function ZoomLayer() {
 			zoomSetter = null
 		}
 	}, [])
+	useEffect(() => {
+		if (!z) return
+		const dismiss = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return
+			event.preventDefault()
+			event.stopImmediatePropagation()
+			setZ(null)
+		}
+		window.addEventListener('keydown', dismiss, true)
+		return () => window.removeEventListener('keydown', dismiss, true)
+	}, [z])
 	if (!z) return null
 	const c = card(z.code) as ReturnType<typeof card> & { back?: string; backName?: string; flavor?: string }
 	return (
 		<div className="zoom fade-in" onClick={() => setZ(null)}>
 			<CardView code={z.code} back={z.back} w={c.type === 'investigator' || c.type === 'act' || c.type === 'agenda' ? 560 : 400} zoom={false} />
-			<div className="text">
+			<div className="text" onClick={(event) => event.stopPropagation()}>
 				<b className="title" style={{ fontSize: 22 }}>
 					{z.back && c.backName ? c.backName : c.name}
 				</b>
@@ -200,9 +211,9 @@ export function ZoomLayer() {
 				)}
 				<div style={{ marginTop: 8 }}>{strip(z.back ? c.back : c.text)}</div>
 				{c.type === 'investigator' && c.back && <div style={{ marginTop: 10, fontSize: 14 }}>{strip(c.back)}</div>}
-				<div className="muted" style={{ marginTop: 12, fontSize: 13 }}>
-					Tap anywhere to close
-				</div>
+				<button className="btn" style={{ marginTop: 12 }} onClick={() => setZ(null)}>
+					Close
+				</button>
 			</div>
 		</div>
 	)
@@ -239,6 +250,7 @@ export function usePress(onTap?: () => void, onHold?: () => void) {
 		},
 		onClick: (e: React.MouseEvent) => {
 			if (held.current) {
+				e.stopPropagation()
 				held.current = false
 				return
 			}

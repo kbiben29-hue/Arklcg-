@@ -79,6 +79,14 @@ export function Builder({
 	const [page, setPage] = useState(0)
 	const [focusDeck, setFocusDeck] = useState(false)
 	const [modal, setModal] = useState<null | 'stats' | 'load' | 'history' | 'errors'>(null)
+	useEffect(() => {
+		if (!modal) return
+		const dismiss = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') setModal(null)
+		}
+		window.addEventListener('keydown', dismiss)
+		return () => window.removeEventListener('keydown', dismiss)
+	}, [modal])
 	const [importText, setImportText] = useState('')
 	const [importMsg, setImportMsg] = useState('')
 
@@ -355,7 +363,7 @@ export function Builder({
 
 			{modal && (
 				<div className="overlay" onClick={() => setModal(null)}>
-					<div className="frame pop" style={{ position: 'relative', width: 620, maxHeight: 600, padding: '20px 24px' }} onClick={(e) => e.stopPropagation()}>
+					<div className="frame pop" style={{ position: 'relative', width: 620, maxHeight: 600, overflowY: 'auto', padding: '20px 24px' }} onClick={(e) => e.stopPropagation()}>
 						{modal === 'errors' && (
 							<>
 								<div className="title gold" style={{ fontSize: 22 }}>

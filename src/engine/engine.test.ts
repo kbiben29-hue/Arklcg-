@@ -63,3 +63,98 @@ for (const players of [1, 2, 3]) {
 		assert.ok(ends >= 8, `only ${ends} of 12 games finished`)
 	})
 }
+
+function rexGame() {
+	const inv = INVESTIGATORS.find((c) => c.name === 'Rex Murphy')!
+	return newGame({ investigators: [{ code: inv.code, deck: starterDeck(inv, weaknessPool()[0], 1) }], difficulty: 'standard', seed: 3 })
+}
+
+function rat(g: Game) {
+	return { uid: g.uid++, code: '01159', damage: 0, doom: 0, exhausted: false, engaged: 0, loc: g.invs[0].loc, keys: [] }
+}
+
+test('mulligan holds selected cards aside until replacements are drawn', () => {
+	const g = rexGame()
+	const i = g.invs[0]
+	const selected = i.hand.map((c) => c.uid)
+	i.deck = [{ ...i.deck.find((c) => !PCARDS[c.code].subtype)! }]
+	const next = apply(g, { t: 'mulligan', uids: selected })
+	assert.equal(next.invs[0].hand.length, 1)
+	assert.ok(next.invs[0].deck.some((c) => selected.includes(c.uid)))
+})
+
+test('enemy attacks resolve in the chosen order before upkeep readies enemies', () => {
+	const g = apply(rexGame(), { t: 'mulligan', uids: [] })
+	const first = rat(g)
+	const second = rat(g)
+	g.enemies.push(first, second)
+	g.encDeck = []
+	g.encDiscard = []
+	const beforeAttack = apply(g, { t: 'endTurn' })
+	assert.equal(beforeAttack.phase, 'enemy')
+	assert.equal(beforeAttack.prompt?.kind, 'choose')
+	assert.equal(beforeAttack.invs[0].resources, g.invs[0].resources)
+
+	const next = apply(beforeAttack, { t: 'choose', id: String(second.uid) })
+	assert.equal(next.invs[0].damage, 2)
+	assert.equal(next.invs[0].resources, g.invs[0].resources + 1)
+	assert.ok(next.enemies.every((e) => !e.exhausted))
+})
+
+test('fight and evade never provoke attacks of opportunity from other enemies', () => {
+	const g = apply(rexGame(), { t: 'mulligan', uids: [] })
+	const target = rat(g)
+	g.enemies.push(target, rat(g))
+	for (const t of ['fight', 'evade'] as const) {
+		const next = apply(g, { t, enemy: target.uid })
+		assert.equal(next.prompt?.kind, 'commit')
+		assert.equal(next.invs[0].actions, 2)
+		assert.equal(next.invs[0].damage, 0)
+	}
+	const choosing = apply(g, { t: 'resource' })
+	assert.equal(choosing.prompt?.kind, 'choose')
+	const resolved = apply(choosing, { t: 'choose', id: String(target.uid) })
+	assert.equal(resolved.invs[0].damage, 2)
+	assert.equal(resolved.invs[0].resources, g.invs[0].resources + 1)
+	assert.ok(resolved.enemies.every((e) => !e.exhausted))
+})
+
+test('invalid hand selections leave the game and undo state unchanged', () => {
+	const g = rexGame()
+	const uid = g.invs[0].hand[0].uid
+	g.prompt = { kind: 'pickHand', inv: 0, title: 'Discard 2 cards', count: 2, then: 'discardPicked' }
+	assert.equal(apply(g, { t: 'pickHand', uids: [uid, uid] }), g)
+	assert.equal(apply(g, { t: 'pickHand', uids: [uid, -1] }), g)
+})
+
+test('a fellow investigator may commit one card and receives it in their own discard', () => {
+	const invs = INVESTIGATORS.slice(0, 2)
+	let g = newGame({
+		investigators: invs.map((inv) => ({ code: inv.code, deck: starterDeck(inv, weaknessPool()[0], 1) })),
+		difficulty: 'standard', seed: 3,
+	})
+	g = apply(g, { t: 'mulligan', uids: [] })
+	g = apply(g, { t: 'mulligan', uids: [] })
+	g = apply(g, { t: 'pickInv', inv: 0 })
+	g = apply(g, { t: 'investigate' })
+	const code = Object.values(PCARDS).find((c) => c.type === 'asset' && (c.icons?.i ?? 0) > 0)!.code
+	const first = { uid: g.uid++, code }
+	const second = { uid: g.uid++, code }
+	g.invs[1].hand.push(first, second)
+	g.bag = ['0']
+	const committed = apply(g, { t: 'commit', uid: first.uid })
+	assert.equal(committed.test?.committed[0].owner, 1)
+	assert.equal(apply(committed, { t: 'commit', uid: second.uid }), committed)
+	const result = apply(apply(committed, { t: 'reveal' }), { t: 'continue' })
+	assert.ok(result.invs[1].discard.some((c) => c.uid === first.uid))
+	assert.ok(result.invs[1].hand.some((c) => c.uid === second.uid))
+})
+
+test('the turn stays open for free abilities after the last action', () => {
+	const g = apply(rexGame(), { t: 'mulligan', uids: [] })
+	g.invs[0].actions = 1
+	const next = apply(g, { t: 'resource' })
+	assert.equal(next.invs[0].actions, 0)
+	assert.equal(next.prompt?.kind, 'turn')
+	assert.equal(next.phase, 'investigation')
+})

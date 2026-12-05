@@ -131,6 +131,7 @@ input {
 .frame::before,
 .frame::after {
 	content: '❦';
+	pointer-events: none;
 	position: absolute;
 	color: var(--gold-dim);
 	font-size: 14px;

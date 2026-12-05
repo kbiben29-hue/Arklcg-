@@ -38,6 +38,7 @@ export function botMove(g: Game, r: () => number): Intent {
 		}
 		case 'turn': {
 			const i = g.invs[p.inv]
+			if (i.actions === 0) return { t: 'endTurn' }
 			const l = loc(g, i.loc)!
 			if (canAdvanceAct(g) && r() < 0.8) return { t: 'advanceAct' }
 			const la = locAbilities(g, i)

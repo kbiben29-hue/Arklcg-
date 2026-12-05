@@ -6,6 +6,7 @@ import {
 	actClues,
 	agendaCard,
 	canAdvanceAct,
+	canCommit,
 	connected,
 	enemyHp,
 	enemyStat,
@@ -18,6 +19,7 @@ import {
 	skillValue,
 	soakers,
 	testTotal,
+	totalDoom,
 	tokenValue,
 	type Enemy,
 	type Game,
@@ -50,9 +52,21 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 		setMull([])
 		setPicked([])
 		setPop(null)
-	}, [p?.kind, p && 'then' in p ? p.then : null])
+	}, [p?.kind, promptInv, p && 'title' in p ? p.title : null, p && 'then' in p ? p.then : null])
 
-	const committing = p?.kind === 'commit' && g.test?.inv === me.idx
+	useEffect(() => {
+		if (!menu && !pop) return
+		const dismiss = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return
+			event.preventDefault()
+			if (menu) setMenu(null)
+			else setPop(null)
+		}
+		window.addEventListener('keydown', dismiss)
+		return () => window.removeEventListener('keydown', dismiss)
+	}, [menu, pop])
+
+	const committing = p?.kind === 'commit'
 	const pickingHand = p?.kind === 'pickHand' && p.inv === me.idx
 	const mulligan = p?.kind === 'mulligan' && p.inv === me.idx
 
@@ -72,10 +86,10 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
-			<TopBar g={g} act={act} onMenu={() => setMenu('menu')} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} />
 			<PhaseDots g={g} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
-			<InvPanel g={g} me={me} setView={setView} setPop={setPop} />
+			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
 			<ActionBar g={g} me={me} myTurn={myTurn} act={act} />
 			<PlayRow g={g} me={me} setPop={setPop} />
 			<Hand g={g} me={me} myTurn={myTurn} committing={committing} marked={mulligan ? mull : pickingHand ? picked : []} onTap={tapHand} />
@@ -96,7 +110,7 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: () => void; onLog: () => void; myTurn: boolean }) {
 	const a = agendaCard(g)
 	const ac = actCard(g)
-	const doom = g.agenda.doom + g.enemies.reduce((n, e) => n + e.doom, 0)
+	const doom = totalDoom(g)
 	const canAct = myTurn && canAdvanceAct(g)
 	const actPress = usePress(canAct ? () => act({ t: 'advanceAct' }) : undefined, () => openZoom(ac.code))
 	const agPress = usePress(undefined, () => openZoom(a.code))
@@ -165,7 +179,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 			<button className="btn sq" style={{ position: 'absolute', right: 98, top: 12 }} onClick={onLog} title="Log">
 				☰
 			</button>
-			<button className="btn" style={{ position: 'absolute', right: 12, top: 12 }} onClick={onMenu}>
+			<button className="btn" style={{ position: 'absolute', right: 12, top: 12, zIndex: 45 }} onClick={onMenu}>
 				Menu
 			</button>
 		</>
@@ -529,7 +543,7 @@ function Hand({
 	onTap: (uid: number, code: string) => void
 }) {
 	const cards = me.hand
-	const committed = committing ? g.test!.committed : []
+	const committed = committing ? g.test!.committed.filter((c) => (c.owner ?? g.test!.inv) === me.idx) : []
 	const all = [...cards.map((c) => ({ ...c, com: false })), ...committed.map((c) => ({ ...c, com: true }))]
 	const W = 100
 	const span = Math.min(560, (all.length - 1) * 70)
@@ -543,7 +557,7 @@ function Hand({
 				const ok = c.com
 					? true
 					: committing
-						? iconsFor(c.code, g.test!.skill) > 0
+						? canCommit(g, me, c)
 						: myTurn && playable(g, me, c).ok
 				return (
 					<div
@@ -675,7 +689,7 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 							</>
 						) : (
 							<>
-								<div style={{ fontSize: 15, marginTop: 6 }}>Tap cards in your hand to commit them, then tap the chaos bag.</div>
+								<div style={{ fontSize: 15, marginTop: 6 }}>Tap cards to commit, then reveal a token. Other investigators here may each commit one card.</div>
 								{t.autoFailOn && <div style={{ fontSize: 14, color: '#8b1e1e' }}>Revealing {t.autoFailOn.replace('_', ' ')} fails automatically.</div>}
 								{fast.length > 0 && (
 									<div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 8 }}>
@@ -840,7 +854,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 						{p.text && <div style={{ fontSize: 15, marginBottom: 10 }}>{p.text}</div>}
 						<div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center' }}>
 							{p.options.map((o) =>
-								o.code ? (
+								o.code && !o.disabled ? (
 									<div key={o.id} style={{ textAlign: 'center', width: 130 }}>
 										<CardView code={o.code} w={130} onClick={() => act({ t: 'choose', id: o.id })} />
 										<div style={{ fontSize: 14, marginTop: 4 }}>{o.label}</div>
@@ -1144,8 +1158,8 @@ function MenuLayer({
 	onNew: () => void
 }) {
 	return (
-		<div className="overlay" onClick={() => setWhich(null)}>
-			<div className="frame pop" style={{ position: 'relative', width: which === 'menu' ? 340 : 640, padding: 22, maxHeight: 640 }} onClick={(e) => e.stopPropagation()}>
+		<div className="overlay" style={{ zIndex: 48 }} onClick={() => setWhich(null)}>
+			<div className="frame pop" style={{ position: 'relative', width: which === 'menu' ? 340 : 640, padding: 22, maxHeight: 640, display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
 				{which === 'menu' && (
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
 						<div className="title gold" style={{ fontSize: 24, textAlign: 'center' }}>
@@ -1179,7 +1193,7 @@ function MenuLayer({
 						<div className="muted" style={{ marginBottom: 10 }}>
 							For card text the game doesn't run by itself. Changes are logged.
 						</div>
-						<Tools g={g} inv={me} act={act} />
+						<div className="scroll"><Tools g={g} inv={me} act={act} /></div>
 					</>
 				)}
 				{which === 'rules' && (
@@ -1218,10 +1232,11 @@ function MenuLayer({
 					</div>
 				)}
 				{which !== 'menu' && (
-					<div style={{ textAlign: 'right', marginTop: 12 }}>
+					<div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
 						<button className="btn small" onClick={() => setWhich('menu')}>
 							Back
 						</button>
+						<button className="btn small" onClick={() => setWhich(null)}>Close</button>
 					</div>
 				)}
 			</div>
