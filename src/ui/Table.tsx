@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, card, type Skill } from '../data/data'
 import {
 	canCancel,
@@ -33,6 +33,7 @@ import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
 import { useStageWidth } from './Stage'
+import { SoundButton, useGameFx, useSoundOn } from './fx'
 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | null
@@ -86,6 +87,10 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 		if (p?.kind === 'pickHand' && p.optional) return act({ t: 'pickHand', uids: [] })
 	}
 
+	const root = useRef<HTMLDivElement>(null)
+	const fxLayer = useRef<HTMLDivElement>(null)
+	useGameFx(g, root, fxLayer)
+
 	const committing = p?.kind === 'commit'
 	const pickingHand = p?.kind === 'pickHand' && p.inv === me.idx
 	const mulligan = p?.kind === 'mulligan' && p.inv === me.idx
@@ -105,7 +110,7 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 	}
 
 	return (
-		<div style={{ position: 'absolute', inset: 0 }} onClick={tapOutside}>
+		<div ref={root} style={{ position: 'absolute', inset: 0 }} onClick={tapOutside}>
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} />
 			<PhaseDots g={g} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
@@ -122,6 +127,7 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
 			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} />}
+			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
 }
@@ -197,6 +203,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 					<div className="muted">The Amalgam lurks {g.depths.keys.map((k) => <KeyDot key={k} k={k} size={12} />)}</div>
 				</div>
 			)}
+			<SoundButton style={{ right: 146, top: 12 }} />
 			<button className="btn sq" style={{ position: 'absolute', right: 98, top: 12 }} onClick={onLog} title="Log">
 				☰
 			</button>
@@ -780,13 +787,15 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 				return (
 					<div className="overlay fade-in" onClick={() => act({ t: 'continue' })}>
 						<div style={{ display: 'flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
-							<div className="pop" style={{ width: 560, height: 400, borderRadius: 6, overflow: 'hidden', border: '2px solid #2a2117', boxShadow: '0 10px 40px #000', position: 'relative' }}>
-								<Art code={p.code!} style={{ width: '100%', height: '100%' }} onClick={() => openZoom(p.code!)} />
+							<div className={'pop' + (c.type === 'enemy' ? ' monster' : '')} style={{ width: 560, height: 400, borderRadius: 6, overflow: 'hidden', border: '2px solid #2a2117', boxShadow: '0 10px 40px #000', position: 'relative' }}>
+								<div key={p.code} className={'creep ' + c.type} style={{ position: 'absolute', inset: 0 }}>
+									<Art code={p.code!} style={{ width: '100%', height: '100%' }} onClick={() => openZoom(p.code!)} />
+								</div>
 								<div className="title" style={{ position: 'absolute', top: 0, left: 0, right: 0, textAlign: 'center', fontSize: 30, padding: '6px 0', background: 'linear-gradient(#efe4cbee, #ddcca8dd)', color: '#2a2117' }}>
 									{c.name}
 								</div>
 							</div>
-							<div className="parch pop" style={{ width: 520, marginLeft: -10 }}>
+							<div key={p.code} className={'parch pop' + (c.type === 'enemy' ? ' late' : '')} style={{ width: 520, marginLeft: -10 }}>
 								<div className="head">
 									<span className="stars" style={{ left: 14 }}>
 										✶ ✶
@@ -1177,6 +1186,15 @@ function Tools({ g, inv, act, light }: { g: Game; inv: Investigator; act: Act; l
 	)
 }
 
+function SoundMenuItem() {
+	const [on, set] = useSoundOn()
+	return (
+		<button className="btn" onClick={() => set(!on)}>
+			Sound: {on ? 'On' : 'Off'}
+		</button>
+	)
+}
+
 function MenuLayer({
 	g,
 	me,
@@ -1216,6 +1234,7 @@ function MenuLayer({
 						<button className="btn" onClick={() => setWhich('rules')}>
 							Scenario rules
 						</button>
+						<SoundMenuItem />
 						<button className="btn" onClick={onHome}>
 							Save and quit to title
 						</button>

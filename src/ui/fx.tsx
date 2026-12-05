@@ -1,0 +1,190 @@
+// Watches the game change and adds production value: sounds plus screen effects
+// (shake and red flash on damage, ink flicker on horror, rising water on floods, darkening on monsters).
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { card } from '../data/data'
+import { maxSan, totalDoom, type Game } from '../engine/engine'
+import { onSoundChange, play, setHeartbeat, setSoundOn, soundOn, type Sfx } from './sound'
+
+const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Sound for a card that is revealed: monsters roar, cultists chant, terrors whisper. */
+export function cardSound(code: string): [Sfx, ...number[]] | null {
+	const c = card(code)
+	const tr = (c.traits ?? '').toLowerCase()
+	const name = c.name.toLowerCase()
+	if (c.type === 'enemy') {
+		if (name.includes('rat')) return ['rats']
+		if (tr.includes('nightgaunt')) return ['wings']
+		if (tr.includes('cultist')) return ['chant']
+		if (tr.includes('hound') || name.includes('wolf') || name.includes('dog')) return ['howl']
+		return ['growl', 0, tr.includes('elite') ? 1 : 0]
+	}
+	if (c.type === 'treachery') {
+		if (tr.includes('terror')) return ['horror']
+		if (tr.includes('hazard')) return ['water']
+		if (tr.includes('omen')) return ['bell', 0, 87.3, 2]
+		if (tr.includes('hex') || tr.includes('curse')) return ['chant']
+		return ['sting']
+	}
+	if (c.type === 'location') return ['reveal']
+	return null
+}
+
+const tokenSound: Record<string, Sfx> = {
+	auto_fail: 'shriek',
+	elder_sign: 'chime',
+	skull: 'creepy',
+	cultist: 'chant',
+	tablet: 'creepy',
+	elder_thing: 'creepy',
+	curse: 'creepy',
+	bless: 'chime',
+}
+
+export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer: RefObject<HTMLDivElement | null>) {
+	const prev = useRef<Game | null>(null)
+
+	useEffect(() => {
+		const a = prev.current
+		prev.current = g
+		// heartbeat while anyone is one hit from defeat
+		setHeartbeat(!g.over && g.invs.some((i) => !i.defeated && !i.resigned && (i.hp - i.damage <= 1 || maxSan(g, i) - i.horror <= 1)))
+		if (!a || a === g || a.seed !== g.seed) return
+		// an undo goes back in time: stay quiet
+		if (g.log.length < a.log.length) return
+
+		const flash = (cls: string, ms: number) => {
+			const el = layer.current
+			if (!el) return
+			const d = document.createElement('div')
+			d.className = 'fx ' + cls
+			d.style.animationDuration = ms + 'ms'
+			el.appendChild(d)
+			setTimeout(() => d.remove(), ms + 50)
+		}
+		const shake = (px: number) => {
+			if (reduced() || !root.current?.animate) return
+			root.current.animate(
+				[0, 1, 2, 3, 4, 5, 0].map((k) => ({ transform: k ? `translate(${(Math.random() - 0.5) * px * 2}px, ${(Math.random() - 0.5) * px * 2}px)` : 'none' })),
+				{ duration: 380, easing: 'ease-out' },
+			)
+		}
+
+		const p = g.prompt
+		const ap = a.prompt
+		const newNotice = p?.kind === 'notice' && (ap?.kind !== 'notice' || ap.title !== p.title || ap.code !== p.code)
+		let cardFx = false
+		if (newNotice && p?.kind === 'notice') {
+			if ((p.style === 'card' || p.style === 'location') && p.code) {
+				const s = cardSound(p.code)
+				if (s) {
+					play(s[0], 0.15, ...(s.slice(1) as number[]))
+					cardFx = true
+				}
+				const c = card(p.code)
+				if (c.type === 'enemy') {
+					flash('dread', 2600)
+					shake(c.traits?.includes('Elite') ? 9 : 4)
+				} else if (c.type === 'treachery') flash('dread', 1800)
+			} else if (p.style === 'agenda') {
+				play('bell', 0, 73.4, 3)
+				flash('dread', 2400)
+			} else if (p.style === 'act') play('swell')
+			else if (p.style === 'story') play('swell')
+		}
+
+		// phases
+		if (a.phase !== g.phase) {
+			if (g.phase === 'mythos') play('bell', 0, 98, 1, 0.6)
+			if (g.phase === 'enemy' && g.enemies.some((e) => e.engaged != null)) play('growl', 0.1)
+		}
+
+		// enemies arriving (spawned outside of a reveal) and leaving
+		const had = new Set(a.enemies.map((e) => e.uid))
+		const has = new Set(g.enemies.map((e) => e.uid))
+		const spawned = g.enemies.filter((e) => !had.has(e.uid))
+		if (spawned.length && !cardFx) {
+			const s = cardSound(spawned[0].code)
+			if (s) play(s[0], 0, ...(s.slice(1) as number[]))
+			flash('dread', 1600)
+		}
+		if (a.enemies.some((e) => !has.has(e.uid)) && g.victory.length >= a.victory.length) play('death')
+
+		// damage, horror and clues on investigators
+		let dmg = 0
+		let hor = 0
+		let clue = 0
+		g.invs.forEach((i, k) => {
+			const o = a.invs[k]
+			if (!o) return
+			dmg += Math.max(0, i.damage - o.damage) + i.play.reduce((n, c) => n + Math.max(0, c.damage - (o.play.find((x) => x.uid === c.uid)?.damage ?? c.damage)), 0)
+			hor += Math.max(0, i.horror - o.horror) + i.play.reduce((n, c) => n + Math.max(0, c.horror - (o.play.find((x) => x.uid === c.uid)?.horror ?? c.horror)), 0)
+			clue += Math.max(0, i.clues - o.clues)
+			if (i.defeated && !o.defeated) play('defeat', 0.3)
+		})
+		if (dmg) {
+			play('thud', 0.05)
+			flash('hit', 600)
+			shake(6 + Math.min(dmg, 3) * 3)
+		}
+		if (hor) {
+			play('horror', dmg ? 0.25 : 0)
+			flash('ink', 1100)
+		}
+		if (clue) play('paper')
+
+		// enemies hurt
+		const hurt = g.enemies.some((e) => {
+			const o = a.enemies.find((x) => x.uid === e.uid)
+			return o && e.damage > o.damage
+		})
+		if (hurt && !dmg) play('thud')
+
+		// floods rise
+		const floodUp = g.locs.some((l) => l.flood > (a.locs.find((x) => x.id === l.id)?.flood ?? 0))
+		if (floodUp) {
+			play('water', 0.1)
+			flash('tide', 2200)
+		}
+
+		// doom
+		if (totalDoom(g) > totalDoom(a) && !(newNotice && p?.kind === 'notice' && p.style === 'agenda')) play('tick')
+
+		// chaos token pulled
+		const tok = g.test?.token
+		if (tok && !a.test?.token) {
+			play('rattle')
+			const s = tokenSound[tok]
+			if (s) play(s, 0.4)
+			else play('click', 0.4)
+			if (tok === 'auto_fail') {
+				flash('dread', 1600)
+				shake(8)
+			}
+			if (g.test!.success != null) play(g.test!.success ? 'success' : 'fail', 1.0)
+		}
+
+		if (g.over && !a.over) {
+			setHeartbeat(false)
+			play(g.over.resolution.includes('no_resolution') || g.invs.every((i) => i.defeated) ? 'defeat' : 'victory', 0.4)
+		}
+	}, [g])
+
+	useEffect(() => () => setHeartbeat(false), [])
+}
+
+export function useSoundOn() {
+	const [on, set] = useState(soundOn())
+	useEffect(() => onSoundChange(set), [])
+	return [on, setSoundOn] as const
+}
+
+/** Speaker button: sound on or off (remembered). */
+export function SoundButton({ style }: { style?: CSSProperties }) {
+	const [on, set] = useSoundOn()
+	return (
+		<button className="btn sq" style={{ position: 'absolute', ...style }} onClick={() => set(!on)} title={on ? 'Sound on' : 'Sound off'} aria-label={on ? 'Turn sound off' : 'Turn sound on'}>
+			{on ? '🔊' : '🔇'}
+		</button>
+	)
+}

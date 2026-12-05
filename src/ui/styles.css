@@ -620,3 +620,161 @@ input.search:focus {
 	font-family: var(--title);
 	font-size: 14px;
 }
+
+/* ---------------------------------------------------------------- production value */
+
+/* revealed cards: monsters loom in slowly, everything else drifts */
+.creep > * {
+	animation: creep 9s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+	transform-origin: 50% 42%;
+}
+.creep.enemy > * {
+	animation: loom 7s cubic-bezier(0.3, 0, 0.2, 1) forwards;
+}
+.creep.enemy::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: radial-gradient(ellipse at 50% 45%, transparent 30%, #000c 100%);
+	animation: lurk 4s ease-in-out infinite alternate;
+}
+.monster {
+	animation: pop 0.35s cubic-bezier(0.2, 1.4, 0.5, 1), redglow 3s ease-in-out infinite alternate;
+}
+@keyframes creep {
+	from {
+		transform: scale(1);
+	}
+	to {
+		transform: scale(1.12) translateY(-1%);
+	}
+}
+@keyframes loom {
+	0% {
+		transform: scale(1);
+		filter: brightness(0.15) contrast(1.4);
+	}
+	18% {
+		filter: brightness(0.75) contrast(1.2);
+	}
+	100% {
+		transform: scale(1.4);
+		filter: brightness(1) contrast(1.1);
+	}
+}
+@keyframes lurk {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0.55;
+	}
+}
+@keyframes redglow {
+	from {
+		box-shadow: 0 10px 40px #000;
+	}
+	to {
+		box-shadow: 0 10px 50px #000, 0 0 40px #8b1e1e99;
+	}
+}
+/* the text waits until the monster has been seen */
+.late {
+	animation-delay: 1.3s;
+	animation-fill-mode: both;
+}
+
+/* full-screen flashes added by fx.tsx */
+.fx-layer {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 90;
+	overflow: hidden;
+}
+.fx {
+	position: absolute;
+	inset: 0;
+	animation-fill-mode: forwards;
+	animation-timing-function: ease-out;
+}
+.fx.hit {
+	background: radial-gradient(ellipse at center, #8b1e1e33 20%, #a01010cc 100%);
+	animation-name: fxhit;
+}
+.fx.ink {
+	background: radial-gradient(ellipse at center, transparent 25%, #1a0d2bdd 100%);
+	animation-name: fxink;
+	animation-timing-function: steps(1, end), ease-out;
+}
+.fx.dread {
+	background: radial-gradient(ellipse at center, transparent 35%, #000e 100%);
+	animation-name: fxdread;
+}
+.fx.tide {
+	background: linear-gradient(to top, #0b3a3acc, #0b3a3a44 40%, transparent 70%);
+	animation-name: fxtide;
+}
+@keyframes fxhit {
+	0% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+@keyframes fxink {
+	0% {
+		opacity: 0.9;
+	}
+	10% {
+		opacity: 0.2;
+	}
+	20% {
+		opacity: 0.85;
+	}
+	32% {
+		opacity: 0.3;
+	}
+	45% {
+		opacity: 0.7;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+@keyframes fxdread {
+	0% {
+		opacity: 0;
+	}
+	25% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+@keyframes fxtide {
+	0% {
+		opacity: 0;
+		transform: translateY(60%);
+	}
+	40% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	100% {
+		opacity: 0;
+		transform: translateY(-10%);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.creep > *,
+	.creep.enemy > * {
+		animation-duration: 0.01s;
+	}
+	.fx.ink {
+		animation-name: fxhit;
+	}
+}

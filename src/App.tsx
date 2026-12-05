@@ -8,6 +8,8 @@ import { Home, InvSelect } from './ui/Select'
 import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
 import { Table } from './ui/Table'
+import { setAmbience, unlockAudio } from './ui/sound'
+import { SoundButton } from './ui/fx'
 
 type Screen = 'home' | 'select' | 'build' | 'intro' | 'play'
 
@@ -20,6 +22,17 @@ export default function App() {
 	const [deleteError, setDeleteError] = useState(false)
 	const [game, setGame] = useState<Game | null>(saved?.game ?? null)
 	const [history, setHistory] = useState<Game[]>(saved?.history ?? [])
+
+	useEffect(() => {
+		const tap = () => unlockAudio()
+		window.addEventListener('pointerdown', tap, true)
+		window.addEventListener('keydown', tap, true)
+		return () => {
+			window.removeEventListener('pointerdown', tap, true)
+			window.removeEventListener('keydown', tap, true)
+		}
+	}, [])
+	useEffect(() => setAmbience(screen === 'play' ? 'caves' : 'menu'), [screen])
 
 	const setParty = (p: Party) => {
 		setPartyState(p)
@@ -143,6 +156,7 @@ export default function App() {
 	return (
 		<Stage className={screen === 'play' || screen === 'home' ? 'sky' : 'tentacles'}>
 			{body}
+			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			<ZoomLayer />
 			{pendingDelete && (
 				<div className="overlay" style={{ zIndex: 100 }} onClick={() => setPendingDelete(null)}>

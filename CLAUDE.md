@@ -31,6 +31,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - `src/ui/` — `Stage.tsx` (1280×720 stage scaled into the safe area), `Select.tsx` (home, investigator selection),
   `Builder.tsx` (deck builder), `Intro.tsx` (scenario tableau + story), `Table.tsx` (the table, skill test panel,
   prompts, pop menus, tools, end screen), `Card.tsx` (`CardView`, `Art` crops via `CROP`, hold-to-read zoom).
+- `src/ui/sound.ts` — all audio synthesized with Web Audio (no files): ambience beds (`menu` wind/wolves, `caves` surf/drips),
+  `play(sfx)`, heartbeat. Starts on the first tap; on/off saved as `ark.sound`. `src/ui/fx.tsx` — `useGameFx` diffs
+  the previous and next game and fires sounds + screen effects (shake, red hit flash, horror ink flicker, rising tide,
+  dread vignette); revealed enemies loom in (`.creep.enemy`) before their text appears.
 - `src/store.ts` — decks, party and the game in progress in localStorage (with undo history).
 
 ## Hard rules
