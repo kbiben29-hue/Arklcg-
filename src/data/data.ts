@@ -181,6 +181,8 @@ export const hasTrait = (code: string, t: string) => traitsOf(code).includes(t.t
 
 /** Card picture. Falls back through other printings in the UI (see ui/Card.tsx). */
 export const img = (code: string, back = false) => `https://arkhamdb.com/bundles/cards/${code}${back ? 'b' : ''}.png`
+/** arkham.build's card image bucket: every card, fronts and backs (`<code>b`). */
+export const imgBuild = (code: string, back = false) => `https://assets.arkham.build/optimized/${code}${back ? 'b' : ''}.webp`
 
 export const CLASS_COLOR: Record<string, string> = {
 	guardian: '#2b80c5',

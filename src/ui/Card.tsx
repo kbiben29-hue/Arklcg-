@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { play } from './sound'
-import { PCARDS, card, img } from '../data/data'
+import { PCARDS, card, img, imgBuild } from '../data/data'
 
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
 export function useImage(code: string, back = false): string | null {
@@ -15,7 +15,12 @@ export function useImage(code: string, back = false): string | null {
 		const n = parseInt(c, 10)
 		return n >= 10000 && n < 90000
 	}
-	const urls = alts.flatMap((c) => (jpgFirst(c) ? [img(c, back).replace('.png', '.jpg'), img(c, back)] : [img(c, back), img(c, back).replace('.png', '.jpg')]))
+	// ArkhamDB has no picture for a few hundred cards (Custom Grip, much of Hemlock Vale…): arkham.build's image
+	// bucket has them all, so it is the last resort for each printing
+	const urls = alts.flatMap((c) => [
+		...(jpgFirst(c) ? [img(c, back).replace('.png', '.jpg'), img(c, back)] : [img(c, back), img(c, back).replace('.png', '.jpg')]),
+		imgBuild(c, back),
+	])
 	const [n, setN] = useState(0)
 	const [ok, setOk] = useState<string | null>(null)
 	useEffect(() => {
