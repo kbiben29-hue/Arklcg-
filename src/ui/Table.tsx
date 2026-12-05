@@ -31,6 +31,7 @@ import {
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
+import { useStageWidth } from './Stage'
 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | null
@@ -108,6 +109,7 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 
 // ---------------------------------------------------------------- top
 function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: () => void; onLog: () => void; myTurn: boolean }) {
+	const center = useStageWidth() / 2
 	const a = agendaCard(g)
 	const ac = actCard(g)
 	const doom = totalDoom(g)
@@ -117,7 +119,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 	const have = g.invs.filter((i) => !i.defeated && !i.resigned).reduce((n, i) => n + i.clues, 0)
 	return (
 		<>
-			<div className="frame" style={{ left: 420, top: 6, width: 212, height: 50, display: 'flex', alignItems: 'center', gap: 8, padding: 4, cursor: 'pointer' }} {...agPress}>
+			<div className="frame" style={{ left: center - 220, top: 6, width: 212, height: 50, display: 'flex', alignItems: 'center', gap: 8, padding: 4, cursor: 'pointer' }} {...agPress}>
 				<Art code={a.code} crop={CROP.agenda} style={{ width: 60, height: 40, borderRadius: 2 }} />
 				<div style={{ lineHeight: 1.1 }}>
 					<div className="title" style={{ fontSize: 16 }}>
@@ -134,7 +136,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 			<div
 				className={'frame ' + (canAct ? 'glow' : '')}
 				style={{
-					left: 644,
+					left: center + 4,
 					top: 6,
 					width: 212,
 					height: 50,
@@ -169,7 +171,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 				</div>
 			</div>
 			{g.depths && (
-				<div className="frame" style={{ left: 866, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
+				<div className="frame" style={{ left: center + 226, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
 					<div className="title" style={{ color: '#8cc' }}>
 						The Depths
 					</div>
@@ -344,6 +346,7 @@ function ActionBar({ g, me, myTurn, act }: { g: Game; me: Investigator; myTurn: 
 
 // ---------------------------------------------------------------- the map
 function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn: boolean; act: Act; setPop: (p: Pop) => void }) {
+	const stageWidth = useStageWidth()
 	const xs = g.locs.map((l) => l.x)
 	const ys = g.locs.map((l) => l.y)
 	const minX = Math.min(...xs)
@@ -352,7 +355,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	const maxY = Math.max(...ys)
 	const cols = maxX - minX + 1
 	const rows = maxY - minY + 1
-	const area = { x: 236, y: 64, w: 940, h: 448 }
+	const area = { x: 236, y: 64, w: stageWidth - 340, h: 448 }
 	const W = Math.min(116, (area.w / cols) * 0.78, (area.h / rows) / 1.396 * 0.86)
 	const H = W * 1.396
 	const cw = Math.min(W * 1.32, area.w / cols)
@@ -363,7 +366,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	const pos = (l: Location) => ({ left: ox + (l.x - minX) * cw + (cw - W) / 2, top: oy + (l.y - minY) * ch + (ch - H) / 2 })
 	return (
 		<>
-			<svg width={1280} height={720} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
 				{g.locs.flatMap((l) =>
 					connected(g, l.id)
 						.filter((o) => o > l.id)
@@ -544,17 +547,18 @@ function Hand({
 	marked: number[]
 	onTap: (uid: number, code: string) => void
 }) {
+	const center = useStageWidth() / 2
 	const cards = me.hand
 	const committed = committing ? g.test!.committed.filter((c) => (c.owner ?? g.test!.inv) === me.idx) : []
 	const all = [...cards.map((c) => ({ ...c, com: false })), ...committed.map((c) => ({ ...c, com: true }))]
 	const W = 100
-	const span = Math.min(560, (all.length - 1) * 70)
-	const left0 = 640 - span / 2 - W / 2
+	const span = Math.min(560, Math.max(0, all.length - 1) * 70)
+	const left0 = center - (span + W) / 2
 	return (
 		<>
 			{all.map((c, k) => {
 				const n = all.length
-				const x = n > 1 ? left0 + (k * span) / (n - 1) : 640 - W / 2
+				const x = n > 1 ? left0 + (k * span) / (n - 1) : left0
 				const rot = n > 1 ? (k / (n - 1) - 0.5) * 16 : 0
 				const ok = c.com
 					? true

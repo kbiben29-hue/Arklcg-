@@ -1,7 +1,7 @@
 /*
 LOOK  The Arkham Horror digital table: a starry green-black sky, dark panels with thin old-gold frames,
-      parchment test and card windows, serif titles. Everything is laid out on a 1280×720 stage that is
-      scaled to fit the screen inside the safe area (nothing under the iPhone notch or status bar).
+      parchment test and card windows, serif titles. The stage widens on phones in landscape and
+      scales uniformly inside the safe area.
 */
 :root {
 	--gold: #c9a560;
@@ -51,6 +51,7 @@ input {
 .safe {
 	position: fixed;
 	inset: 0;
+	height: 100dvh;
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 .safe-inner {
@@ -63,8 +64,6 @@ input {
 	position: absolute;
 	left: 50%;
 	top: 50%;
-	width: 1280px;
-	height: 720px;
 	transform-origin: center center;
 	overflow: clip;
 }

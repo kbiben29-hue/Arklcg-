@@ -189,7 +189,7 @@ export function Builder({
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
 			{!deck && (
-				<div className="frame" style={{ left: 520, top: 62, zIndex: 2, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
+				<div className="frame" style={{ left: 'calc(50% - 120px)', top: 62, zIndex: 2, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
 					<span>No deck selected</span>
 					<button className="btn small" onClick={() => setModal('load')}>Choose deck</button>
 				</div>
@@ -348,7 +348,7 @@ export function Builder({
 			<button className="btn" style={{ position: 'absolute', left: 14, top: 664, width: 220, fontSize: 15 }} onClick={onBack}>
 				‹ Back to Investigator Selection
 			</button>
-			<div style={{ position: 'absolute', left: 560, top: 604, display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+			<div style={{ position: 'absolute', left: 'calc(50% - 80px)', top: 604, display: 'flex', gap: 10, alignItems: 'flex-end' }}>
 				{party.members.map((m, i) =>
 					i === editing ? (
 						<div key={m.code} className="frame" style={{ position: 'relative', padding: 5 }}>

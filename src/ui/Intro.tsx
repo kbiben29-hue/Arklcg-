@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { GUIDE, PCARDS } from '../data/data'
 import { PIT, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
+import { useStageWidth } from './Stage'
 
 export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const [step, setStep] = useState(0)
@@ -10,13 +11,14 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const W = 120
 	const gap = 28
 	const total = n * W + (n - 1) * gap
-	const x0 = 640 - total / 2
+	const center = useStageWidth() / 2
+	const x0 = center - total / 2
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: "absolute", inset: 0, filter: "brightness(0.6)" }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
 			{/* glowing lines from the enemy to each investigator */}
-			<svg width={1280} height={720} style={{ position: 'absolute', inset: 0, opacity: step === 0 ? 1 : 0.35, transition: 'opacity .5s' }}>
+			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: step === 0 ? 1 : 0.35, transition: 'opacity .5s' }}>
 				<defs>
 					<filter id="glow">
 						<feGaussianBlur stdDeviation="4" result="b" />
@@ -31,7 +33,7 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 					return (
 						<path
 							key={k}
-							d={`M640 320 C ${640 + (tx - 640) * 0.2} 380, ${tx} 380, ${tx} 430`}
+							d={`M${center} 320 C ${center + (tx - center) * 0.2} 380, ${tx} 380, ${tx} 430`}
 							stroke="#ff7a3a"
 							strokeWidth="5"
 							fill="none"
@@ -47,7 +49,7 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 				className="pop"
 				style={{
 					position: 'absolute',
-					left: 640 - 85,
+					left: center - 85,
 					top: 150,
 					width: 170,
 					height: 170,
