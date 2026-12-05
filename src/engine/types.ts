@@ -166,4 +166,7 @@ export interface Game {
 	over: null | { resolution: string; xp: number; trauma: Record<number, { physical: number; mental: number }> }
 	/** temporary effects: "this attack deals +1 damage" etc. */
 	turnFlags: Record<string, number>
+	/** the table just before the current action was taken, while that action can still be called off
+	 * (until its skill test token is revealed or something new comes to light) */
+	undoAction?: Game | null
 }

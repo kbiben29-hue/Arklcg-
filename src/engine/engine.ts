@@ -63,6 +63,8 @@ export type Intent =
 	| { t: 'advanceAct' }
 	| { t: 'endTurn' }
 	| { t: 'commit'; uid: number }
+	/** call off the action being taken (see canCancel) */
+	| { t: 'cancel' }
 	| { t: 'reveal' }
 	| { t: 'choose'; id: string }
 	| { t: 'pickHand'; uids: number[] }
@@ -321,9 +323,28 @@ function inPlay(g: Game, c: PlayerCard, owner: number): InPlay {
 
 // ---------------------------------------------------------------- the loop
 export function apply(g0: Game, intent: Intent): Game {
+	if (intent.t === 'cancel') return cancelAction(g0)
 	const g: Game = structuredClone(g0)
 	if (g.over || handle(g, intent) === false) return g0
+	// an action taken from the turn can be called off until something new is learned
+	const fromTurn = g0.prompt?.kind === 'turn' && intent.t !== 'endTurn' && !intent.t.startsWith('tool')
+	const provoked = g.steps.some((s) => s.k === 'enemyAttacksFor')
+	if (fromTurn) g.undoAction = provoked ? null : { ...g0, undoAction: null }
 	run(g)
+	if (!CANCELLABLE.includes(g.prompt?.kind as string) || g.test?.token != null || g.over) g.undoAction = null
+	return g
+}
+
+const CANCELLABLE = ['commit', 'choose', 'pickHand']
+/** Can the action being taken still be called off (before its token is revealed)? */
+export function canCancel(g: Game): boolean {
+	return !!g.undoAction && CANCELLABLE.includes(g.prompt?.kind as string) && g.test?.token == null && !g.over
+}
+function cancelAction(g0: Game): Game {
+	if (!canCancel(g0)) return g0
+	const g: Game = structuredClone(g0.undoAction!)
+	const who = g.prompt && 'inv' in g.prompt ? g.invs[g.prompt.inv]?.name : undefined
+	say(g, `${who ?? 'The investigator'} changes their mind.`)
 	return g
 }
 

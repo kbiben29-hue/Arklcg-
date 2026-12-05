@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, card, type Skill } from '../data/data'
 import {
+	canCancel,
 	abilityOptions,
 	actCard,
 	actClues,
@@ -66,6 +67,24 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 		window.addEventListener('keydown', dismiss)
 		return () => window.removeEventListener('keydown', dismiss)
 	}, [menu, pop])
+	const cancellable = canCancel(g)
+	useEffect(() => {
+		if (menu || pop || !cancellable) return
+		const back = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return
+			event.preventDefault()
+			act({ t: 'cancel' })
+		}
+		window.addEventListener('keydown', back)
+		return () => window.removeEventListener('keydown', back)
+	}, [menu, pop, cancellable, act])
+	/** a tap on the open table (outside every window) closes what's open, or calls off the action being taken */
+	const tapOutside = (e: MouseEvent) => {
+		if (e.target !== e.currentTarget) return
+		if (menu === 'log') return setMenu(null)
+		if (cancellable) return act({ t: 'cancel' })
+		if (p?.kind === 'pickHand' && p.optional) return act({ t: 'pickHand', uids: [] })
+	}
 
 	const committing = p?.kind === 'commit'
 	const pickingHand = p?.kind === 'pickHand' && p.inv === me.idx
@@ -86,7 +105,7 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 	}
 
 	return (
-		<div style={{ position: 'absolute', inset: 0 }}>
+		<div style={{ position: 'absolute', inset: 0 }} onClick={tapOutside}>
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} />
 			<PhaseDots g={g} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
@@ -706,9 +725,16 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 										))}
 									</div>
 								)}
-								<button className="btn glow" style={{ marginTop: 10, fontSize: 19, width: 200 }} onClick={() => act({ t: 'reveal' })}>
-									Reveal Token
-								</button>
+								<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 10 }}>
+									<button className="btn glow" style={{ fontSize: 19, width: 200 }} onClick={() => act({ t: 'reveal' })}>
+										Reveal Token
+									</button>
+									{canCancel(g) && (
+										<button className="btn" style={{ fontSize: 17 }} title="Take back this action (or tap outside this window)" onClick={() => act({ t: 'cancel' })}>
+											Cancel
+										</button>
+									)}
+								</div>
 							</>
 						)}
 					</div>
@@ -852,9 +878,10 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 					</Parch>
 				</div>
 			)
-		case 'choose':
+		case 'choose': {
+			const back = canCancel(g) ? () => act({ t: 'cancel' }) : p.optional ? () => act({ t: 'choose', id: 'skip' }) : null
 			return (
-				<div className="overlay fade-in">
+				<div className="overlay fade-in" onClick={(e) => e.target === e.currentTarget && back?.()}>
 					<Parch title={g.invs[p.inv]?.name ?? 'Choose'} sub="Choose" w={p.options.some((o) => o.code) ? 860 : 600}>
 						<div style={{ fontSize: 19, marginBottom: 6 }}>{p.title}</div>
 						{p.text && <div style={{ fontSize: 15, marginBottom: 10 }}>{p.text}</div>}
@@ -876,10 +903,16 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 									Skip
 								</button>
 							)}
+							{canCancel(g) && (
+								<button className="btn" onClick={() => act({ t: 'cancel' })}>
+									Cancel
+								</button>
+							)}
 						</div>
 					</Parch>
 				</div>
 			)
+		}
 		case 'pickHand': {
 			const need = Math.min(p.count, g.invs[p.inv].hand.length)
 			return (
@@ -893,8 +926,8 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 							<button className="btn glow" disabled={!p.optional && picked.length !== need} onClick={() => act({ t: 'pickHand', uids: picked })}>
 								Confirm
 							</button>
-							{p.optional && (
-								<button className="btn" onClick={() => act({ t: 'pickHand', uids: [] })}>
+							{(p.optional || canCancel(g)) && (
+								<button className="btn" onClick={() => act(canCancel(g) ? { t: 'cancel' } : { t: 'pickHand', uids: [] })}>
 									Cancel
 								</button>
 							)}

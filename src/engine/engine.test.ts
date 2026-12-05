@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { INVESTIGATORS, PCARDS } from '../data/data'
 import { check, starterDeck } from '../data/decks'
-import { apply, newGame, weaknessPool, connected, PIT, type Game } from './engine'
+import { apply, canCancel, newGame, weaknessPool, connected, PIT, type Game } from './engine'
 import { botMove } from './bot'
 
 function rand(seed: number) {
@@ -157,4 +157,44 @@ test('the turn stays open for free abilities after the last action', () => {
 	assert.equal(next.invs[0].actions, 0)
 	assert.equal(next.prompt?.kind, 'turn')
 	assert.equal(next.phase, 'investigation')
+})
+
+test('an investigation can be called off before the token is revealed', () => {
+	const g = apply(rexGame(), { t: 'mulligan', uids: [] })
+	const testing = apply(g, { t: 'investigate' })
+	assert.equal(testing.prompt?.kind, 'commit')
+	assert.equal(testing.invs[0].actions, g.invs[0].actions - 1)
+	assert.ok(canCancel(testing))
+	const hand = testing.invs[0].hand.length
+	const withCard = apply(testing, { t: 'commit', uid: testing.invs[0].hand[0].uid })
+	assert.equal(withCard.invs[0].hand.length, hand - 1)
+	assert.ok(canCancel(withCard))
+	const back = apply(withCard, { t: 'cancel' })
+	assert.equal(back.prompt?.kind, 'turn')
+	assert.equal(back.test, null)
+	assert.equal(back.invs[0].actions, g.invs[0].actions)
+	assert.equal(back.invs[0].hand.length, g.invs[0].hand.length)
+	assert.ok(!back.undoAction)
+	// once the token is out, the test stands
+	const revealed = apply(testing, { t: 'reveal' })
+	assert.ok(!canCancel(revealed))
+	assert.equal(apply(revealed, { t: 'cancel' }), revealed)
+})
+
+test('an action that provoked attacks of opportunity cannot be called off', () => {
+	const g = apply(rexGame(), { t: 'mulligan', uids: [] })
+	g.enemies.push(rat(g))
+	g.invs[0].hand = []
+	let next = apply(g, { t: 'investigate' })
+	while (next.prompt?.kind === 'assign') next = apply(next, { t: 'assign', target: 'inv', kind: next.prompt.damage > 0 ? 'damage' : 'horror' })
+	assert.equal(next.prompt?.kind, 'commit')
+	assert.ok(!canCancel(next))
+})
+
+test('tests that are not the player’s own action cannot be called off', () => {
+	const g = apply(rexGame(), { t: 'mulligan', uids: [] })
+	const t = apply(g, { t: 'investigate' })
+	t.undoAction = null
+	assert.ok(!canCancel(t))
+	assert.equal(apply(t, { t: 'cancel' }), t)
 })
