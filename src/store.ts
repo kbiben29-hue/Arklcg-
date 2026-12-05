@@ -33,7 +33,7 @@ const write = (k: string, v: unknown) => {
 
 export const loadDecks = (): Deck[] => read<Deck[]>('ark.decks', [])
 export function saveDeck(d: Deck) {
-	write('ark.decks', [{ ...d, updated: Date.now() }, ...loadDecks().filter((x) => x.id !== d.id)])
+	return write('ark.decks', [{ ...d, updated: Date.now() }, ...loadDecks().filter((x) => x.id !== d.id)])
 }
 export const deleteDeck = (id: string) => write('ark.decks', loadDecks().filter((x) => x.id !== id))
 export const deckById = (id: string | null) => loadDecks().find((d) => d.id === id) ?? null

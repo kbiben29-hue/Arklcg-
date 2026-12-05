@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CLASSES, PCARDS, requirements, type PCard } from '../data/data'
 import { allowedBy, check, pool, starterDeck, type Deck } from '../data/decks'
 import { weaknessPool } from '../engine/engine'
-import { deckById, loadDecks, loadHistory, pushHistory, saveDeck, uid, type Party } from '../store'
+import { deckById, deleteDeck, loadDecks, loadHistory, pushHistory, saveDeck, uid, type Party } from '../store'
 import { Art, CardView, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
@@ -89,6 +89,40 @@ export function Builder({
 	}, [modal])
 	const [importText, setImportText] = useState('')
 	const [importMsg, setImportMsg] = useState('')
+
+	const isInvestigatorDeck = (d: Deck) => PCARDS[d.inv]?.code === inv.code
+	const selectDeck = (d: Deck) => {
+		setParty({ ...party, members: party.members.map((m, i) => (i === editing ? { ...m, deck: d.id } : m)) })
+		setDeck(d)
+		setModal(null)
+	}
+	const newStarterDeck = () => {
+		const weaknesses = weaknessPool()
+		const d: Deck = {
+			id: uid(),
+			name: `${inv.name} starter deck`,
+			inv: inv.code,
+			cards: starterDeck(inv, weaknesses[Math.floor(Math.random() * weaknesses.length)]),
+			updated: Date.now(),
+		}
+		return saveDeck(d) ? d : null
+	}
+	const removeSavedDeck = (d: Deck) => {
+		if (!confirm(`Delete “${d.name}” from your saved decks?`)) return
+		const inUse = party.members.some((m) => m.deck === d.id)
+		const replacement = inUse
+			? loadDecks().find((other) => other.id !== d.id && isInvestigatorDeck(other)) ?? newStarterDeck()
+			: null
+		if ((inUse && !replacement) || !deleteDeck(d.id)) {
+			setImportMsg('Could not delete the deck.')
+			return
+		}
+		if (replacement) {
+			setParty({ ...party, members: party.members.map((m) => (m.deck === d.id ? { ...m, deck: replacement.id } : m)) })
+			if (deck.id === d.id) setDeck(replacement)
+		}
+		setImportMsg(replacement ? `Deleted “${d.name}”. Now using “${replacement.name}”.` : `Deleted “${d.name}”.`)
+	}
 
 	const update = (cards: string[]) => {
 		pushHistory(deck.id, deck.cards)
@@ -389,9 +423,9 @@ export function Builder({
 								{importMsg && <div className="gold">{importMsg}</div>}
 								<div className="scroll" style={{ maxHeight: 260, marginTop: 8 }}>
 									{loadDecks()
-										.filter((d) => d.inv === inv.code)
+										.filter(isInvestigatorDeck)
 										.map((d) => (
-											<div key={d.id} className="pool-row" onClick={() => (setParty({ ...party, members: party.members.map((x, i) => (i === editing ? { ...x, deck: d.id } : x)) }), setDeck(d), setModal(null))}>
+											<div key={d.id} className="pool-row">
 												<div style={{ flex: 1 }}>
 													<div className="nm">{d.name}</div>
 													<div className="sub">
@@ -399,6 +433,12 @@ export function Builder({
 														{d.id === deck.id ? ' · in use' : ''}
 													</div>
 												</div>
+												<button className="btn small" onClick={() => selectDeck(d)} disabled={d.id === deck.id}>
+													Load
+												</button>
+												<button className="btn small" aria-label={`Delete ${d.name}`} onClick={() => removeSavedDeck(d)}>
+													Delete
+												</button>
 											</div>
 										))}
 								</div>
@@ -406,12 +446,9 @@ export function Builder({
 									<button
 										className="btn small"
 										onClick={() => {
-											const pool = weaknessPool()
-											const d: Deck = { id: uid(), name: `${inv.name} starter deck`, inv: inv.code, cards: starterDeck(inv, pool[Math.floor(Math.random() * pool.length)]), updated: Date.now() }
-											saveDeck(d)
-											setParty({ ...party, members: party.members.map((x, i) => (i === editing ? { ...x, deck: d.id } : x)) })
-											setDeck(d)
-											setModal(null)
+											const d = newStarterDeck()
+											if (d) selectDeck(d)
+											else setImportMsg('Could not save a starter deck.')
 										}}
 									>
 										New starter deck

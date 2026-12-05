@@ -41,6 +41,6 @@ git clone --depth 1 https://github.com/zzorba/arkham-cards-data ../arkham-cards-
 npm run data
 ```
 
-The *Fetch cards* workflow does this every Monday. Card pictures load from ArkhamDB.
+The *Fetch cards* workflow does this every Monday. Card pictures load from ArkhamDB. Icons and token faces are cropped from Fantasy Flight Games' [Learn to Play guide](https://hallofheroeslcg.com/wp-content/uploads/2020/07/arkhamhorrorlcglearntoplay.pdf#page=16), the [Innsmouth campaign guide](https://hallofarkham.com/wp-content/uploads/2021/02/innsmouthtolightinthefog-compressed.pdf#page=2), and the [Gamegenic chaos token product photo](https://cdn1.philibertnet.com/845647/arkham-horror-the-card-game-chaos-tokens-and-token-bag-4251715421345.jpg).
 
 Arkham Horror: The Card Game is © Fantasy Flight Games. This is a fan project for people who own the game.

@@ -30,7 +30,7 @@ import {
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
-import { Bag, ChaosToken, ClassIcon, KeyDot, SkillIcon } from './icons'
+import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | null
@@ -421,11 +421,13 @@ function LocTile({
 				<CardView code={l.code} back={!l.revealed} w={W} zoom={false} />
 			</div>
 			{l.revealed && l.flood > 0 && (
-				<div className="flood" style={{ height: l.flood === 2 ? '72%' : '36%', borderRadius: '0 0 6px 6px' }}>
-					<div style={{ position: 'absolute', bottom: 2, width: '100%', textAlign: 'center', fontSize: 11, color: '#dff', textShadow: '0 1px 2px #000' }}>
-						{l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}
+				<>
+					<div className="flood" style={{ height: l.flood === 2 ? '72%' : '36%' }} />
+					<div className="flood-status" title={l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}>
+						<FloodToken full={l.flood === 2} size={Math.min(30, W * 0.36)} />
+						<span>{l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}</span>
 					</div>
-				</div>
+				</>
 			)}
 			{l.revealed && (
 				<div style={{ position: 'absolute', left: -6, top: H * 0.38, display: 'flex', flexDirection: 'column', gap: 3, pointerEvents: 'none' }}>
