@@ -1,6 +1,9 @@
 // Reads player card text into things the engine can run. Anything it can't read is left
 // to the player ("do this by hand"), with the card text shown and the manual tools open.
-import { PCARDS, SKILL_TAG, type Skill } from '../data/data'
+import { PCARDS, ENC, SKILL_TAG, type Skill } from '../data/data'
+
+/** Player cards, plus story assets from the encounter sets (Thomas Dawson, the relics, vehicles...). */
+const cardText = (code: string): { name: string; text?: string; slot?: string } | undefined => PCARDS[code] ?? (ENC[code] as { name: string; text?: string } | undefined)
 
 export type Eff =
 	| { k: 'fight'; bonus: number; dmg: number; skill?: Skill }
@@ -108,7 +111,7 @@ const cache = new Map<string, Ability[]>()
 /** Triggered abilities on an asset or investigator. */
 export function abilities(code: string): Ability[] {
 	if (cache.has(code)) return cache.get(code)!
-	const c = PCARDS[code]
+	const c = cardText(code)
 	const out: Ability[] = []
 	for (const raw of (c?.text ?? '').split('\n')) {
 		const line = raw.trim()
@@ -131,7 +134,7 @@ export function abilities(code: string): Ability[] {
 				if ((mm = part.match(/^Spend (\w+) resources?$/i))) ab.resources = n(mm[1])
 				else if ((mm = part.match(/^Spend (\w+) (\w+?)s?$/i))) ab.spend = { n: n(mm[1]), kind: mm[2].toLowerCase() }
 				else if (/^Exhaust /i.test(part)) ab.exhaust = true
-				else if (/^Discard /i.test(part) && part.includes(c.name)) ab.discardSelf = true
+				else if (/^Discard /i.test(part) && c && part.includes(c.name)) ab.discardSelf = true
 				else if (timing === 'reaction' || /^(When|After|If)\b/i.test(part)) condition = part
 				else {
 					ab.auto = false
@@ -153,7 +156,7 @@ export function abilities(code: string): Ability[] {
 
 /** Constant skill boosts printed on an asset ("You get +1 [intellect] while investigating."). */
 export function boosts(code: string): Boost[] {
-	const c = PCARDS[code]
+	const c = cardText(code)
 	const out: Boost[] = []
 	for (const line of (c?.text ?? '').split('\n')) {
 		if (/^\s*\[/.test(line)) continue
@@ -170,13 +173,13 @@ export function boosts(code: string): Boost[] {
 
 /** "Uses (4 ammo)" */
 export function usesOf(code: string): { n: number; kind: string } | null {
-	const m = (PCARDS[code]?.text ?? '').match(/Uses \((\d+) (\w+?)s?\)/)
+	const m = (cardText(code)?.text ?? '').match(/Uses \((\d+) (\w+?)s?\)/)
 	return m ? { n: Number(m[1]), kind: m[2].toLowerCase() } : null
 }
 
 /** Slots an asset takes: ["hand","hand"] for "Hand x2". */
 export function slotsOf(code: string): string[] {
-	const s = PCARDS[code]?.slot
+	const s = cardText(code)?.slot
 	if (!s) return []
 	const out: string[] = []
 	for (const part of s.split('.').map((x) => x.trim().toLowerCase()).filter(Boolean)) {
@@ -187,11 +190,11 @@ export function slotsOf(code: string): string[] {
 }
 export const SLOT_LIMIT: Record<string, number> = { hand: 2, arcane: 2, accessory: 1, body: 1, ally: 1, tarot: 1 }
 
-export const isFast = (code: string) => /(^|\n)\s*Fast\./.test(PCARDS[code]?.text ?? '') || /^\[(fast|free|reaction)\]/.test(PCARDS[code]?.text ?? '')
+export const isFast = (code: string) => /(^|\n)\s*Fast\./.test(cardText(code)?.text ?? '') || /^\[(fast|free|reaction)\]/.test(cardText(code)?.text ?? '')
 
 /** Effect of an event when played (null = only by hand). */
 export function eventEffects(code: string): { effects: Eff[]; auto: boolean } {
-	const lines = (PCARDS[code]?.text ?? '')
+	const lines = (cardText(code)?.text ?? '')
 		.split('\n')
 		.map((l) => l.replace(/^\s*(Fast\.|Myriad\.|Exceptional\.)\s*/, ''))
 		.filter((l) => l.trim() && !/^\s*(Seal|Customizable)/.test(strip(l)))
@@ -201,7 +204,7 @@ export function eventEffects(code: string): { effects: Eff[]; auto: boolean } {
 
 /** What a skill card does when its test succeeds. */
 export function skillBonus(code: string): { draw: number; clues: number; dmg: number; manual?: string } {
-	const t = strip(PCARDS[code]?.text ?? '')
+	const t = strip(cardText(code)?.text ?? '')
 	const out = { draw: 0, clues: 0, dmg: 0, manual: undefined as string | undefined }
 	if (!t) return out
 	let m: RegExpMatchArray | null
@@ -214,7 +217,7 @@ export function skillBonus(code: string): { draw: number; clues: number; dmg: nu
 
 /** Investigator elder sign: a flat "+N" if that's what it says. */
 export function elderSign(code: string): { n: number; text: string } {
-	const t = strip(PCARDS[code]?.text ?? '')
+	const t = strip(cardText(code)?.text ?? '')
 	const m = t.match(/\[elder_sign\] effect: ([^\n]*)/)
 	const text = m?.[1] ?? '+1'
 	const plus = text.match(/^\+(\d+)\.?$/)

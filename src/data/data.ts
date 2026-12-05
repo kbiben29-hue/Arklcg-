@@ -59,6 +59,8 @@ export interface PCard {
 	bonded?: string
 	hidden?: number
 	customizable?: number
+	/** a campaign story asset (not in the normal card pool) */
+	story?: number
 	// investigators
 	skills?: Record<Skill, number>
 	back?: string
@@ -131,6 +133,14 @@ export const BAGS = T.bags
 export const RULES = T.rules
 export const PROLOGUE = T.prologue
 
+/** Story assets from the campaign that investigators can add to their decks (or that come into play under their control). */
+export const STORY_ASSETS = ['07082', '07083', '07150', '07151', '07179', '07180', '07181', '07338']
+for (const code of STORY_ASSETS) {
+	const e = T.cards[code] as ECard & { cost?: number; slot?: string; san?: number; icons?: PCard['icons']; unique?: number; permanent?: number }
+	if (!e || PCARDS[code]) continue
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tic', qty: 1, cost: e.cost ?? null, slot: e.slot, hp: e.hp, san: e.san, icons: e.icons, traits: e.traits, text: e.text, unique: e.unique, permanent: e.permanent, story: 1 } as PCard
+}
+
 export const INVESTIGATORS = PLAYER.filter((c) => c.type === 'investigator' && !c.hidden)
 
 /** Any card by code (player or encounter). */
@@ -143,6 +153,9 @@ export const traitsOf = (code: string): string[] =>
 		.split('.')
 		.map((t) => t.trim().toLowerCase())
 		.filter(Boolean)
+
+/** Total skill icons on a player card (wild icons included). */
+export const iconsOf = (code: string) => Object.values(PCARDS[code]?.icons ?? {}).reduce((n, v) => n + (v ?? 0), 0)
 
 export const hasTrait = (code: string, t: string) => traitsOf(code).includes(t.toLowerCase())
 

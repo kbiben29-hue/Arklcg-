@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, card, type Skill } from '../data/data'
 import {
 	abilityOptions,
@@ -21,6 +21,13 @@ import {
 	testTotal,
 	totalDoom,
 	tokenValue,
+	S,
+	canMoveTo,
+	moveCost,
+	canInvestigate,
+	threatTest,
+	locName,
+	barriersBetween,
 	type Enemy,
 	type Game,
 	type InPlay,
@@ -31,12 +38,15 @@ import {
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
+import { ScenarioRules } from './Intro'
+import { GuideText } from './Campaign'
+import { scenarioFile } from '../campaign/guide'
 import { useStageWidth } from './Stage'
 
 type Act = (it: Intent) => void
-type Pop = { kind: 'loc'; id: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | null
+type Pop = { kind: 'loc'; id: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'abilities' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onCampaign }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onCampaign?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -87,11 +97,11 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onAbilities={() => setPop({ kind: 'abilities' })} me={me} />
 			<PhaseDots g={g} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
-			<ActionBar g={g} me={me} myTurn={myTurn} act={act} />
+			<ActionBar g={g} me={me} myTurn={myTurn} act={act} onAbilities={() => setPop({ kind: 'abilities' })} />
 			<PlayRow g={g} me={me} setPop={setPop} />
 			<Hand g={g} me={me} myTurn={myTurn} committing={committing} marked={mulligan ? mull : pickingHand ? picked : []} onTap={tapHand} />
 			<Piles g={g} me={me} committing={committing} act={act} />
@@ -102,13 +112,13 @@ export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onCampaign={onCampaign} />}
 		</div>
 	)
 }
 
 // ---------------------------------------------------------------- top
-function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: () => void; onLog: () => void; myTurn: boolean }) {
+function TopBar({ g, act, onMenu, onLog, myTurn, onAbilities, me }: { g: Game; act: Act; onMenu: () => void; onLog: () => void; myTurn: boolean; onAbilities: () => void; me: Investigator }) {
 	const center = useStageWidth() / 2
 	const a = agendaCard(g)
 	const ac = actCard(g)
@@ -117,12 +127,17 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 	const actPress = usePress(canAct ? () => act({ t: 'advanceAct' }) : undefined, () => openZoom(ac.code))
 	const agPress = usePress(undefined, () => openZoom(a.code))
 	const have = g.invs.filter((i) => !i.defeated && !i.resigned).reduce((n, i) => n + i.clues, 0)
+	const need = actClues(g)
+	const actAbilities = myTurn ? locAbilities(g, me).filter((x) => x.on === 'act' && !x.disabled) : []
+	const status = [...(S(g).status?.(g) ?? [])]
+	const curse = g.bag.filter((t) => t === 'curse').length
+	const bless = g.bag.filter((t) => t === 'bless').length
 	return (
 		<>
 			<div className="frame" style={{ left: center - 220, top: 6, width: 212, height: 50, display: 'flex', alignItems: 'center', gap: 8, padding: 4, cursor: 'pointer' }} {...agPress}>
 				<Art code={a.code} crop={CROP.agenda} style={{ width: 60, height: 40, borderRadius: 2 }} />
-				<div style={{ lineHeight: 1.1 }}>
-					<div className="title" style={{ fontSize: 16 }}>
+				<div style={{ lineHeight: 1.1, minWidth: 0 }}>
+					<div className="title" style={{ fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
 						{a.name}
 					</div>
 					<div style={{ fontSize: 15 }}>
@@ -134,48 +149,67 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 				</div>
 			</div>
 			<div
-				className={'frame ' + (canAct ? 'glow' : '')}
-				style={{
-					left: center + 4,
-					top: 6,
-					width: 212,
-					height: 50,
-					display: 'flex',
-					alignItems: 'center',
-					gap: 8,
-					padding: 4,
-					cursor: 'pointer',
-					boxShadow: canAct ? '0 0 18px #e8cf8f' : undefined,
-				}}
+				className={'frame ' + (canAct || actAbilities.length ? 'glow' : '')}
+				style={{ left: center + 4, top: 6, width: 212, height: 50, display: 'flex', alignItems: 'center', gap: 8, padding: 4, cursor: 'pointer', boxShadow: canAct ? '0 0 18px #e8cf8f' : undefined }}
 				{...actPress}
 			>
 				<Art code={ac.code} crop={CROP.act} style={{ width: 60, height: 40, borderRadius: 2 }} />
-				<div style={{ lineHeight: 1.1 }}>
-					<div className="title" style={{ fontSize: 16 }}>
+				<div style={{ lineHeight: 1.1, minWidth: 0 }}>
+					<div className="title" style={{ fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
 						{ac.name}
 					</div>
 					<div style={{ fontSize: 15 }}>
-						{g.act.stage === 1 ? (
+						{need ? (
 							<>
-								<span style={{ color: '#8c8' }}>◉</span> {have} / {actClues(g)}
+								<span style={{ color: '#8c8' }}>◉</span> {have} / {need}
 								<span className="muted" style={{ fontSize: 12 }}>
 									{canAct ? '  tap to advance' : '  clues'}
 								</span>
 							</>
 						) : (
 							<span className="muted" style={{ fontSize: 13 }}>
-								Find a way out
+								{canAct ? 'Tap to advance' : `Act ${g.act.stage} · hold to read`}
 							</span>
 						)}
 					</div>
 				</div>
 			</div>
-			{g.depths && (
-				<div className="frame" style={{ left: center + 226, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
-					<div className="title" style={{ color: '#8cc' }}>
-						The Depths
-					</div>
-					<div className="muted">The Amalgam lurks {g.depths.keys.map((k) => <KeyDot key={k} k={k} size={12} />)}</div>
+			{actAbilities.length > 0 && (
+				<button className="btn small glow" style={{ position: 'absolute', left: center + 222, top: 14, zIndex: 5 }} onClick={onAbilities}>
+					⚡ Act
+				</button>
+			)}
+			{!!(g.depths || status.length || curse || bless || g.actKeys.length || g.agendaSide.length) && (
+				<div className="frame" style={{ left: center + (actAbilities.length ? 290 : 226), top: 6, width: 196, minHeight: 50, padding: '4px 8px', fontSize: 12.5, lineHeight: 1.2, zIndex: 4 }}>
+					{g.depths && (
+						<div>
+							<span className="title" style={{ color: '#8cc' }}>
+								The Depths:{' '}
+							</span>
+							The Amalgam lurks {g.depths.keys.map((k) => <KeyDot key={k} k={k} size={11} />)}
+						</div>
+					)}
+					{status.map((t, n) => (
+						<div key={n} dangerouslySetInnerHTML={{ __html: t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/~~([^~]+)~~/g, '<s style="opacity:.5">$1</s>') }} />
+					))}
+					{(curse > 0 || bless > 0) && (
+						<div>
+							{curse > 0 && <span>Curse ×{curse} </span>}
+							{bless > 0 && <span>Bless ×{bless}</span>}
+						</div>
+					)}
+					{g.actKeys.length > 0 && (
+						<div>
+							Keys set aside: {g.actKeys.map((k, n) => <KeyDot key={n} k={k} size={11} />)}
+						</div>
+					)}
+					{g.agendaSide.length > 0 && (
+						<div style={{ display: 'flex', gap: 3, marginTop: 2 }}>
+							{g.agendaSide.map((c, n) => (
+								<Art key={n} code={c} style={{ width: 34, height: 24, borderRadius: 2, border: '1px solid #a5f' }} onClick={() => openZoom(c)} />
+							))}
+						</div>
+					)}
 				</div>
 			)}
 			<button className="btn sq" style={{ position: 'absolute', right: 98, top: 12 }} onClick={onLog} title="Log">
@@ -321,7 +355,8 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 	)
 }
 
-function ActionBar({ g, me, myTurn, act }: { g: Game; me: Investigator; myTurn: boolean; act: Act }) {
+function ActionBar({ g, me, myTurn, act, onAbilities }: { g: Game; me: Investigator; myTurn: boolean; act: Act; onAbilities: () => void }) {
+	const scab = myTurn ? locAbilities(g, me).filter((x) => !x.disabled && me.actions >= x.actions) : []
 	const l = g.locs.find((x) => x.id === me.loc)
 	const B = ({ label, onClick, ok }: { label: string; onClick: () => void; ok: boolean }) => (
 		<button className="btn" style={{ width: 106, fontSize: 16 }} disabled={!ok} onClick={onClick}>
@@ -333,11 +368,14 @@ function ActionBar({ g, me, myTurn, act }: { g: Game; me: Investigator; myTurn: 
 	const can = myTurn && me.actions > 0
 	return (
 		<div style={{ position: 'absolute', left: 6, top: 590, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, width: 218 }}>
-			<B label="Investigate" ok={can && !!l && l.revealed} onClick={() => act({ t: 'investigate' })} />
+			<B label="Investigate" ok={can && !!l && l.revealed && canInvestigate(g, me, l)} onClick={() => act({ t: 'investigate' })} />
 			<B label={moving ? 'Tap a place' : 'Move'} ok={can} onClick={() => setMoving(true)} />
 			<B label="Draw" ok={can} onClick={() => act({ t: 'draw' })} />
 			<B label="Resource" ok={can} onClick={() => act({ t: 'resource' })} />
-			<button className={'btn ' + (myTurn && me.actions === 0 ? 'glow' : '')} style={{ gridColumn: '1 / 3', fontSize: 16 }} disabled={!myTurn} onClick={() => act({ t: 'endTurn' })}>
+			<button className={'btn ' + (scab.length ? 'glow' : '')} style={{ fontSize: 16 }} disabled={!scab.length} onClick={onAbilities}>
+				⚡ Actions{scab.length ? ` (${scab.length})` : ''}
+			</button>
+			<button className={'btn ' + (myTurn && me.actions === 0 ? 'glow' : '')} style={{ fontSize: 16 }} disabled={!myTurn} onClick={() => act({ t: 'endTurn' })}>
 				End Turn
 			</button>
 		</div>
@@ -345,6 +383,7 @@ function ActionBar({ g, me, myTurn, act }: { g: Game; me: Investigator; myTurn: 
 }
 
 // ---------------------------------------------------------------- the map
+const MIN_TILE = 74
 function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn: boolean; act: Act; setPop: (p: Pop) => void }) {
 	const stageWidth = useStageWidth()
 	const xs = g.locs.map((l) => l.x)
@@ -356,31 +395,72 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	const cols = maxX - minX + 1
 	const rows = maxY - minY + 1
 	const area = { x: 236, y: 64, w: stageWidth - 340, h: 448 }
-	const W = Math.min(116, (area.w / cols) * 0.78, (area.h / rows) / 1.396 * 0.86)
+	// large maps (Devil Reef, the road) keep readable cards and scroll instead of shrinking
+	const fit = Math.min(116, (area.w / cols) * 0.78, (area.h / rows) / 1.396 * 0.86)
+	const W = Math.max(fit, Math.min(MIN_TILE, 116))
 	const H = W * 1.396
-	const cw = Math.min(W * 1.32, area.w / cols)
-	const ch = Math.min(H * 1.1, area.h / rows)
-	const ox = area.x + (area.w - cw * cols) / 2
-	const oy = area.y + (area.h - ch * rows) / 2
-	const near = new Set(myTurn ? connected(g, me.loc!) : [])
+	const cw = fit < MIN_TILE ? W * 1.3 : Math.min(W * 1.32, area.w / cols)
+	const ch = fit < MIN_TILE ? H * 1.12 : Math.min(H * 1.1, area.h / rows)
+	const contentW = Math.max(area.w, cw * cols + 40)
+	const contentH = Math.max(area.h, ch * rows + 24)
+	const ox = (contentW - cw * cols) / 2
+	const oy = (contentH - ch * rows) / 2
+	const from = g.locs.find((x) => x.id === me.loc)
+	const near = new Set(myTurn && from ? connected(g, me.loc!).filter((id) => {
+		const to = g.locs.find((x) => x.id === id)!
+		return canMoveTo(g, me, from, to) && me.actions >= moveCost(g, me, from, to)
+	}) : [])
 	const pos = (l: Location) => ({ left: ox + (l.x - minX) * cw + (cw - W) / 2, top: oy + (l.y - minY) * ch + (ch - H) / 2 })
+	const scrolls = contentW > area.w || contentH > area.h
+	const box = useRef<HTMLDivElement>(null)
+	// keep the investigator whose turn it is in view
+	useEffect(() => {
+		const el = box.current
+		if (!el || !scrolls || !from) return
+		const p = pos(from)
+		el.scrollTo({ left: p.left + W / 2 - area.w / 2, top: p.top + H / 2 - area.h / 2, behavior: 'smooth' })
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [me.idx, me.loc, scrolls])
 	return (
-		<>
-			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-				{g.locs.flatMap((l) =>
-					connected(g, l.id)
-						.filter((o) => o > l.id)
-						.map((o) => {
-							const a = pos(l)
-							const b = pos(g.locs.find((x) => x.id === o)!)
-							return <line key={l.id + o} x1={a.left + W / 2} y1={a.top + H / 2} x2={b.left + W / 2} y2={b.top + H / 2} stroke="#c9a56055" strokeWidth={3} strokeDasharray="6 6" />
-						}),
+		<div ref={box} className={scrolls ? 'map-scroll' : undefined} style={{ position: 'absolute', left: area.x, top: area.y, width: area.w, height: area.h, overflow: scrolls ? 'auto' : 'visible' }}>
+			<div style={{ position: 'relative', width: contentW, height: contentH }}>
+				<svg width={contentW} height={contentH} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+					{g.locs.flatMap((l) =>
+						connected(g, l.id)
+							.filter((o) => o > l.id)
+							.map((o) => {
+								const a = pos(l)
+								const b = pos(g.locs.find((x) => x.id === o)!)
+								const n = barriersBetween(g, l.id, o)
+								return <line key={l.id + o} x1={a.left + W / 2} y1={a.top + H / 2} x2={b.left + W / 2} y2={b.top + H / 2} stroke={n ? '#c0392b99' : '#c9a56055'} strokeWidth={3} strokeDasharray="6 6" />
+							}),
+					)}
+				</svg>
+				{g.locs.map((l) => (
+					<LocTile key={l.id} g={g} l={l} W={W} at={pos(l)} can={near.has(l.id) && me.actions > 0} here={l.id === me.loc} act={act} setPop={setPop} me={me} myTurn={myTurn} />
+				))}
+				{Object.keys(g.barriers).length > 0 && (
+					<svg width={contentW} height={contentH} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 3 }}>
+						{Object.entries(g.barriers).map(([k, n]) => {
+							const [x, y] = k.split('|').map((id) => g.locs.find((l) => l.id === id))
+							if (!x || !y || !n) return null
+							const a = pos(x)
+							const b = pos(y)
+							const mx = (a.left + b.left) / 2 + W / 2
+							const my = (a.top + b.top) / 2 + H / 2
+							return (
+								<g key={k}>
+									<rect x={mx - 15} y={my - 12} width={30} height={24} rx={4} fill="#5a2b1a" stroke="#e8cf8f" strokeWidth={1.5} />
+									<text x={mx} y={my + 6} textAnchor="middle" fontSize={16} fill="#f3e3c0" fontWeight={700}>
+										{'▮' + n}
+									</text>
+								</g>
+							)
+						})}
+					</svg>
 				)}
-			</svg>
-			{g.locs.map((l) => (
-				<LocTile key={l.id} g={g} l={l} W={W} at={pos(l)} can={near.has(l.id) && me.actions > 0} here={l.id === me.loc} act={act} setPop={setPop} me={me} myTurn={myTurn} />
-			))}
-		</>
+			</div>
+		</div>
 	)
 }
 
@@ -416,8 +496,10 @@ function LocTile({
 		},
 		() => openZoom(l.code, !l.revealed),
 	)
-	const invs = g.invs.filter((i) => i.loc === l.id && !i.defeated && !i.resigned)
+	const invs = g.invs.filter((i) => i.loc === l.id && !i.defeated && !i.resigned && !i.vehicle)
 	const enemies = g.enemies.filter((e) => e.loc === l.id)
+	const vehicles = g.vehicles.filter((v) => v.loc === l.id)
+	const known = (g.sd.known ?? {})[l.id] as string | undefined
 	return (
 		<div className={'loc ' + (can ? 'can' : here ? 'here' : '')} style={{ left: at.left, top: at.top, width: W, height: H, borderRadius: 6 }}>
 			<div {...press}>
@@ -785,7 +867,8 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 					</div>
 				)
 			}
-			const story = p.story ? GUIDE[g.scenario].story[p.story]?.text : undefined
+			const steps: { id: string; text?: string }[] = scenarioFile(g.scenario)?.steps ?? []
+			const story = p.story ? GUIDE[g.scenario].story[p.story]?.text : p.guide ? p.guide.map((id) => steps.find((x) => x.id === id)?.text).filter(Boolean).join('\n') : undefined
 			return (
 				<div className="overlay fade-in">
 					<div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -798,7 +881,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 								<CardView code={p.code} back={p.back} w={360} />
 							))}
 						<Parch title={p.title} sub={p.style === 'story' ? GUIDE[g.scenario].name : p.style === 'agenda' ? 'Agenda advances' : p.style === 'act' ? 'Act advances' : undefined} w={p.code ? 520 : 680}>
-							{story && <div className="story">{strip(story)}</div>}
+							{story && <GuideText text={story} />}
 							{p.text && <div className="story" style={{ marginTop: story ? 12 : 0, fontWeight: story ? 600 : 400 }}>{strip(p.text)}</div>}
 							<button className="btn glow" style={{ marginTop: 14, fontSize: 20, width: 170 }} onClick={() => act({ t: 'continue' })}>
 								Continue
@@ -970,13 +1053,52 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				Investigate ({skillValue(g, me, 'i', 'investigate')} vs {shroud(g, l)})
 			</button>,
 		)
-		for (const ab of locAbilities(g, me))
-			buttons.push(
-				<button key={ab.what} className="btn glow" disabled={!myTurn || (ab.action && me.actions < 1)} onClick={() => go({ t: 'loc', loc: l.id, what: ab.what })}>
-					{ab.action ? '➤ ' : '⚡ '}
-					{ab.label}
-				</button>,
-			)
+		if (l.id === me.loc)
+			for (const ab of locAbilities(g, me).filter((x) => !x.on || x.on === 'loc'))
+				buttons.push(
+					<button key={ab.what} className="btn glow" style={{ whiteSpace: 'normal', textAlign: 'left', fontSize: 15 }} disabled={!myTurn || (ab.actions > 0 && me.actions < ab.actions) || !!ab.disabled} onClick={() => go({ t: 'loc', loc: l.id, what: ab.what })}>
+						{'➤'.repeat(ab.actions) || '⚡'} {ab.label}
+					</button>,
+				)
+		buttons.push(
+			<div key="tools" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+				{l.id !== me.loc && (
+					<button className="btn small" onClick={() => go({ t: 'toolMove', inv: me.idx, loc: l.id })}>
+						Move {me.name.split(' ')[0]} here (by hand)
+					</button>
+				)}
+				<button className="btn small" onClick={() => act({ t: 'toolFlood', loc: l.id, delta: 1 })}>
+					Flood +
+				</button>
+				<button className="btn small" onClick={() => act({ t: 'toolFlood', loc: l.id, delta: -1 })}>
+					Flood −
+				</button>
+			</div>,
+		)
+	}
+	if (pop.kind === 'abilities') {
+		const all = locAbilities(g, me)
+		return (
+			<div className="overlay" onClick={close}>
+				<div className="frame pop" style={{ position: 'relative', width: 560, padding: 18, display: 'flex', flexDirection: 'column', gap: 8 }} onClick={(e) => e.stopPropagation()}>
+					<div className="title gold" style={{ fontSize: 22 }}>
+						Actions · {me.name}
+					</div>
+					{!all.length && <div className="muted">Nothing special to do here right now.</div>}
+					{all.map((ab) => (
+						<div key={ab.what} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+							{ab.code && <Art code={ab.code} style={{ width: 54, height: 40, borderRadius: 3, flex: 'none' }} onClick={() => openZoom(ab.code!)} />}
+							<button className="btn glow" style={{ flex: 1, whiteSpace: 'normal', textAlign: 'left', fontSize: 15 }} disabled={!myTurn || me.actions < ab.actions || !!ab.disabled} onClick={() => go({ t: 'loc', loc: me.loc!, what: ab.what })}>
+								{'➤'.repeat(ab.actions) || '⚡'} {ab.label}
+							</button>
+						</div>
+					))}
+					<button className="btn small" style={{ alignSelf: 'flex-end' }} onClick={close}>
+						Close
+					</button>
+				</div>
+			</div>
+		)
 	}
 	if (pop.kind === 'enemy') {
 		const e = g.enemies.find((x) => x.uid === pop.uid)
@@ -1002,6 +1124,12 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 			buttons.push(
 				<button key="g" className="btn" disabled={!can} onClick={() => go({ t: 'engage', enemy: e.uid })}>
 					Engage
+				</button>,
+			)
+		for (const ab of locAbilities(g, me).filter((x) => x.on === 'enemy' && x.target === e.uid))
+			buttons.push(
+				<button key={ab.what} className="btn glow" disabled={!myTurn || me.actions < ab.actions || !!ab.disabled} onClick={() => go({ t: 'loc', loc: me.loc!, what: ab.what })}>
+					{'➤'.repeat(ab.actions) || '⚡'} {ab.label}
 				</button>,
 			)
 		// weapons and spells that fight
@@ -1065,11 +1193,12 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		if (!t) return null
 		code = t.code
 		const name = card(t.code).name
+		const tt = threatTest(t.code)
 		const label =
-			name === "Dreams of R'lyeh"
-				? '➤ Test willpower (3) to discard it'
-				: name === 'Undertow'
-					? '⚡ Discard a card: test combat or agility (3)'
+			name === 'Undertow'
+				? '⚡ Discard a card: test combat or agility (3)'
+				: tt
+					? `➤ Test ${tt.skills.map((x) => SKILL_NAME[x].toLowerCase()).join(' or ')} (${tt.diff}) to discard it`
 					: ['Haunted', 'Psychosis', 'Hypochondria'].includes(name)
 						? '➤➤ Discard it'
 						: ''
@@ -1086,7 +1215,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				<CardView code={code} back={back} w={220} />
 				<div style={{ width: 300, display: 'flex', flexDirection: 'column', gap: 8 }}>
 					<div className="title gold" style={{ fontSize: 22 }}>
-						{back ? 'Tidal Tunnel' : card(code).name}
+						{back ? locName(g.locs.find((x) => x.code === code && !x.revealed)) : card(code).name}
 					</div>
 					<div style={{ fontSize: 15 }}>{info}</div>
 					{!back && <div style={{ fontSize: 14, color: 'var(--muted)', maxHeight: 130, overflow: 'auto' }}>{strip(card(code).text)}</div>}
@@ -1121,6 +1250,24 @@ function Tools({ g, inv, act, light }: { g: Game; inv: Investigator; act: Act; l
 			<Row label="Damage" what="dmg" value={inv.damage} />
 			<Row label="Horror" what="hor" value={inv.horror} />
 			<Row label="Actions" what="action" value={inv.actions} />
+			<div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
+				<span style={{ width: 90, textAlign: 'left' }}>Agenda doom</span>
+				<button className="btn small" onClick={() => act({ t: 'tool', inv: inv.idx, what: 'doom', delta: -1 })}>
+					−
+				</button>
+				<b style={{ width: 24, textAlign: 'center' }}>{g.agenda.doom}</b>
+				<button className="btn small" onClick={() => act({ t: 'tool', inv: inv.idx, what: 'doom', delta: 1 })}>
+					+
+				</button>
+			</div>
+			<div style={{ display: 'flex', gap: 6 }}>
+				<button className="btn small" onClick={() => confirm('Advance the act now?') && act({ t: 'toolStage', what: 'act' })}>
+					Advance act
+				</button>
+				<button className="btn small" onClick={() => confirm('Advance the agenda now?') && act({ t: 'toolStage', what: 'agenda' })}>
+					Advance agenda
+				</button>
+			</div>
 			<div style={{ display: 'flex', gap: 6 }}>
 				<button className="btn small" onClick={() => act({ t: 'tool', inv: inv.idx, what: 'draw', delta: 1 })}>
 					Draw 1
@@ -1207,16 +1354,7 @@ function MenuLayer({
 						<div className="title gold" style={{ fontSize: 22 }}>
 							{GUIDE[g.scenario].name}
 						</div>
-						{['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => {
-							const s = GUIDE[g.scenario].story[id]
-							return s ? (
-								<div key={id} style={{ marginTop: 8 }}>
-									<b>{s.title}</b>
-									<div>{strip(s.text)}</div>
-									{s.bullets?.map((b) => <div key={b}>• {strip(b)}</div>)}
-								</div>
-							) : null
-						})}
+						<ScenarioRules g={g} />
 						<div style={{ marginTop: 8 }}>
 							<b>Flood tokens</b>
 							<div style={{ whiteSpace: 'pre-wrap' }}>{strip(RULES.Flood_Tokens)}</div>
@@ -1270,36 +1408,40 @@ function LogPanel({ g, close }: { g: Game; close: () => void }) {
 	)
 }
 
-function EndScreen({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function EndScreen({ g, onHome, onNew, onCampaign }: { g: Game; onHome: () => void; onNew: () => void; onCampaign?: () => void }) {
 	const o = g.over!
 	const res = GUIDE[g.scenario].resolutions.find((r) => r.id === o.resolution)
 	return (
 		<div className="overlay fade-in" style={{ zIndex: 50 }}>
 			<Parch title={res?.title ?? 'The End'} sub={GUIDE[g.scenario].name} w={820}>
-				<div className="story">{strip(res?.text)}</div>
+				{!onCampaign && <GuideText text={res?.text} />}
+				{onCampaign && <div className="story">{res?.description ?? (o.resolution.startsWith('no_resolution') ? 'No resolution was reached.' : 'The scenario is over.')} The Campaign Guide takes it from here.</div>}
 				<div style={{ marginTop: 14, textAlign: 'left', fontSize: 16 }}>
-					<b>Campaign log</b>
-					<div>Experience earned: {o.xp} (record it, but don't spend it yet — the campaign guide says you'll spend it later).</div>
+					<div>Victory display: {o.xp} experience.</div>
 					{g.memories.length > 0 && <div>Memories recovered: {g.memories.join('; ')}.</div>}
-					{g.removedTokens.length > 0 && <div>Removed from the chaos bag for the campaign: {g.removedTokens.map((t) => t.replace('_', ' ')).join(', ')}.</div>}
 					{g.invs.map((i) => (
 						<div key={i.idx}>
-							{i.name}: {i.resigned ? 'escaped' : 'defeated'}
+							{i.name}: {i.resigned ? 'resigned' : i.defeated ? 'defeated' : 'still standing'}
 							{o.trauma[i.idx].physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
 							{o.trauma[i.idx].mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
 						</div>
 					))}
-					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
-						Next in the campaign: Scenario II, The Vanishing of Elina Harper.
-					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn" onClick={onHome}>
-						Title screen
-					</button>
-					<button className="btn glow" onClick={onNew}>
-						Play again
-					</button>
+					{onCampaign ? (
+						<button className="btn glow" style={{ fontSize: 19 }} onClick={onCampaign}>
+							Continue the campaign
+						</button>
+					) : (
+						<>
+							<button className="btn" onClick={onHome}>
+								Title screen
+							</button>
+							<button className="btn glow" onClick={onNew}>
+								Play again
+							</button>
+						</>
+					)}
 				</div>
 			</Parch>
 		</div>

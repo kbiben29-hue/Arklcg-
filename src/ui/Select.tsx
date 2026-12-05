@@ -5,11 +5,24 @@ import { deckById, deleteDeck, type Party } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
-export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean; onContinue: () => void; onNew: () => void }) {
+export function Home({
+	canContinue,
+	continueLabel,
+	onContinue,
+	onNewCampaign,
+	onScenario,
+}: {
+	canContinue: boolean
+	continueLabel?: string
+	onContinue: () => void
+	onNewCampaign: () => void
+	onScenario: (id: string) => void
+}) {
+	const [pick, setPick] = useState(false)
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
-			<Art code="07042" crop={CROP.agenda} style={{ position: "absolute", inset: 0, opacity: 0.35 }} />
-			<div className="frame fade-in" style={{ position: 'relative', width: 560, padding: '34px 40px', textAlign: 'center' }}>
+			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', inset: 0, opacity: 0.35 }} />
+			<div className="frame fade-in" style={{ position: 'relative', width: pick ? 720 : 560, padding: '30px 40px', textAlign: 'center' }}>
 				<div className="title" style={{ fontSize: 22, color: 'var(--muted)', letterSpacing: 2 }}>
 					Arkham Horror · The Card Game
 				</div>
@@ -17,26 +30,63 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
 					The Innsmouth Conspiracy
 				</div>
 				<div className="flourish" />
-				<div className="muted" style={{ fontSize: 18, margin: '6px 0 22px' }}>
-					{GUIDE.the_pit_of_despair.header}: {GUIDE.the_pit_of_despair.name}
-				</div>
-				<div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
-					{canContinue && (
-						<button className="btn glow" style={{ width: 280, fontSize: 21 }} onClick={onContinue}>
-							Continue
+				{!pick ? (
+					<>
+						<div className="muted" style={{ fontSize: 18, margin: '6px 0 20px' }}>
+							The full campaign: eight scenarios, interludes and the epilogue
+						</div>
+						<div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
+							{canContinue && (
+								<button className="btn glow" style={{ width: 300, fontSize: 21 }} onClick={onContinue}>
+									{continueLabel ?? 'Continue'}
+								</button>
+							)}
+							<button className="btn" style={{ width: 300, fontSize: 21 }} onClick={() => (!canContinue || confirm('Start a new campaign? The one in progress will be replaced.')) && onNewCampaign()}>
+								{canContinue ? 'New campaign' : 'Begin the campaign'}
+							</button>
+							<button className="btn" style={{ width: 300, fontSize: 18 }} onClick={() => setPick(true)}>
+								Play a single scenario
+							</button>
+						</div>
+					</>
+				) : (
+					<>
+						<div className="muted" style={{ fontSize: 16, margin: '6px 0 14px' }}>
+							A single scenario uses a fresh campaign log (nothing remembered from earlier scenarios).
+						</div>
+						<div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+							{SCENARIOS.map(([id, art]) => (
+								<div key={id} onClick={() => onScenario(id)} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, border: '1.5px solid var(--gold-dim)', borderRadius: 4, padding: 6, textAlign: 'left' }}>
+									<Art code={art} crop={CROP.agenda} style={{ width: 74, height: 50, borderRadius: 3, flex: 'none' }} />
+									<div style={{ lineHeight: 1.15 }}>
+										<div className="muted" style={{ fontSize: 13 }}>{GUIDE[id].header}</div>
+										<div className="title" style={{ fontSize: 18 }}>{GUIDE[id].name}</div>
+									</div>
+								</div>
+							))}
+						</div>
+						<button className="btn small" style={{ marginTop: 14 }} onClick={() => setPick(false)}>
+							Back
 						</button>
-					)}
-					<button className="btn" style={{ width: 280, fontSize: 21 }} onClick={onNew}>
-						{canContinue ? 'New Game' : 'Begin the Campaign'}
-					</button>
-				</div>
-				<div className="muted" style={{ fontSize: 13, marginTop: 24 }}>
+					</>
+				)}
+				<div className="muted" style={{ fontSize: 13, marginTop: 20 }}>
 					Unofficial fan table. Card pictures load from ArkhamDB.
 				</div>
 			</div>
 		</div>
 	)
 }
+const SCENARIOS: [string, string][] = [
+	['the_pit_of_despair', '07042'],
+	['the_vanishing_of_elina_harper', '07057'],
+	['in_too_deep', '07124'],
+	['devil_reef', '07166'],
+	['horror_in_high_gear', '07201'],
+	['a_light_in_the_fog', '07232'],
+	['the_lair_of_dagon', '07279'],
+	['into_the_maelstrom', '07313'],
+]
 
 const DIFFS: Difficulty[] = ['easy', 'standard', 'hard', 'expert']
 

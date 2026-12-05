@@ -146,6 +146,8 @@ for (const c of full) {
 		cluesFixed: c.clues_fixed, doom: c.doom, hp: c.health, hpPer: c.health_per_investigator, dmg: c.enemy_damage,
 		hor: c.enemy_horror, fight: c.enemy_fight, evade: c.enemy_evade, stage: c.stage, victory: c.victory,
 		vengeance: c.vengeance, double: c.double_sided, link: c.back_link,
+		// story assets that can join an investigator's deck during the campaign
+		...(c.type_code === 'asset' ? { cost: c.cost, slot: c.slot, san: c.sanity, icons: Object.keys(icons(c)).length ? icons(c) : undefined, unique: c.is_unique ? 1 : undefined, permanent: c.permanent ? 1 : undefined } : {}),
 	}))
 		if (v != null && v !== '') o[k] = v
 	tic.cards[c.code] = o
@@ -155,4 +157,16 @@ const out = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'sr
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(path.join(out, 'player.json'), JSON.stringify({ packs: Object.fromEntries(packs.map((p) => [p.code, p.name])), cards: player }))
 fs.writeFileSync(path.join(out, 'tic.json'), JSON.stringify(tic))
+
+// ---------- the campaign guide as a step graph (story, branches, choices, campaign log) ----------
+// src/campaign/guide.ts runs it. Narration and translation links are dropped.
+const dropKeys = new Set(['narration', 'lang'])
+const prune = (x) =>
+	Array.isArray(x) ? x.map(prune) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => !dropKeys.has(k)).map(([k, v]) => [k, prune(v)])) : x
+const guideOut = { campaign: prune(campaign), core: prune(read(path.join(guideDir, 'core.json'))), scenarios: {} }
+for (const id of campaign.scenarios) {
+	const f = path.join(guideDir, id + '.json')
+	if (fs.existsSync(f)) guideOut.scenarios[id] = prune(read(f))
+}
+fs.writeFileSync(path.join(out, 'guide.json'), JSON.stringify(guideOut))
 console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}`)

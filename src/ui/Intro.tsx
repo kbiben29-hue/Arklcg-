@@ -1,23 +1,63 @@
 import { useState } from 'react'
 import { GUIDE, PCARDS } from '../data/data'
-import { PIT, type Game } from '../engine/engine'
+import { S, type Game } from '../engine/engine'
+import { scenarioFile } from '../campaign/guide'
 import { Art, CROP, strip } from './Card'
+import { GuideText } from './Campaign'
 import { useStageWidth } from './Stage'
 
-export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
+/** The rules a scenario adds (from the Campaign Guide), for the intro and the in-game rules panel. */
+export function ScenarioRules({ g }: { g: Game }) {
+	const sc = S(g)
+	const f = scenarioFile(g.scenario)
+	const steps: { id: string; title?: string; text?: string; bullets?: { text: string }[] }[] = f?.steps ?? []
+	return (
+		<div className="story" style={{ fontSize: 15.5 }}>
+			{sc.rules.map((id) => {
+				const s = steps.find((x) => x.id === id)
+				if (!s) return null
+				return (
+					<div key={id} style={{ marginBottom: 10 }}>
+						{s.title && (
+							<b className="title" style={{ fontSize: 18 }}>
+								{s.title}
+							</b>
+						)}
+						<GuideText text={s.text} />
+						{s.bullets?.map((b) => <GuideText key={b.text} text={'• ' + b.text} />)}
+					</div>
+				)
+			})}
+			{sc.rulesExtra?.map((r) => (
+				<div key={r.title} style={{ marginBottom: 10 }}>
+					<b className="title" style={{ fontSize: 18 }}>
+						{r.title}
+					</b>
+					<div>{r.text}</div>
+				</div>
+			))}
+		</div>
+	)
+}
+
+export function Intro({ game, onDone, campaign }: { game: Game; onDone: () => void; campaign?: boolean }) {
 	const [step, setStep] = useState(0)
 	const guide = GUIDE[game.scenario]
+	const sc = S(game)
 	const n = game.invs.length
 	const W = 120
 	const gap = 28
 	const total = n * W + (n - 1) * gap
 	const center = useStageWidth() / 2
 	const x0 = center - total / 2
+	// in a campaign the Campaign Guide has already told the story
+	const intro = guide.story.intro?.text ?? guide.story.intro_1?.text
+	const pages = campaign || !intro ? ['rules'] : ['intro', 'rules']
+	const page = pages[Math.max(0, step - 1)]
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code="07042" crop={CROP.agenda} style={{ position: "absolute", inset: 0, filter: "brightness(0.6)" }} />
+			<Art code={sc.art.agenda} crop={CROP.agenda} style={{ position: 'absolute', inset: 0, filter: 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
-			{/* glowing lines from the enemy to each investigator */}
 			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: step === 0 ? 1 : 0.35, transition: 'opacity .5s' }}>
 				<defs>
 					<filter id="glow">
@@ -31,52 +71,30 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 				{game.invs.map((_, k) => {
 					const tx = x0 + k * (W + gap) + W / 2
 					return (
-						<path
-							key={k}
-							d={`M${center} 320 C ${center + (tx - center) * 0.2} 380, ${tx} 380, ${tx} 430`}
-							stroke="#ff7a3a"
-							strokeWidth="5"
-							fill="none"
-							filter="url(#glow)"
-							opacity="0.85"
-						>
+						<path key={k} d={`M${center} 320 C ${center + (tx - center) * 0.2} 380, ${tx} 380, ${tx} 430`} stroke="#ff7a3a" strokeWidth="5" fill="none" filter="url(#glow)" opacity="0.85">
 							<animate attributeName="stroke-opacity" values="0.5;1;0.5" dur="2.4s" repeatCount="indefinite" />
 						</path>
 					)
 				})}
 			</svg>
-			<div
-				className="pop"
-				style={{
-					position: 'absolute',
-					left: center - 85,
-					top: 150,
-					width: 170,
-					height: 170,
-					borderRadius: 10,
-					border: '3px solid #ff9a5a',
-					boxShadow: '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
-					overflow: 'hidden',
-					opacity: step === 0 ? 1 : 0.4,
-				}}
-			>
-				<Art code={PIT.amalgam} style={{ width: '100%', height: '100%' }} />
-			</div>
+			{sc.art.focus && (
+				<div
+					className="pop"
+					style={{
+						position: 'absolute', left: center - 85, top: 150, width: 170, height: 170, borderRadius: 10,
+						border: '3px solid #ff9a5a', boxShadow: '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77', overflow: 'hidden', opacity: step === 0 ? 1 : 0.4,
+					}}
+				>
+					<Art code={sc.art.focus} style={{ width: '100%', height: '100%' }} />
+				</div>
+			)}
 			{game.invs.map((inv, k) => (
 				<div
 					key={inv.idx}
 					className="pop"
 					style={{
-						position: 'absolute',
-						left: x0 + k * (W + gap),
-						top: 430,
-						width: W,
-						height: W * 1.2,
-						borderRadius: 8,
-						border: '3px solid #ff7a3a',
-						boxShadow: '0 0 18px #ff6a2a99',
-						overflow: 'hidden',
-						opacity: step === 0 ? 1 : 0.4,
+						position: 'absolute', left: x0 + k * (W + gap), top: 430, width: W, height: W * 1.2, borderRadius: 8,
+						border: '3px solid #ff7a3a', boxShadow: '0 0 18px #ff6a2a99', overflow: 'hidden', opacity: step === 0 ? 1 : 0.4,
 					}}
 				>
 					<Art code={inv.code} crop={CROP.portrait} style={{ width: '100%', height: '100%' }} />
@@ -107,44 +125,15 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 							<span className="stars" style={{ right: 16 }}>
 								✶ ✶
 							</span>
-							<h2>{step === 1 ? 'Intro' : 'Scenario Rules'}</h2>
+							<h2>{page === 'intro' ? 'Intro' : 'Scenario Rules'}</h2>
 							<h3>{guide.name}</h3>
 						</div>
 						<div className="body scroll" style={{ flex: 1, overflowY: 'auto' }}>
-							{step === 1 ? (
-								<div className="story">{strip(guide.story.intro?.text)}</div>
-							) : (
-								<div className="story" style={{ fontSize: 15.5 }}>
-									{['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => {
-										const s = guide.story[id]
-										if (!s) return null
-										return (
-											<div key={id} style={{ marginBottom: 10 }}>
-												<b className="title" style={{ fontSize: 18 }}>
-													{s.title}
-												</b>
-												<div>{strip(s.text)}</div>
-												{s.bullets?.map((b) => (
-													<div key={b}>• {strip(b)}</div>
-												))}
-											</div>
-										)
-									})}
-									<div>
-										<b className="title" style={{ fontSize: 18 }}>
-											Struggle for air
-										</b>
-										<div>
-											If you begin your turn at a fully flooded location, you must enter an unflooded or partially flooded location before your turn ends, or take 5 direct
-											damage.
-										</div>
-									</div>
-								</div>
-							)}
+							{page === 'intro' ? <div className="story">{strip(intro)}</div> : <ScenarioRules g={game} />}
 						</div>
 						<div style={{ textAlign: 'center', padding: 12 }}>
-							<button className="btn glow" style={{ fontSize: 20, width: 200 }} onClick={() => (step === 1 ? setStep(2) : onDone())}>
-								{step === 1 ? 'Continue' : 'Begin'}
+							<button className="btn glow" style={{ fontSize: 20, width: 200 }} onClick={() => (step < pages.length ? setStep(step + 1) : onDone())}>
+								{step < pages.length ? 'Continue' : 'Begin'}
 							</button>
 						</div>
 					</div>

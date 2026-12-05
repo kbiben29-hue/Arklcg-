@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { connected, fightTargets, iconsFor, locAbilities, loc, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { connected, fightTargets, iconsFor, locAbilities, loc, playable, shroud, skillValue, testTotal, canAdvanceAct, canMoveTo, moveCost, canInvestigate, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -41,20 +41,23 @@ export function botMove(g: Game, r: () => number): Intent {
 			if (i.actions === 0) return { t: 'endTurn' }
 			const l = loc(g, i.loc)!
 			if (canAdvanceAct(g) && r() < 0.8) return { t: 'advanceAct' }
-			const la = locAbilities(g, i)
-			const exit = la.find((x) => x.what === 'exit' || x.what === 'keys' || x.what === 'flashback' || x.what === 'altar')
-			if (exit) return { t: 'loc', loc: l.id, what: exit.what }
+			const la = locAbilities(g, i).filter((x) => !x.disabled && i.actions >= x.actions)
+			const exit = la.find((x) => ['exit', 'keys', 'flashback', 'altar'].includes(x.what) || /flashback|resign/i.test(x.what + x.label))
+			if (exit && (!/resign/i.test(exit.label) || g.round > 6 || r() < 0.05)) return { t: 'loc', loc: l.id, what: exit.what }
+			const other = la.filter((x) => x !== exit && !/resign/i.test(x.label))
+			if (other.length && r() < 0.35) return { t: 'loc', loc: l.id, what: other[Math.floor(r() * other.length)].what }
 			const engaged = g.enemies.filter((e) => e.engaged === i.idx)
 			if (engaged.length && r() < 0.8) return r() < 0.6 ? { t: 'fight', enemy: engaged[0].uid } : { t: 'evade', enemy: engaged[0].uid }
 			const ft = fightTargets(g, i)
 			if (ft.length && r() < 0.3) return { t: 'fight', enemy: ft[0].uid }
 			const play = i.hand.find((c) => playable(g, i, c).ok)
 			if (play && r() < 0.4) return { t: 'play', uid: play.uid }
-			if (l.clues > 0 && skillValue(g, i, 'i') + 1 >= shroud(g, l) && r() < 0.8) return { t: 'investigate' }
-			const nb = connected(g, l.id)
+			const inv = canInvestigate(g, i, l)
+			if (inv && l.clues > 0 && skillValue(g, i, 'i') + 1 >= shroud(g, l) && r() < 0.8) return { t: 'investigate' }
+			const nb = connected(g, l.id).filter((id) => canMoveTo(g, i, l, loc(g, id)!) && i.actions >= moveCost(g, i, l, loc(g, id)!))
 			const x = r()
 			if (x < 0.45 && nb.length) return { t: 'move', loc: nb[Math.floor(r() * nb.length)] }
-			if (x < 0.6) return { t: 'investigate' }
+			if (x < 0.6 && inv) return { t: 'investigate' }
 			if (x < 0.75) return { t: 'draw' }
 			if (x < 0.85) return { t: 'resource' }
 			return { t: 'endTurn' }
