@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, card, type Skill } from '../data/data'
+import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, card, scenarioRules, type Skill } from '../data/data'
 import {
 	canCancel,
 	abilityOptions,
@@ -15,6 +15,10 @@ import {
 	iconsFor,
 	locAbilities,
 	maxSan,
+	parleyOptions,
+	residentsAt,
+	RESIDENT_KEY,
+	VALE,
 	playable,
 	shroud,
 	skillValue,
@@ -34,9 +38,10 @@ import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
 import { useStageWidth } from './Stage'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
+import { loadValeLog, saveValeLog } from '../store'
 
 type Act = (it: Intent) => void
-type Pop = { kind: 'loc'; id: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | null
+type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | null
 
 export function Table({ game: g, act, undo, onHome, onNew }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void }) {
 	const p = g.prompt
@@ -147,7 +152,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 			<div className="frame" style={{ left: center - 220, top: 6, width: 212, height: 50, display: 'flex', alignItems: 'center', gap: 8, padding: 4, cursor: 'pointer' }} {...agPress}>
 				<Art code={a.code} crop={CROP.agenda} style={{ width: 60, height: 40, borderRadius: 2 }} />
 				<div style={{ lineHeight: 1.1 }}>
-					<div className="title" style={{ fontSize: 16 }}>
+					<div className="title" style={{ fontSize: a.name.length > 18 ? 13 : 16, whiteSpace: 'nowrap' }}>
 						{a.name}
 					</div>
 					<div style={{ fontSize: 15 }}>
@@ -176,11 +181,15 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 			>
 				<Art code={ac.code} crop={CROP.act} style={{ width: 60, height: 40, borderRadius: 2 }} />
 				<div style={{ lineHeight: 1.1 }}>
-					<div className="title" style={{ fontSize: 16 }}>
+					<div className="title" style={{ fontSize: ac.name.length > 18 ? 13 : 16, whiteSpace: 'nowrap' }}>
 						{ac.name}
 					</div>
 					<div style={{ fontSize: 15 }}>
-						{g.act.stage === 1 ? (
+						{g.vale ? (
+							<span className="muted" style={{ fontSize: 13 }}>
+								Befriend the locals · codex {g.vale.codex.length}/16
+							</span>
+						) : g.act.stage === 1 ? (
 							<>
 								<span style={{ color: '#8c8' }}>◉</span> {have} / {actClues(g)}
 								<span className="muted" style={{ fontSize: 12 }}>
@@ -195,6 +204,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn }: { g: Game; act: Act; onMenu: 
 					</div>
 				</div>
 			</div>
+			{g.vale && <DayMarker g={g} left={center + 226} />}
 			{g.depths && (
 				<div className="frame" style={{ left: center + 226, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
 					<div className="title" style={{ color: '#8cc' }}>
@@ -488,9 +498,47 @@ function LocTile({
 				))}
 			</div>
 			<div style={{ position: 'absolute', right: -W * 0.24, top: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+				{residentsAt(g, l.id).map((r) => (
+					<ResidentChip key={r.code} g={g} code={r.code} w={W * 0.46} onTap={() => setPop({ kind: 'resident', code: r.code })} hot={myTurn && here && parleyOptions(g, me).some((o) => o.code === r.code && o.ok)} />
+				))}
 				{enemies.map((e) => (
 					<EnemyChip key={e.uid} g={g} e={e} w={W * 0.46} onTap={() => setPop({ kind: 'enemy', uid: e.uid })} hot={myTurn && fightTargets(g, me).includes(e)} />
 				))}
+			</div>
+		</div>
+	)
+}
+
+/** A resident of Hemlock Vale on a location (story asset side faceup): tap to parley, hold to read. */
+function ResidentChip({ g, code, w, onTap, hot }: { g: Game; code: string; w: number; onTap: () => void; hot?: boolean }) {
+	const press = usePress(onTap, () => openZoom(code))
+	const rel = g.vale?.rel[RESIDENT_KEY[code]] ?? 0
+	return (
+		<div {...press} className="resident" style={{ position: 'relative', cursor: 'pointer' }} title={card(code).name}>
+			<Art
+				code={code}
+				crop={CROP.asset}
+				style={{ width: w, height: w * 0.8, borderRadius: '50% 50% 6px 6px', border: '2px solid #e8cf8f', boxShadow: hot ? '0 0 14px #f5e2a8' : '0 2px 6px #000' }}
+			/>
+			{rel > 0 && (
+				<div style={{ position: 'absolute', right: -3, bottom: -3, fontSize: 11, background: '#2a2117', color: '#f5e2a8', border: '1px solid #e8cf8f', borderRadius: 8, padding: '0 4px' }} title="Relationship Level">
+					♥{rel}
+				</div>
+			)}
+		</div>
+	)
+}
+
+/** Hemlock Vale's Time Marker: Day One. */
+function DayMarker({ g, left }: { g: Game; left: number }) {
+	const press = usePress(undefined, () => openZoom(VALE.dayOne))
+	return (
+		<div className="frame" style={{ left, top: 6, width: 128, height: 50, padding: '4px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press}>
+			<div className="title" style={{ color: '#f5e2a8', fontSize: 16 }}>
+				☀ Day {['', 'One', 'Two', 'Three'][g.vale!.day]}
+			</div>
+			<div className="muted" style={{ fontSize: 12 }}>
+				Hemlock Vale · {g.vale!.time}
 			</div>
 		</div>
 	)
@@ -693,7 +741,12 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 									<SkillIcon s={t.skill} size={34} /> × {total}
 								</div>
 							</div>
-							{done ? <ChaosToken t={t.token!} size={84} /> : <Bag size={84} glow onClick={() => act({ t: 'reveal' })} />}
+							{done ? (
+								<div style={{ display: 'flex', gap: 4 }}>
+									<ChaosToken t={t.token!} size={t.token2 ? 64 : 84} />
+									{t.token2 && <ChaosToken t={t.token2} size={64} />}
+								</div>
+							) : <Bag size={84} glow onClick={() => act({ t: 'reveal' })} />}
 							<div>
 								<div className="title" style={{ fontSize: 14, color: '#8b1e1e' }}>
 									DIFFICULTY
@@ -1020,6 +1073,20 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				</button>,
 			)
 	}
+	if (pop.kind === 'resident') {
+		code = pop.code
+		const rel = g.vale?.rel[RESIDENT_KEY[code]] ?? 0
+		const here = residentsAt(g, me.loc).some((r) => r.code === code)
+		info = <div>{here ? 'Here with you.' : 'Elsewhere in the Vale.'}{rel ? ` Relationship Level +${rel} this prelude.` : ''}</div>
+		const opt = parleyOptions(g, me).find((o) => o.code === code)
+		if (opt)
+			buttons.push(
+				<button key="parley" className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || !opt.ok} onClick={() => go({ t: 'parley', code })} title={opt.why}>
+					{opt.label}
+				</button>,
+			)
+		else if (here) buttons.push(<div key="done" className="muted">You've already read this resident's codex entry.</div>)
+	}
 	if (pop.kind === 'enemy') {
 		const e = g.enemies.find((x) => x.uid === pop.uid)
 		if (!e) return null
@@ -1129,6 +1196,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				<div style={{ width: 300, display: 'flex', flexDirection: 'column', gap: 8 }}>
 					<div className="title gold" style={{ fontSize: 22 }}>
 						{back ? 'Tidal Tunnel' : card(code).name}
+						{!back && (card(code) as { sub?: string }).sub ? <span className="muted" style={{ fontSize: 15 }}> · {strip((card(code) as { sub?: string }).sub)}</span> : null}
 					</div>
 					<div style={{ fontSize: 15 }}>{info}</div>
 					{!back && <div style={{ fontSize: 14, color: 'var(--muted)', maxHeight: 130, overflow: 'auto' }}>{strip(card(code).text)}</div>}
@@ -1259,24 +1327,25 @@ function MenuLayer({
 						<div className="title gold" style={{ fontSize: 22 }}>
 							{GUIDE[g.scenario].name}
 						</div>
-						{['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => {
-							const s = GUIDE[g.scenario].story[id]
-							return s ? (
-								<div key={id} style={{ marginTop: 8 }}>
-									<b>{s.title}</b>
-									<div>{strip(s.text)}</div>
-									{s.bullets?.map((b) => <div key={b}>• {strip(b)}</div>)}
+						{scenarioRules(g.scenario).map((s, k) => (
+							<div key={k} style={{ marginTop: 8 }}>
+								<b>{s.title}</b>
+								<div>{strip(s.text)}</div>
+								{s.bullets?.map((b) => <div key={b}>• {strip(b)}</div>)}
+							</div>
+						))}
+						{!g.vale && (
+							<>
+								<div style={{ marginTop: 8 }}>
+									<b>Flood tokens</b>
+									<div style={{ whiteSpace: 'pre-wrap' }}>{strip(RULES.Flood_Tokens)}</div>
 								</div>
-							) : null
-						})}
-						<div style={{ marginTop: 8 }}>
-							<b>Flood tokens</b>
-							<div style={{ whiteSpace: 'pre-wrap' }}>{strip(RULES.Flood_Tokens)}</div>
-						</div>
-						<div style={{ marginTop: 8 }}>
-							<b>Keys</b>
-							<div style={{ whiteSpace: 'pre-wrap' }}>{strip(RULES.Keys)}</div>
-						</div>
+								<div style={{ marginTop: 8 }}>
+									<b>Keys</b>
+									<div style={{ whiteSpace: 'pre-wrap' }}>{strip(RULES.Keys)}</div>
+								</div>
+							</>
+						)}
 						<div style={{ marginTop: 8 }}>
 							<b>Chaos bag</b>: {g.bag.map((t) => t.replace('_', ' ')).join(', ')}
 						</div>
@@ -1322,7 +1391,80 @@ function LogPanel({ g, close }: { g: Game; close: () => void }) {
 	)
 }
 
+const SURVEYS: [string, string][] = [
+	['written_in_rock', 'To the north, the abandoned North Point Mine lies empty and overrun with strange wildlife.'],
+	['hemlock_house', 'To the south, the old Hemlock House is said to be host to a strange infestation.'],
+	['the_silent_heath', 'The devastated Pearl Ridge up northwest is covered in a persistent layer of white ash.'],
+	['the_lost_sister', 'Northeast is Akwan: a dwindling settlement of Abenaki and mariners on the desolate coastline.'],
+	['the_thing_in_the_depths', 'Dr. Marquez believes Eastwick Bog to the southeast may be the origin of the sample that drew you here.'],
+]
+
+/** Hemlock Vale, Resolution 1: the campaign log, preparations for the survey, and where to survey first. */
+function ValeEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const v = g.vale!
+	const guide = GUIDE[g.scenario]
+	const res = guide.resolutions.find((r) => r.id === o.resolution)
+	const [pick, setPick] = useState<string | null>(loadValeLog()?.nextSurvey ?? null)
+	const choose = (id: string) => {
+		setPick(id)
+		saveValeLog({ updated: Date.now(), investigators: g.invs.map((i) => i.code), rel: v.rel, added: v.added, why: v.why, nextSurvey: id })
+	}
+	const friends = Object.entries(RESIDENT_KEY).filter(([, k]) => v.rel[k])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={res?.title ?? 'The End'} sub={guide.name} w={980}>
+				<div className="scroll" style={{ maxHeight: 430, overflowY: 'auto', textAlign: 'left' }}>
+					<div className="story">{strip(res?.text)}</div>
+					<div style={{ marginTop: 12, fontSize: 16 }}>
+						<b>Campaign log</b>
+						<div>
+							Relationship Levels:{' '}
+							{friends.length ? friends.map(([code, k]) => `${card(code).name} +${v.rel[k]}`).join(', ') : 'no new friends yet'}.
+						</div>
+						<div>Codex entries read: {v.codex.length} of 16.</div>
+						<div>Added to the chaos bag for the rest of the campaign: {v.added.map((t) => t.replace('_', ' ')).join(', ')}.</div>
+						<div className="muted" style={{ color: '#5c4a2c' }}>{strip(guide.story.add_auto_fail?.text)}</div>
+						<div style={{ marginTop: 8 }}>
+							<b>{strip(guide.story.survey_preparations?.text)}</b>
+							{guide.story.survey_preparations?.bullets?.map((b) => (
+								<div key={b}>• {strip(b)}</div>
+							))}
+						</div>
+					</div>
+					<div style={{ marginTop: 12 }}>
+						<b style={{ fontSize: 18 }}>Where will you survey today?</b>
+						<div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+							{SURVEYS.map(([id, text]) => (
+								<div key={id} onClick={() => choose(id)} style={{ width: 170, cursor: 'pointer', textAlign: 'center', opacity: pick && pick !== id ? 0.5 : 1 }}>
+									<Art code={GUIDE[id]?.chaos ?? VALE.scenario} crop={CROP.scenario} style={{ width: 170, height: 96, borderRadius: 4, border: `2px solid ${pick === id ? '#e8cf8f' : '#8c7347'}`, boxShadow: pick === id ? '0 0 14px #e8cf8f' : undefined }} />
+									<div className="title" style={{ fontSize: 16 }}>{GUIDE[id]?.name}</div>
+									<div style={{ fontSize: 13, lineHeight: 1.2 }}>{text}</div>
+								</div>
+							))}
+						</div>
+						{pick && (
+							<div style={{ marginTop: 8, textAlign: 'center' }}>
+								Recorded: you will survey <b>{GUIDE[pick]?.name}</b> next. That scenario is still being built — your relationships and chaos bag are saved for it.
+							</div>
+						)}
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn" onClick={onHome}>
+						Title screen
+					</button>
+					<button className="btn glow" onClick={onNew}>
+						Play again
+					</button>
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
 function EndScreen({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	if (g.vale) return <ValeEnd g={g} onHome={onHome} onNew={onNew} />
 	const o = g.over!
 	const res = GUIDE[g.scenario].resolutions.find((r) => r.id === o.resolution)
 	return (

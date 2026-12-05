@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { GUIDE, PCARDS } from '../data/data'
-import { PIT, type Game } from '../engine/engine'
+import { GUIDE, PCARDS, scenarioRules } from '../data/data'
+import { PIT, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { useStageWidth } from './Stage'
 
@@ -13,9 +13,12 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const total = n * W + (n - 1) * gap
 	const center = useStageWidth() / 2
 	const x0 = center - total / 2
+	const vale = game.campaign === 'fhv'
+	// the Vale: Mother Rachel greets you, with golden light instead of the Amalgam's glare
+	const glow = vale ? '#f0d78a' : '#ff7a3a'
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code="07042" crop={CROP.agenda} style={{ position: "absolute", inset: 0, filter: "brightness(0.6)" }} />
+			<Art code={vale ? VALE.crossroads : '07042'} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
 			{/* glowing lines from the enemy to each investigator */}
 			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: step === 0 ? 1 : 0.35, transition: 'opacity .5s' }}>
@@ -34,7 +37,7 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 						<path
 							key={k}
 							d={`M${center} 320 C ${center + (tx - center) * 0.2} 380, ${tx} 380, ${tx} 430`}
-							stroke="#ff7a3a"
+							stroke={glow}
 							strokeWidth="5"
 							fill="none"
 							filter="url(#glow)"
@@ -54,13 +57,13 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 					width: 170,
 					height: 170,
 					borderRadius: 10,
-					border: '3px solid #ff9a5a',
-					boxShadow: '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					border: `3px solid ${vale ? '#f5e2a8' : '#ff9a5a'}`,
+					boxShadow: vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
 					overflow: 'hidden',
 					opacity: step === 0 ? 1 : 0.4,
 				}}
 			>
-				<Art code={PIT.amalgam} style={{ width: '100%', height: '100%' }} />
+				<Art code={vale ? VALE.rachel : PIT.amalgam} crop={vale ? CROP.asset : undefined} style={{ width: '100%', height: '100%' }} />
 			</div>
 			{game.invs.map((inv, k) => (
 				<div
@@ -73,8 +76,8 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 						width: W,
 						height: W * 1.2,
 						borderRadius: 8,
-						border: '3px solid #ff7a3a',
-						boxShadow: '0 0 18px #ff6a2a99',
+						border: `3px solid ${glow}`,
+						boxShadow: `0 0 18px ${glow}99`,
 						overflow: 'hidden',
 						opacity: step === 0 ? 1 : 0.4,
 					}}
@@ -115,11 +118,9 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 								<div className="story">{strip(guide.story.intro?.text)}</div>
 							) : (
 								<div className="story" style={{ fontSize: 15.5 }}>
-									{['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => {
-										const s = guide.story[id]
-										if (!s) return null
+									{scenarioRules(game.scenario).map((s, k) => {
 										return (
-											<div key={id} style={{ marginBottom: 10 }}>
+											<div key={k} style={{ marginBottom: 10 }}>
 												<b className="title" style={{ fontSize: 18 }}>
 													{s.title}
 												</b>
@@ -130,7 +131,7 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 											</div>
 										)
 									})}
-									<div>
+									{!vale && <div>
 										<b className="title" style={{ fontSize: 18 }}>
 											Struggle for air
 										</b>
@@ -138,7 +139,7 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 											If you begin your turn at a fully flooded location, you must enter an unflooded or partially flooded location before your turn ends, or take 5 direct
 											damage.
 										</div>
-									</div>
+									</div>}
 								</div>
 							)}
 						</div>

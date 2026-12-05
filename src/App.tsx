@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, newGame, type Game, type Intent } from './engine/engine'
+import { CAMPAIGNS, GUIDE } from './data/data'
 import { clearGame, deckById, deleteDeck, loadParty, loadSaved, saveGame, saveParty, type Party } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
@@ -39,7 +40,8 @@ export default function App() {
 			window.removeEventListener('keydown', tap, true)
 		}
 	}, [])
-	useEffect(() => setAmbience(screen === 'play' ? 'caves' : 'menu'), [screen])
+	const vale = game?.campaign === 'fhv'
+	useEffect(() => setAmbience(screen === 'play' || (screen === 'intro' && vale) ? (vale ? 'vale' : 'caves') : 'menu'), [screen, vale])
 
 	const setParty = (p: Party) => {
 		setPartyState(p)
@@ -87,6 +89,7 @@ export default function App() {
 			investigators,
 			difficulty: party.difficulty,
 			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: CAMPAIGNS[party.campaign ?? 'tic'].first as Game['scenario'],
 		})
 		setGame(g)
 		setHistory([])
@@ -115,8 +118,12 @@ export default function App() {
 		body = (
 			<Home
 				canContinue={!!game}
+				continueName={game ? GUIDE[game.scenario]?.name : undefined}
 				onContinue={() => setScreen('play')}
-				onNew={() => setScreen('select')}
+				onNew={(campaign) => {
+					setParty({ ...party, campaign })
+					setScreen('select')
+				}}
 			/>
 		)
 	else if (screen === 'select')
@@ -158,7 +165,17 @@ export default function App() {
 				}}
 			/>
 		)
-	else body = <Home canContinue={false} onContinue={() => {}} onNew={() => setScreen('select')} />
+	else
+		body = (
+			<Home
+				canContinue={false}
+				onContinue={() => {}}
+				onNew={(campaign) => {
+					setParty({ ...party, campaign })
+					setScreen('select')
+				}}
+			/>
+		)
 
 	return (
 		<Stage className={screen === 'play' || screen === 'home' ? 'sky' : 'tentacles'}>

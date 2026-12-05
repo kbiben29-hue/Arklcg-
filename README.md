@@ -1,4 +1,4 @@
-# Arkham Horror LCG — The Innsmouth Conspiracy
+# Arkham Horror LCG — The Innsmouth Conspiracy & The Feast of Hemlock Vale
 
 An unofficial browser table for **Arkham Horror: The Card Game**, starting with *The Innsmouth Conspiracy*.
 Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer; turn your phone sideways).
@@ -9,6 +9,10 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
 - **Deck builder**: class, level and cost filters, the legal card pool, your deck as cards with type tabs, the
   investigator's deckbuilding rules (other-class limits, restrictions), XP, deck size and weaknesses, save/load,
   history, deck stats and **import from ArkhamDB**. Every investigator starts with a legal starter deck.
+- **The Feast of Hemlock Vale — Prelude: Welcome to Hemlock Vale!**, fully automated: tell Mother Rachel why you
+  came (it adds a token to the bag), walk the Vale on Day One, read the codex at each location, meet the residents
+  and parley with them (each has their own cost or test), raise Relationship Levels, and choose where to survey first.
+  No damage, no encounter deck; the agenda ends the day. The Vale has its own daytime sounds (breeze, birds, bell).
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

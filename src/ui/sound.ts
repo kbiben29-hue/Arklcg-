@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | null
+type Ambience = 'menu' | 'caves' | 'vale' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -356,6 +356,18 @@ const SFX = {
 		tone(c, o, { f: 110, t, a: 0.8, hold: 0.6, rel: 1.6, peak: 0.12, type: 'triangle' })
 		SFX.drip(c, t + 0.9)
 	},
+	/** a songbird: a few quick whistled chirps */
+	bird(c: AudioContext, t: number, vol = 1) {
+		const pan = rnd(-0.8, 0.8)
+		const base = rnd(2200, 3600)
+		const n = 2 + Math.floor(Math.random() * 5)
+		let s = t
+		for (let i = 0; i < n; i++) {
+			const f = base * rnd(0.85, 1.2)
+			tone(c, out(c, 0.12 * vol, 0.5, pan), { f, to: f * rnd(1.15, 1.5), t: s, a: 0.006, rel: rnd(0.05, 0.11), peak: 0.5, glide: 0.06 })
+			s += rnd(0.08, 0.2)
+		}
+	},
 	drip(c: AudioContext, t: number, vol = 1) {
 		const f = rnd(900, 1500)
 		tone(c, out(c, 0.35 * vol, 0.9, rnd(-0.6, 0.6)), { f, to: f * 2.2, t, a: 0.002, rel: 0.06, peak: 0.6, glide: 0.04 })
@@ -601,8 +613,9 @@ function startBed(a: Ambience) {
 		nodes.push(l)
 	}
 
-	// low drone, two voices beating against each other
-	for (const [f, v] of [[55, 0.09], [55.6, 0.09], [82.6, 0.04]] as const) {
+	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
+	const drone: (readonly [number, number])[] = a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
 		o.frequency.value = f
@@ -626,6 +639,22 @@ function startBed(a: Ambience) {
 		lfo(0.09, 0.25, sg.gain)
 		lfo(0.09, 300, lp.frequency)
 		s.connect(lp).connect(sg).connect(g)
+		s.start(t)
+		nodes.push(s)
+	} else if (a === 'vale') {
+		// a warm breeze through the meadow
+		const s = c.createBufferSource()
+		s.buffer = white
+		s.loop = true
+		const bp = c.createBiquadFilter()
+		bp.type = 'bandpass'
+		bp.frequency.value = 1400
+		bp.Q.value = 0.7
+		const sg = c.createGain()
+		sg.gain.value = 0.025
+		lfo(0.05, 500, bp.frequency)
+		lfo(0.08, 0.015, sg.gain)
+		s.connect(bp).connect(sg).connect(g)
 		s.start(t)
 		nodes.push(s)
 	} else {
@@ -670,6 +699,15 @@ function startBed(a: Ambience) {
 				else if (r < 0.82) quiet(ctx, () => SFX.growl(ctx!, t), 0.25)
 				else if (r < 0.92) SFX.bell(ctx, t, 82.4, 1, 0.35)
 				else SFX.howl(ctx, t, 0.4)
+			} else if (a === 'vale') {
+				// birdsong, the chapel bell on the hill, and once in a while something that doesn't belong
+				const r = Math.random()
+				if (r < 0.6) {
+					const n = 1 + Math.floor(Math.random() * 3)
+					for (let i = 0; i < n; i++) SFX.bird(ctx, t + i * rnd(0.6, 1.6), 0.8)
+				} else if (r < 0.8) SFX.bell(ctx, t, 196, 3, 0.25)
+				else if (r < 0.92) SFX.creak(ctx, t)
+				else SFX.whispers(ctx, t, 0.18, 2)
 			} else {
 				const r = Math.random()
 				if (r < 0.35) SFX.howl(ctx, t, 0.6)
@@ -678,7 +716,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, rnd(7000, 18000))
+		}, a === 'vale' ? rnd(3000, 9000) : rnd(7000, 18000))
 	}
 	next()
 }

@@ -1,34 +1,54 @@
 import { useMemo, useState } from 'react'
-import { CLASSES, GUIDE, INVESTIGATORS, PCARDS, type Cls } from '../data/data'
+import { CAMPAIGNS, CLASSES, GUIDE, INVESTIGATORS, PCARDS, type CampaignId, type Cls } from '../data/data'
 import type { Difficulty } from '../engine/types'
 import { deckById, deleteDeck, type Party } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
-export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean; onContinue: () => void; onNew: () => void }) {
+export function Home({
+	canContinue,
+	continueName,
+	onContinue,
+	onNew,
+}: {
+	canContinue: boolean
+	continueName?: string
+	onContinue: () => void
+	onNew: (c: CampaignId) => void
+}) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
-			<Art code="07042" crop={CROP.agenda} style={{ position: "absolute", inset: 0, opacity: 0.35 }} />
-			<div className="frame fade-in" style={{ position: 'relative', width: 560, padding: '34px 40px', textAlign: 'center' }}>
+			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
+			<Art code={CAMPAIGNS.fhv.art} crop={CROP.location} style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
+			<div className="frame fade-in" style={{ position: 'relative', width: 760, padding: '28px 34px', textAlign: 'center' }}>
 				<div className="title" style={{ fontSize: 22, color: 'var(--muted)', letterSpacing: 2 }}>
 					Arkham Horror · The Card Game
 				</div>
-				<div className="title gold" style={{ fontSize: 44, margin: '8px 0 2px' }}>
-					The Innsmouth Conspiracy
-				</div>
 				<div className="flourish" />
-				<div className="muted" style={{ fontSize: 18, margin: '6px 0 22px' }}>
-					{GUIDE.the_pit_of_despair.header}: {GUIDE.the_pit_of_despair.name}
-				</div>
-				<div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
-					{canContinue && (
-						<button className="btn glow" style={{ width: 280, fontSize: 21 }} onClick={onContinue}>
-							Continue
-						</button>
-					)}
-					<button className="btn" style={{ width: 280, fontSize: 21 }} onClick={onNew}>
-						{canContinue ? 'New Game' : 'Begin the Campaign'}
+				{canContinue && (
+					<button className="btn glow" style={{ width: 340, fontSize: 21, margin: '8px 0 4px' }} onClick={onContinue}>
+						Continue{continueName ? ` · ${continueName}` : ''}
 					</button>
+				)}
+				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
+					{(['tic', 'fhv'] as CampaignId[]).map((id) => {
+						const c = CAMPAIGNS[id]
+						const first = GUIDE[c.first]
+						return (
+							<div key={id} className="campaign-pick" onClick={() => onNew(id)} style={{ cursor: 'pointer', width: 320 }}>
+								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 320, height: 150, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
+								<div className="title gold" style={{ fontSize: 26, marginTop: 6, lineHeight: 1.1 }}>
+									{c.name}
+								</div>
+								<div className="muted" style={{ fontSize: 15, margin: '2px 0 8px' }}>
+									{first.header}: {first.name}
+								</div>
+								<button className="btn" style={{ width: 240, fontSize: 18 }}>
+									Begin this campaign
+								</button>
+							</div>
+						)
+					})}
 				</div>
 				<div className="muted" style={{ fontSize: 13, marginTop: 24 }}>
 					Unofficial fan table. Card pictures load from ArkhamDB.
@@ -107,7 +127,7 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 				<div className="title gold" style={{ fontSize: 26 }}>
 					Investigator Selection
 				</div>
-				<div className="muted">The Innsmouth Conspiracy · up to 4 investigators on this device</div>
+				<div className="muted">{CAMPAIGNS[party.campaign ?? 'tic'].name} · up to 4 investigators on this device</div>
 				<div style={{ flex: 1 }} />
 				<input className="search" style={{ width: 220 }} placeholder="Search investigators…" value={q} onChange={(e) => setQ(e.target.value)} />
 			</div>

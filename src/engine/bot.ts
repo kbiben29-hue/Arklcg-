@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { connected, fightTargets, iconsFor, locAbilities, loc, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { connected, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -44,6 +44,11 @@ export function botMove(g: Game, r: () => number): Intent {
 			const la = locAbilities(g, i)
 			const exit = la.find((x) => x.what === 'exit' || x.what === 'keys' || x.what === 'flashback' || x.what === 'altar')
 			if (exit) return { t: 'loc', loc: l.id, what: exit.what }
+			// Hemlock Vale: parley with residents and read codex entries
+			const talk = parleyOptions(g, i).filter((o) => o.ok)
+			if (talk.length && r() < 0.7) return { t: 'parley', code: talk[Math.floor(r() * talk.length)].code }
+			const vale = la.filter((x) => !x.action || i.actions > 0)
+			if (g.vale && vale.length && r() < 0.6) return { t: 'loc', loc: l.id, what: vale[Math.floor(r() * vale.length)].what }
 			const engaged = g.enemies.filter((e) => e.engaged === i.idx)
 			if (engaged.length && r() < 0.8) return r() < 0.6 ? { t: 'fight', enemy: engaged[0].uid } : { t: 'evade', enemy: engaged[0].uid }
 			const ft = fightTargets(g, i)

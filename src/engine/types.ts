@@ -128,13 +128,40 @@ export interface SkillTest {
 	onWin: Step[]
 	onFail: Step[]
 	after: Step[]
+	/** a parley attempt (Hemlock Vale: the cultist and elder thing tokens care) */
+	parley?: boolean
+	/** a second token revealed by the elder thing during a parley */
+	token2?: string
+}
+
+/** The Feast of Hemlock Vale: the day, the residents and the codex. */
+export interface ValeState {
+	day: number
+	time: 'day' | 'night'
+	/** codex entries already read this prelude ('1'…'16') */
+	codex: string[]
+	/** investigators who resolved Tad's General Store (codex 14), which each may do once */
+	store: number[]
+	/** resident story assets in play at a location (asset side faceup, nobody controls them) */
+	residents: { code: string; loc: string }[]
+	/** relationship levels gained this prelude, by resident key (rachel, leah, …) */
+	rel: Record<string, number>
+	/** why you came: 'work' adds a tablet token, 'feast' an elder thing */
+	why?: 'work' | 'feast'
+	/** chaos tokens added to the bag for the rest of the campaign */
+	added: string[]
+	/** group limits that reset each round */
+	round: string[]
 }
 
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue'
+	/** missing in games saved before Hemlock Vale: The Innsmouth Conspiracy */
+	campaign?: 'tic' | 'fhv'
+	vale?: ValeState
 	difficulty: Difficulty
 	bag: string[]
 	round: number

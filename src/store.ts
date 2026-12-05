@@ -1,11 +1,14 @@
 // Decks and the game in progress, kept in this browser (localStorage).
 import type { Deck } from './data/decks'
+import type { CampaignId } from './data/data'
 import type { Difficulty, Game } from './engine/types'
 
 export interface Party {
 	members: { code: string; deck: string | null }[]
 	lead: number
 	difficulty: Difficulty
+	/** which campaign the next game starts (default The Innsmouth Conspiracy) */
+	campaign?: CampaignId
 }
 export interface Saved {
 	party: Party
@@ -54,5 +57,17 @@ export function pushHistory(deckId: string, cards: string[]) {
 	if (h.length && h[0].join() === cards.join()) return
 	write('ark.hist.' + deckId, [cards, ...h].slice(0, 20))
 }
+
+/** The Feast of Hemlock Vale campaign log so far: what the prelude recorded, carried into the next scenario. */
+export interface ValeLog {
+	updated: number
+	investigators: string[]
+	rel: Record<string, number>
+	added: string[]
+	why?: 'work' | 'feast'
+	nextSurvey?: string
+}
+export const loadValeLog = (): ValeLog | null => read<ValeLog | null>('ark.fhv', null)
+export const saveValeLog = (l: ValeLog) => write('ark.fhv', l)
 
 export const uid = () => Math.random().toString(36).slice(2, 10)

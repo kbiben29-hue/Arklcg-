@@ -185,6 +185,14 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			flash('tide', 2200)
 		}
 
+		// Hemlock Vale: a codex entry read, a friendship made, a resident arriving
+		if (g.vale && a.vale) {
+			if (g.vale.codex.length > a.vale.codex.length || g.vale.store.length > a.vale.store.length) play('paper')
+			const rel = (v: typeof g.vale) => Object.values(v!.rel).reduce((n, x) => n + x, 0)
+			if (rel(g.vale) > rel(a.vale)) play('chime', 0.3)
+			if (g.vale.residents.length > a.vale.residents.length) play('bird', 0.6)
+		}
+
 		// doom
 		if (totalDoom(g) > totalDoom(a) && !(newNotice && p?.kind === 'notice' && p.style === 'agenda')) play('tick')
 

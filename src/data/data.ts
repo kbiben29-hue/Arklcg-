@@ -1,6 +1,7 @@
 // Typed access to the card data built by scripts/build-data.mjs.
 import playerRaw from './player.json'
 import ticRaw from './tic.json'
+import fhvRaw from './fhv.json'
 
 export type Cls = 'guardian' | 'seeker' | 'rogue' | 'mystic' | 'survivor' | 'neutral' | 'mythos'
 export type Skill = 'w' | 'i' | 'c' | 'a'
@@ -94,6 +95,12 @@ export interface ECard {
 	stage?: number
 	victory?: number
 	double?: boolean
+	san?: number
+	cost?: number
+	slot?: string
+	/** the other side of a double-sided card with its own code (e.g. 10705a → 10705b) */
+	link?: string
+	icons?: Partial<Record<Skill | 'x', number>>
 }
 
 export interface Story {
@@ -112,24 +119,50 @@ export interface ScenarioGuide {
 }
 
 const P = playerRaw as unknown as { packs: Record<string, string>; cards: PCard[] }
-const T = ticRaw as unknown as {
+interface CampaignData {
 	cards: Record<string, ECard>
 	scenarios: Record<string, ScenarioGuide>
 	bags: Record<string, string[]>
 	prologue: string
-	rules: Record<string, string>
+	rules: Record<string, unknown>
 }
+const T = ticRaw as unknown as CampaignData & { rules: Record<string, string> }
+const F = fhvRaw as unknown as CampaignData & { rules: Record<string, Story> }
 
 export const PACKS = P.packs
 export const PLAYER: PCard[] = P.cards
 export const PCARDS: Record<string, PCard> = Object.fromEntries(PLAYER.map((c) => [c.code, c]))
 // let any printing's code find the card
 for (const c of PLAYER) for (const a of c.alt ?? []) if (!PCARDS[a]) PCARDS[a] = c
-export const ENC: Record<string, ECard> = T.cards
-export const GUIDE = T.scenarios
+export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards }
+export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules
 export const PROLOGUE = T.prologue
+
+/** The Feast of Hemlock Vale: chaos bags, campaign rules (codex, residents, day and night…) and prologue. */
+export const FHV = { bags: F.bags, rules: F.rules, prologue: F.prologue }
+
+/** The rules to show for a scenario (Intro and Menu → Scenario rules). */
+export function scenarioRules(scenario: string): Story[] {
+	const story = GUIDE[scenario]?.story ?? {}
+	if (scenario === 'fhv_prologue')
+		return [
+			story.playing_preludes_rule,
+			F.rules['$codex_rule'],
+			F.rules['$residents_rule'],
+			F.rules['$day_and_night_rule'],
+			{ title: 'Parley', text: 'Some residents and locations have Parley abilities. When you parley with a skill test, the cultist token makes you succeed automatically and the elder thing token reveals another token (see the scenario reference).' },
+			{ title: 'Supplies for your first survey', text: story.prelude_supplies?.text, bullets: story.prelude_supplies?.bullets },
+		].filter((x): x is Story => !!x)
+	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
+}
+
+export type CampaignId = 'tic' | 'fhv'
+export const CAMPAIGNS: Record<CampaignId, { name: string; first: string; art: string }> = {
+	tic: { name: 'The Innsmouth Conspiracy', first: 'the_pit_of_despair', art: '07042' },
+	fhv: { name: 'The Feast of Hemlock Vale', first: 'fhv_prologue', art: '10706a' },
+}
 
 export const INVESTIGATORS = PLAYER.filter((c) => c.type === 'investigator' && !c.hidden)
 

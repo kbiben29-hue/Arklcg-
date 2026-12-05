@@ -198,3 +198,166 @@ test('tests that are not the player’s own action cannot be called off', () => 
 	assert.ok(!canCancel(t))
 	assert.equal(apply(t, { t: 'cancel' }), t)
 })
+
+// ---------------------------------------------------------------- The Feast of Hemlock Vale: Welcome to Hemlock Vale!
+import { VALE, VALE_LINKS, parleyOptions, tokenValue, isVale } from './engine'
+
+function valeGame(names = ['Rex Murphy'], difficulty: 'easy' | 'standard' | 'hard' | 'expert' = 'standard', seed = 5) {
+	const invs = names.map((n) => INVESTIGATORS.find((c) => c.name === n)!)
+	return newGame({ investigators: invs.map((c) => ({ code: c.code, deck: starterDeck(c, weaknessPool()[0], seed) })), difficulty, seed, scenario: 'fhv_prologue' })
+}
+/** answer the opening (why you came, notices, mulligans) until the first turn */
+function toTurn(g: Game, why = 'work') {
+	while (g.prompt && g.prompt.kind !== 'turn') {
+		const p = g.prompt
+		if (p.kind === 'choose' && p.then === 'valeWhy') g = apply(g, { t: 'choose', id: why })
+		else if (p.kind === 'mulligan') g = apply(g, { t: 'mulligan', uids: [] })
+		else if (p.kind === 'pickInv') g = apply(g, { t: 'pickInv', inv: p.options[0] })
+		else g = apply(g, { t: 'continue' })
+	}
+	return g
+}
+const at = (g: Game, code: string) => g.locs.find((l) => l.code === code)!
+
+test('Hemlock Vale: setup puts the Vale on the table, everyone at The Crossroads, doom per investigator', () => {
+	const g = valeGame(['Rex Murphy', 'Roland Banks'])
+	assert.ok(isVale(g))
+	assert.equal(g.locs.length, 8)
+	assert.ok(g.locs.every((l) => l.revealed))
+	assert.ok(g.invs.every((i) => i.loc === at(g, VALE.crossroads).id))
+	assert.equal(g.agenda.doom, 2)
+	assert.equal(at(g, VALE.mill).clues, 1)
+	assert.equal(g.encDeck.length, 0)
+	assert.equal(g.prompt?.kind, 'choose')
+	// connections go both ways, and The Crossroads is the hub
+	for (const [a, b] of VALE_LINKS) {
+		assert.ok(connected(g, at(g, a).id).includes(at(g, b).id))
+		assert.ok(connected(g, at(g, b).id).includes(at(g, a).id))
+	}
+	assert.equal(connected(g, at(g, VALE.crossroads).id).length, 5)
+})
+
+test('Hemlock Vale: your answer to Mother Rachel adds a tablet or an elder thing', () => {
+	const work = toTurn(valeGame(), 'work')
+	assert.equal(work.bag.filter((t) => t === 'tablet').length, 1)
+	assert.deepEqual(work.vale!.added, ['tablet'])
+	const feast = toTurn(valeGame(), 'feast')
+	assert.equal(feast.bag.filter((t) => t === 'elder_thing').length, 1)
+})
+
+test('Hemlock Vale: a location codex brings its resident, and parley raises the Relationship Level', () => {
+	let g = toTurn(valeGame())
+	const i0 = g.invs[0]
+	// The Crossroads: codex 10 puts Theo Peters there
+	g = apply(g, { t: 'loc', loc: i0.loc!, what: 'codex' })
+	while (g.prompt?.kind === 'notice') g = apply(g, { t: 'continue' })
+	assert.equal(g.prompt?.kind, 'choose') // draw or gain
+	const res = g.invs[0].resources
+	g = apply(g, { t: 'choose', id: 'gain' })
+	assert.equal(g.invs[0].resources, res + 1)
+	assert.ok(g.vale!.codex.includes('10'))
+	assert.deepEqual(g.vale!.residents.map((r) => r.code), [VALE.theo])
+	// the codex can't be read twice
+	assert.ok(!locAbilitiesOf(g).some((a) => a.what === 'codex'))
+	// Theo: discard 1 card to parley (codex 8)
+	assert.equal(g.prompt?.kind, 'turn')
+	const opt = parleyOptions(g, g.invs[0])
+	assert.equal(opt.length, 1)
+	g = apply(g, { t: 'parley', code: VALE.theo })
+	assert.equal(g.prompt?.kind, 'pickHand')
+	const hand = g.invs[0].hand.length
+	g = apply(g, { t: 'pickHand', uids: [g.invs[0].hand[0].uid] })
+	assert.equal(g.invs[0].hand.length, hand - 1)
+	while (g.prompt?.kind === 'notice') g = apply(g, { t: 'continue' })
+	assert.equal(g.vale!.rel.theo, 1)
+	// Theo's ride: move anywhere
+	assert.equal(g.prompt?.kind, 'choose')
+	g = apply(g, { t: 'choose', id: at(g, VALE.chapel).id })
+	assert.equal(g.invs[0].loc, at(g, VALE.chapel).id)
+	assert.equal(g.invs[0].actions, 1)
+})
+import { locAbilities } from './engine'
+const locAbilitiesOf = (g: Game) => locAbilities(g, g.invs[0])
+
+test('Hemlock Vale: discovering the clue at The Old Mill reads codex 12 and brings Leah', () => {
+	let g = toTurn(valeGame())
+	g.invs[0].loc = at(g, VALE.mill).id
+	g.bag = ['+1']
+	g.invs[0].skills.i = 5
+	g = apply(g, { t: 'investigate' })
+	g = apply(g, { t: 'reveal' })
+	g = apply(g, { t: 'continue' })
+	while (g.prompt?.kind === 'notice') g = apply(g, { t: 'continue' })
+	assert.equal(g.invs[0].clues, 1)
+	assert.ok(g.vale!.codex.includes('12'))
+	assert.ok(g.vale!.residents.some((r) => r.code === VALE.leah))
+})
+
+test('Hemlock Vale: chaos tokens (skull is the day, cultist wins a parley, elder thing reveals another)', () => {
+	const g = toTurn(valeGame(['Rex Murphy'], 'standard'))
+	const i = g.invs[0]
+	assert.equal(tokenValue(g, 'skull', i).v, -1)
+	assert.equal(tokenValue(g, 'cultist', i, true).win, true)
+	assert.equal(tokenValue(g, 'cultist', i, false).win, undefined)
+	assert.equal(tokenValue(g, 'elder_thing', i, true).again, true)
+	i.hand = i.hand.slice(0, 2)
+	assert.equal(tokenValue(g, 'tablet', i).v, 0)
+	const hard = toTurn(valeGame(['Rex Murphy'], 'hard'))
+	assert.equal(tokenValue(hard, 'skull', hard.invs[0]).v, -2)
+	assert.equal(tokenValue(hard, 'cultist', hard.invs[0], true).v, 1)
+	// a parley that reveals the cultist succeeds even when the total falls short
+	let p = toTurn(valeGame())
+	p.vale!.residents.push({ code: VALE.rachel, loc: p.invs[0].loc! })
+	p.bag = ['cultist']
+	p.invs[0].skills.w = 0
+	p = apply(p, { t: 'parley', code: VALE.rachel })
+	p = apply(p, { t: 'reveal' })
+	assert.equal(p.test!.success, true)
+})
+
+test('Hemlock Vale: no damage or horror, weaknesses are cancelled, the agenda ends the prelude with an auto-fail', () => {
+	let g = toTurn(valeGame())
+	const i = g.invs[0]
+	const weak = { uid: g.uid++, code: weaknessPool()[1] }
+	i.deck.unshift(weak)
+	g = apply(g, { t: 'draw' })
+	while (g.prompt?.kind !== 'turn') g = apply(g, { t: 'continue' })
+	assert.ok(g.invs[0].discard.some((c) => c.uid === weak.uid))
+	assert.equal(g.invs[0].threat.length, 0)
+	g.invs[0].used = []
+	g = apply(g, { t: 'tool', inv: 0, what: 'action', delta: 0 })
+	// play rounds out: 1 investigator starts at 1 doom, the agenda needs 6
+	const r = rand(9)
+	let n = 0
+	while (!g.over && n++ < 3000) g = apply(g, botMove(g, r))
+	assert.ok(g.over)
+	assert.equal(g.over!.resolution, 'R1')
+	assert.equal(g.round, 6)
+	assert.ok(g.invs.every((x) => x.resigned && x.damage === 0 && x.horror === 0))
+	assert.ok(g.bag.includes('auto_fail'))
+	assert.ok(g.vale!.added.includes('auto_fail'))
+})
+
+for (const players of [1, 2, 3, 4]) {
+	test(`bot plays the Hemlock Vale prelude with ${players} investigator${players > 1 ? 's' : ''}`, () => {
+		for (let seed = 1; seed <= 6; seed++) {
+			const r = rand(seed * 17 + players)
+			const invs = Array.from({ length: players }, (_, k) => INVESTIGATORS[(seed * 11 + k * 7) % INVESTIGATORS.length])
+			let g: Game = newGame({
+				investigators: invs.map((c) => ({ code: c.code, deck: starterDeck(c, weaknessPool()[seed % 6], seed) })),
+				difficulty: (['easy', 'standard', 'hard', 'expert'] as const)[seed % 4],
+				seed,
+				scenario: 'fhv_prologue',
+			})
+			let moves = 0
+			while (!g.over && moves < 4000) {
+				assert.ok(g.prompt, `stuck without a prompt (round ${g.round}, ${g.phase}) ${JSON.stringify(g.steps.slice(0, 3))}`)
+				g = apply(g, botMove(g, r))
+				moves++
+			}
+			assert.ok(g.over, `seed ${seed} did not finish`)
+			assert.equal(g.over!.resolution, 'R1')
+			assert.ok(g.vale!.codex.length > 0)
+		}
+	})
+}

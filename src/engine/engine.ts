@@ -1,9 +1,9 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
-import { BAGS, ENC, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
+import { BAGS, ENC, FHV, GUIDE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Difficulty, Enemy, Game, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step } from './types'
+import type { Difficulty, Enemy, Game, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -59,7 +59,9 @@ export type Intent =
 	| { t: 'engage'; enemy: number }
 	| { t: 'ability'; uid: number | 'inv'; ab: number }
 	| { t: 'threat'; uid: number }
-	| { t: 'loc'; loc: string; what: 'keys' | 'flashback' | 'altar' | 'exit' | 'cavern' }
+	| { t: 'loc'; loc: string; what: string }
+	/** Hemlock Vale: parley with a resident at your location */
+	| { t: 'parley'; code: string }
 	| { t: 'advanceAct' }
 	| { t: 'endTurn' }
 	| { t: 'commit'; uid: number }
@@ -78,6 +80,8 @@ export interface Setup {
 	difficulty: Difficulty
 	seed: number
 	removedTokens?: string[]
+	/** which scenario to set up (default The Pit of Despair) */
+	scenario?: Game['scenario']
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -103,6 +107,7 @@ export function locAt(g: Game, x: number, y: number) {
 export function connected(g: Game, id: string): string[] {
 	const l = loc(g, id)
 	if (!l) return []
+	if (isVale(g)) return valeConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -175,7 +180,8 @@ export function newGame(s: Setup): Game {
 		v: 1,
 		seed: s.seed,
 		uid: 1,
-		scenario: 'the_pit_of_despair',
+		scenario: s.scenario ?? 'the_pit_of_despair',
+		campaign: s.scenario === 'fhv_prologue' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -206,7 +212,7 @@ export function newGame(s: Setup): Game {
 		over: null,
 		turnFlags: {},
 	}
-	const bag = [...BAGS[s.difficulty]]
+	const bag = [...(g.campaign === 'fhv' ? FHV.bags : BAGS)[s.difficulty]]
 	for (const t of g.removedTokens) {
 		const i = bag.indexOf(t)
 		if (i >= 0) bag.splice(i, 1)
@@ -254,6 +260,11 @@ export function newGame(s: Setup): Game {
 		)
 		g.invs.push(i)
 	})
+	if (g.scenario === 'fhv_prologue') {
+		setupVale(g)
+		run(g)
+		return g
+	}
 
 	// Locations: Unfamiliar Chamber plus three random Tidal Tunnels below, left and right of it.
 	const tunnels = shuffle(
@@ -548,6 +559,7 @@ function exec(g: Game, s: Step) {
 			notice(g, s.prompt)
 			return
 		default:
+			if (s.k.startsWith('vale')) return valeStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -620,6 +632,7 @@ function endTurn(g: Game, i: Investigator) {
 }
 
 function upkeep(g: Game) {
+	if (g.vale) g.vale.round = []
 	for (const i of g.invs) {
 		i.used = i.used.filter((u) => !u.endsWith('@round'))
 		for (const c of i.play) c.exhausted = false
@@ -645,10 +658,10 @@ export function totalDoom(g: Game) {
 	)
 }
 export function agendaCard(g: Game) {
-	return ENC[PIT.agendas[g.agenda.stage - 1]]
+	return ENC[(isVale(g) ? [VALE.agenda] : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
-	return ENC[PIT.acts[g.act.stage - 1]]
+	return ENC[(isVale(g) ? [VALE.act] : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
 	if (totalDoom(g) >= (agendaCard(g).doom ?? 99)) now(g, { k: 'advanceAgenda' })
@@ -658,12 +671,13 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1) return false
+	if (g.act.stage !== 1 || isVale(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
 
 function advanceAgenda(g: Game) {
+	if (isVale(g)) return valeAgendaEnds(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -808,9 +822,10 @@ function takeKeys(g: Game, i: Investigator, l: Location) {
 }
 
 /** Flashback abilities on locations, the Altar, the Sealed Exit and Underwater Cavern. */
-export function locAbilities(g: Game, i: Investigator): { what: 'keys' | 'flashback' | 'altar' | 'exit' | 'cavern'; label: string; action: boolean }[] {
+export function locAbilities(g: Game, i: Investigator): { what: string; label: string; action: boolean; code?: string }[] {
 	const l = loc(g, i.loc)
 	if (!l || !l.revealed) return []
+	if (isVale(g)) return valeLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -983,6 +998,8 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			later(g, { k: 'locAbility', inv: i.idx, what: it.what })
 			return
 		}
+		case 'parley':
+			return parley(g, i, it.code)
 		case 'advanceAct':
 			if (!canAdvanceAct(g)) return false
 			g.prompt = null
@@ -1230,6 +1247,7 @@ function choice(g: Game, s: Step) {
 
 function locAbility(g: Game, i: Investigator, what: string) {
 	const l = loc(g, i.loc)!
+	if (isVale(g)) return valeLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1511,6 +1529,12 @@ function blindsense(g: Game, i: Investigator) {
 
 function weakness(g: Game, i: Investigator, uid: number, code: string) {
 	const c = PCARDS[code] as unknown as { name: string; type: string; text?: string }
+	if (isVale(g)) {
+		// Welcome to Hemlock Vale!: when you draw a weakness, cancel its revelation effect and discard it
+		i.discard.push({ uid, code })
+		say(g, `Welcome to Hemlock Vale!: ${c.name} is cancelled and discarded.`)
+		return
+	}
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
 	if (c.type === 'enemy') {
 		const e: Enemy = { uid, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [] }
@@ -1580,6 +1604,7 @@ function damage(g: Game, s: Step) {
 	const dmg = s.dmg as number
 	const hor = s.hor as number
 	if (!dmg && !hor) return
+	if (isVale(g)) return say(g, `(Dawn of the First Day: investigators cannot take damage or horror — ${i.name} takes none.)`)
 	const canSoakD = dmg > 0 && i.play.some((c) => (PCARDS[c.code]?.hp ?? 0) > c.damage)
 	const canSoakH = hor > 0 && i.play.some((c) => (PCARDS[c.code]?.san ?? 0) > c.horror)
 	if (s.direct || (!canSoakD && !canSoakH)) {
@@ -1688,6 +1713,8 @@ function discover(g: Game, i: Investigator, n: number) {
 	l.clues -= k
 	i.clues += k
 	say(g, `${i.name} discovers ${k} clue${k > 1 ? 's' : ''} at ${nameOf(l.code)}.`)
+	// The Old Mill: after you discover a clue here, (codex 12)
+	if (isVale(g) && l.code === VALE.mill && !g.vale!.codex.includes('12')) later(g, { k: 'valeCodex', inv: i.idx, n: 12 })
 }
 
 // ---------------------------------------------------------------- playing cards
@@ -1820,6 +1847,7 @@ interface TestOpts {
 	autoFailOn?: string
 	onWin?: Step[]
 	onFail?: Step[]
+	parley?: boolean
 }
 function testStep(g: Game, i: Investigator, skill: Skill, diff: number, kind: SkillTest['kind'], label: string, o: TestOpts = {}): Step {
 	return {
@@ -1837,6 +1865,7 @@ function testStep(g: Game, i: Investigator, skill: Skill, diff: number, kind: Sk
 		autoFailOn: o.autoFailOn,
 		onWin: o.onWin ?? (kind === 'investigate' ? [{ k: 'investigated', inv: i.idx, loc: o.target, extra: o.extraClues ?? 0 }] : []),
 		onFail: o.onFail ?? [],
+		parley: o.parley,
 	}
 }
 function fightStep(g: Game, i: Investigator, e: Enemy, bonus: number, dmg: number, skill: Skill, src: string): Step {
@@ -1878,6 +1907,7 @@ function startTest(g: Game, s: Step) {
 		onWin: s.onWin ?? [],
 		onFail: s.onFail ?? [],
 		after: [],
+		parley: !!s.parley,
 	}
 	g.prompt = { kind: 'commit', inv: s.inv }
 }
@@ -1921,8 +1951,9 @@ function commitIntent(g: Game, it: Intent): boolean | void {
 	revealToken(g)
 }
 
-export function tokenValue(g: Game, tok: string, i: Investigator): { v: number; note: string; auto?: boolean } {
+export function tokenValue(g: Game, tok: string, i: Investigator, parley = false): { v: number; note: string; auto?: boolean; win?: boolean; again?: boolean } {
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
+	if (isVale(g)) return valeToken(g, tok, i, parley, hard)
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -1950,17 +1981,27 @@ function revealToken(g: Game) {
 	const t = g.test!
 	const i = g.invs[t.inv]
 	const tok = g.bag[pick(g.bag.length, rng(g))]
-	const tv = tokenValue(g, tok, i)
+	const tv = tokenValue(g, tok, i, t.parley)
 	t.token = tok
 	t.tokenValue = tv.v
 	t.tokenNote = tv.note
+	let autoWin = !!tv.win
+	// Hemlock Vale: the elder thing during a parley reveals another token (its value is added)
+	if (tv.again) {
+		const tok2 = g.bag[pick(g.bag.length, rng(g))]
+		const tv2 = tokenValue(g, tok2, i, false)
+		t.token2 = tok2
+		t.tokenValue += tv2.v
+		t.tokenNote = `${tv.note} Second token: ${tok2.replace('_', ' ')} (${tv2.v >= 0 ? '+' : ''}${tv2.v}).${tv2.note ? ' ' + tv2.note : ''}`
+		if (tv2.auto) tv.auto = true
+	}
 	t.autoFail = !!tv.auto || (t.autoFailOn != null && tok === t.autoFailOn)
 	if (t.autoFailOn && tok === t.autoFailOn) t.tokenNote = `${tv.note ? tv.note + ' ' : ''}Revealing this token makes you fail automatically.`
 	let total = testTotal(g)
 	if (tv.auto) total = 0
 	t.total = total
-	t.success = !t.autoFail && total >= t.diff
-	t.by = t.success ? total - t.diff : Math.max(1, t.diff - total)
+	t.success = !t.autoFail && (total >= t.diff || autoWin)
+	t.by = t.success ? Math.max(0, total - t.diff) : Math.max(1, t.diff - total)
 	if (t.autoFail && !tv.auto) t.by = Math.max(t.by, 1)
 	say(g, `${i.name} tests ${SKILL_NAME[t.skill]} (${t.label}): ${tok.replace('_', ' ')} → ${total} vs ${t.diff}: ${t.success ? 'success' : 'failure'}.`)
 	// scenario token effects
@@ -2117,6 +2158,419 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 			out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok })
 		})
 	return out
+}
+
+// ================================================================ The Feast of Hemlock Vale
+// Prelude: Welcome to Hemlock Vale! — no encounter deck; the investigators meet the residents, read codex entries
+// and raise Relationship Levels until the agenda's doom runs out (then each investigator resigns, R1).
+export const VALE = {
+	scenario: '10704',
+	agenda: '10681',
+	act: '10682',
+	dayOne: '10675',
+	boarding: '10705a',
+	crossroads: '10706a',
+	chapel: '10707a',
+	mill: '10708a',
+	atwood: '10709a',
+	store: '10710a',
+	school: '10711a',
+	commons: '10712a',
+	rachel: '10693',
+	leah: '10694',
+	simeon: '10695',
+	william: '10696',
+	river: '10697',
+	gideon: '10698',
+	judith: '10699',
+	theo: '10700',
+}
+/** The Vale on the table (the campaign guide's layout, drawn more compactly). */
+const VALE_LAYOUT: [string, number, number][] = [
+	[VALE.atwood, 0, 0.35],
+	[VALE.chapel, 1, 0],
+	[VALE.store, 2, 0],
+	[VALE.mill, 0, 1.35],
+	[VALE.crossroads, 1, 1],
+	[VALE.commons, 2, 1],
+	[VALE.boarding, 1, 2],
+	[VALE.school, 2, 2],
+]
+/** During the prelude, Vale locations are connected only by their connection icons. */
+export const VALE_LINKS: [string, string][] = [
+	[VALE.atwood, VALE.chapel],
+	[VALE.atwood, VALE.mill],
+	[VALE.atwood, VALE.crossroads],
+	[VALE.chapel, VALE.crossroads],
+	[VALE.chapel, VALE.store],
+	[VALE.store, VALE.commons],
+	[VALE.mill, VALE.crossroads],
+	[VALE.crossroads, VALE.commons],
+	[VALE.crossroads, VALE.boarding],
+	[VALE.commons, VALE.school],
+	[VALE.boarding, VALE.school],
+]
+export const RESIDENT_KEY: Record<string, string> = {
+	[VALE.rachel]: 'rachel',
+	[VALE.leah]: 'leah',
+	[VALE.simeon]: 'simeon',
+	[VALE.william]: 'william',
+	[VALE.river]: 'river',
+	[VALE.gideon]: 'gideon',
+	[VALE.judith]: 'judith',
+	[VALE.theo]: 'theo',
+}
+/** Each codex entry: whose picture it shows, whose Relationship Level rises, which resident it brings into play. */
+const CODEX: Record<number, { pic: string; rel?: string; place?: [string, string] }> = {
+	1: { pic: VALE.rachel },
+	2: { pic: VALE.leah, rel: VALE.leah },
+	3: { pic: VALE.simeon, rel: VALE.simeon },
+	4: { pic: VALE.william, rel: VALE.william },
+	5: { pic: VALE.river, rel: VALE.river },
+	6: { pic: VALE.gideon, rel: VALE.gideon },
+	7: { pic: VALE.judith, rel: VALE.judith },
+	8: { pic: VALE.theo, rel: VALE.theo },
+	9: { pic: VALE.boarding, place: [VALE.river, VALE.boarding] },
+	10: { pic: VALE.crossroads, place: [VALE.theo, VALE.crossroads] },
+	11: { pic: VALE.chapel, place: [VALE.rachel, VALE.chapel] },
+	12: { pic: VALE.mill, place: [VALE.leah, VALE.mill] },
+	13: { pic: VALE.atwood, place: [VALE.simeon, VALE.atwood] },
+	14: { pic: VALE.store, place: [VALE.judith, VALE.store] },
+	15: { pic: VALE.school, place: [VALE.william, VALE.school] },
+	16: { pic: VALE.commons, place: [VALE.gideon, VALE.commons] },
+}
+/** Location codex actions (The Old Mill's codex is a reaction to discovering its clue). */
+const LOC_CODEX: Record<string, [number, string]> = {
+	[VALE.boarding]: [9, 'Ask around about the Vale'],
+	[VALE.crossroads]: [10, 'Ask the locals about the Vale'],
+	[VALE.chapel]: [11, 'Approach the overgrown chapel'],
+	[VALE.atwood]: [13, 'Approach the old homestead'],
+	[VALE.store]: [14, 'Parley: haggle for goods and chat'],
+	[VALE.school]: [15, 'Peruse the school library'],
+	[VALE.commons]: [16, 'Inspect the communal hall'],
+}
+/** Parley on each resident's asset side. */
+const PARLEY: Record<string, { n: number; skill?: Skill | 'wi'; diff?: number; actions: number; pay?: 'resources' | 'discard' }> = {
+	[VALE.rachel]: { n: 1, skill: 'w', diff: 2, actions: 1 },
+	[VALE.leah]: { n: 2, skill: 'c', diff: 2, actions: 1 },
+	[VALE.simeon]: { n: 3, skill: 'a', diff: 2, actions: 1 },
+	[VALE.william]: { n: 4, skill: 'i', diff: 2, actions: 1 },
+	[VALE.river]: { n: 5, skill: 'wi', diff: 3, actions: 1 },
+	[VALE.gideon]: { n: 6, actions: 2 },
+	[VALE.judith]: { n: 7, actions: 1, pay: 'resources' },
+	[VALE.theo]: { n: 8, actions: 1, pay: 'discard' },
+}
+
+export const isVale = (g: Game) => g.scenario === 'fhv_prologue'
+
+function valeConnected(g: Game, l: Location): string[] {
+	return VALE_LINKS.flatMap(([a, b]) => (a === l.code ? [b] : b === l.code ? [a] : []))
+		.map((code) => g.locs.find((x) => x.code === code)?.id)
+		.filter((x): x is string => !!x)
+}
+
+function setupVale(g: Game) {
+	const v: ValeState = { day: 1, time: 'day', codex: [], store: [], residents: [], rel: {}, added: [], round: [] }
+	g.vale = v
+	for (const [code, x, y] of VALE_LAYOUT) {
+		const l = addLoc(g, code, x, y)
+		l.revealed = true
+		l.clues = clueValue(g, code)
+	}
+	const start = g.locs.find((l) => l.code === VALE.crossroads)!
+	for (const i of g.invs) i.loc = start.id
+	g.agenda.doom = players(g)
+	for (const i of g.invs) drawOpening(g, i)
+	say(g, 'Day One. Welcome to Hemlock Vale!')
+	g.steps = [{ k: 'valeIntro' }]
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+const residentAt = (g: Game, id: string | null) => (g.vale?.residents ?? []).filter((r) => r.loc === id)
+export const residentsAt = residentAt
+
+/** Parley abilities of the residents at your location (for the UI and the bot). */
+export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	if (!g.vale) return []
+	const day = g.vale.day
+	return residentAt(g, i.loc).flatMap((r) => {
+		const p = PARLEY[r.code]
+		if (!p || g.vale!.codex.includes(String(p.n))) return []
+		const cost = '➤'.repeat(p.actions) + (p.pay === 'resources' ? ` spend ${day} resource${day > 1 ? 's' : ''}` : p.pay === 'discard' ? ` discard ${day} card${day > 1 ? 's' : ''}` : '')
+		const test = p.skill ? ` · test ${p.skill === 'wi' ? 'Willpower or Intellect' : SKILL_NAME[p.skill]} (${p.diff})` : ''
+		let why = ''
+		if (i.actions < p.actions) why = 'Not enough actions'
+		else if (p.pay === 'resources' && i.resources < day) why = 'Not enough resources'
+		else if (p.pay === 'discard' && i.hand.length < day) why = 'Not enough cards in hand'
+		return [{ code: r.code, label: `${cost} Parley${test} (codex ${p.n})`, ok: !why, why }]
+	})
+}
+
+function parley(g: Game, i: Investigator, code: string): boolean | void {
+	const opt = parleyOptions(g, i).find((o) => o.code === code)
+	if (!opt?.ok) return false
+	const p = PARLEY[code]
+	g.prompt = null
+	spendAction(g, i, p.actions)
+	const name = nameOf(code)
+	say(g, `${i.name} parleys with ${name}.`)
+	if (p.skill === 'wi') {
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: `Parley with ${name}: test which skill against ${p.diff}?`,
+			options: (['w', 'i'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+			then: 'valeParleyTest', data: code,
+		}
+		return
+	}
+	if (p.skill) return void later(g, parleyTest(g, i, code, p.skill))
+	if (p.pay === 'resources') {
+		i.resources -= g.vale!.day
+		say(g, `${i.name} spends ${g.vale!.day} resource${g.vale!.day > 1 ? 's' : ''}.`)
+	}
+	if (p.pay === 'discard') {
+		g.prompt = { kind: 'pickHand', inv: i.idx, title: `Parley with ${name}: choose and discard ${g.vale!.day} card${g.vale!.day > 1 ? 's' : ''}`, count: g.vale!.day, then: 'valeDiscardPaid', data: p.n }
+		return
+	}
+	later(g, { k: 'valeCodex', inv: i.idx, n: p.n })
+}
+function parleyTest(g: Game, i: Investigator, code: string, skill: Skill): Step {
+	const p = PARLEY[code]
+	return testStep(g, i, skill, p.diff!, 'other', `Parley with ${nameOf(code)}`, { parley: true, onWin: [{ k: 'valeCodex', inv: i.idx, n: p.n }] })
+}
+
+function valeLocAbilities(g: Game, i: Investigator, l: Location) {
+	const v = g.vale!
+	const out: { what: string; label: string; action: boolean; code?: string }[] = []
+	const cx = LOC_CODEX[l.code]
+	if (cx) {
+		const [n, label] = cx
+		const open = n === 14 ? !v.store.includes(i.idx) : !v.codex.includes(String(n))
+		if (open) out.push({ what: 'codex', label: `${label} (codex ${n})`, action: true })
+	}
+	if (l.code === VALE.boarding && (i.damage || i.horror) && !i.used.includes('boarding@game')) out.push({ what: 'heal', label: 'Heal 1 damage or 1 horror', action: true })
+	if (l.code === VALE.chapel && !i.used.includes('chapel@game')) out.push({ what: 'spell', label: 'Search the top 9 cards of your deck for a Spell', action: true })
+	if (l.code === VALE.school && !i.used.includes('school@game')) out.push({ what: 'tome', label: 'Search your deck for a Tome asset', action: true })
+	if (l.code === VALE.crossroads && players(g) <= 2 && !v.round.includes('crossroads')) out.push({ what: 'fastMove', label: 'Move to a connecting location (free)', action: false })
+	return out
+}
+
+function valeLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	switch (what) {
+		case 'codex':
+			return now(g, { k: 'valeCodex', inv: i.idx, n: LOC_CODEX[l.code][0] })
+		case 'heal':
+			i.used.push('boarding@game')
+			if (i.damage) i.damage--
+			else if (i.horror) i.horror--
+			return say(g, `${i.name} rests at the Boarding House.`)
+		case 'spell':
+			i.used.push('chapel@game')
+			return now(g, { k: 'valeSearch', inv: i.idx, traits: ['spell'], top: 9, then: 'hand', title: 'Hemlock Chapel: draw a Spell card' })
+		case 'tome':
+			i.used.push('school@game')
+			return now(g, { k: 'valeSearch', inv: i.idx, traits: ['tome'], type: 'asset', top: 0, then: 'hand', title: 'Vale Schoolhouse: draw a Tome asset' })
+		case 'fastMove':
+			g.vale!.round.push('crossroads')
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'The Crossroads: move to a connecting location',
+				options: connected(g, l.id).map((id) => ({ id, label: nameOf(loc(g, id)!.code), code: loc(g, id)!.code })),
+				then: 'pickMove', optional: true,
+			}
+			return
+	}
+}
+
+function valeStep(g: Game, s: Step) {
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const v = g.vale!
+	switch (s.k) {
+		case 'valeIntro':
+			g.prompt = {
+				kind: 'choose', inv: g.lead, title: 'Mother Rachel: “Welcome to Hemlock Vale. What brings you here?”',
+				text: 'Your answer adds a token to the chaos bag for the rest of the campaign.',
+				options: [
+					{ id: 'work', label: '“We’re here on a survey from Miskatonic University.”' },
+					{ id: 'feast', label: '“We’re here for the Feast.”' },
+				],
+				then: 'valeWhy',
+			}
+			return
+		case 'valeWhy': {
+			const why = s.choice === 'feast' ? 'feast' : 'work'
+			const tok = why === 'work' ? 'tablet' : 'elder_thing'
+			v.why = why
+			v.added.push(tok)
+			g.bag.push(tok)
+			say(g, `1 ${tok.replace('_', ' ')} token is added to the chaos bag for the rest of the campaign.`)
+			notice(g, { kind: 'notice', style: 'story', title: 'Welcome to Hemlock Vale!', story: why === 'work' ? 'intro_2' : 'intro_3', text: `Add 1 ${tok.replace('_', ' ')} token to the chaos bag for the remainder of the campaign.` })
+			notice(g, { kind: 'notice', style: 'story', title: 'Mind your place', story: 'intro_4' })
+			notice(g, { kind: 'notice', style: 'card', title: 'Day One', code: VALE.dayOne })
+			return
+		}
+		case 'valeParleyTest':
+			return now(g, parleyTest(g, i!, s.data, s.choice as Skill))
+		case 'valeDiscardPaid':
+			for (const uid of s.uids as number[]) {
+				const c = i!.hand.find((x) => x.uid === uid)
+				if (c) discardFromHand(g, i!, c)
+			}
+			return now(g, { k: 'valeCodex', inv: i!.idx, n: s.data })
+		case 'valeCodex':
+			return readCodex(g, i!, s.n)
+		case 'valeFreePlay': {
+			const opts = i!.hand.filter((c) => {
+				const pc = PCARDS[c.code]
+				return pc && (s.traits as string[]).some((t) => hasTrait(c.code, t)) && (!s.asset || pc.type === 'asset') && ['asset', 'event'].includes(pc.type)
+			})
+			if (!opts.length) return say(g, `${i!.name} has no ${(s.traits as string[]).join(' or ')} ${s.asset ? 'asset' : 'card'} in hand to play.`)
+			g.prompt = { kind: 'choose', inv: i!.idx, title: s.title, options: opts.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'valeFreePlayPick', optional: true }
+			return
+		}
+		case 'valeFreePlayPick':
+			if (s.choice !== 'skip') now(g, { k: 'playCard', inv: i!.idx, uid: Number(s.choice), paid: true })
+			return
+		case 'valeSearch': {
+			const pool = s.top ? i!.deck.slice(0, s.top) : i!.deck
+			const opts = pool.filter((c) => {
+				const pc = PCARDS[c.code]
+				return pc && !pc.subtype && (s.traits as string[]).some((t) => hasTrait(c.code, t)) && (!s.type || pc.type === s.type)
+			})
+			if (!opts.length) {
+				i!.deck = shuffle(i!.deck, rng(g))
+				return say(g, `${i!.name} searches but finds no ${(s.traits as string[]).join(' or ')} card. The deck is shuffled.`)
+			}
+			g.prompt = { kind: 'choose', inv: i!.idx, title: s.title, options: opts.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'valeSearchPick', data: s.then, optional: true }
+			return
+		}
+		case 'valeSearchPick': {
+			const c = s.choice === 'skip' ? undefined : i!.deck.find((x) => x.uid === Number(s.choice))
+			if (c) {
+				i!.deck = i!.deck.filter((x) => x !== c)
+				i!.hand.push(c)
+				say(g, `${i!.name} takes ${nameOf(c.code)}.`)
+			}
+			i!.deck = shuffle(i!.deck, rng(g))
+			if (c && s.data === 'play') now(g, { k: 'playCard', inv: i!.idx, uid: c.uid, paid: true })
+			return
+		}
+		case 'valeDrawOrGain':
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Draw 1 card or gain 1 resource?',
+				options: [
+					{ id: 'draw', label: 'Draw 1 card' },
+					{ id: 'gain', label: 'Gain 1 resource' },
+				],
+				then: 'valeDrawOrGainPick',
+			}
+			return
+		case 'valeDrawOrGainPick':
+			if (s.choice === 'draw') {
+				drawPlayer(g, i!, 1)
+				say(g, `${i!.name} draws 1 card.`)
+			} else {
+				i!.resources++
+				say(g, `${i!.name} gains 1 resource.`)
+			}
+			return
+		case 'valeAnywhere': {
+			const opts = g.locs.filter((l) => l.id !== i!.loc)
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Theo offers a ride: you may move to any location', options: opts.map((l) => ({ id: l.id, label: nameOf(l.code), code: l.code })), then: 'pickMove', optional: true }
+			return
+		}
+		case 'valeStoreAsk':
+			if (i!.resources < 1) return say(g, `${i!.name} has no resource to spend at Tad's.`)
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: "Tad's General Store: spend 1 resource to search your deck for an Item and play it, ignoring its cost?",
+				options: [{ id: 'yes', label: 'Spend 1 resource and search' }], then: 'valeStorePay', optional: true,
+			}
+			return
+		case 'valeStorePay':
+			if (s.choice !== 'yes') return
+			i!.resources--
+			return now(g, { k: 'valeSearch', inv: i!.idx, traits: ['item'], top: 0, then: 'play', title: "Tad's General Store: play an Item, ignoring its cost" })
+	}
+}
+
+function readCodex(g: Game, i: Investigator, n: number) {
+	const v = g.vale!
+	const id = String(n)
+	if (n === 14) {
+		if (v.store.includes(i.idx)) return
+		v.store.push(i.idx)
+	} else if (v.codex.includes(id)) return
+	if (!v.codex.includes(id)) v.codex.push(id)
+	const cx = CODEX[n]
+	const guide = GUIDE.fhv_prologue?.story ?? {}
+	const what = n <= 8 ? nameOf(cx.pic) : nameOf(cx.pic)
+	say(g, `Codex ${n}: ${what}.`)
+	notice(g, { kind: 'notice', style: 'story', title: `Codex ${n}: ${what}`, story: `codex_${n}`, code: cx.pic, text: guide[`codex_${n}_effects`]?.text })
+	const free = (traits: string[], asset: boolean, title: string) => later(g, { k: 'valeFreePlay', inv: i.idx, traits, asset, title })
+	const top9 = (traits: string[], title: string) => later(g, { k: 'valeSearch', inv: i.idx, traits, top: 9, then: 'hand', title })
+	switch (n) {
+		case 1: free(['charm', 'spell'], true, 'You may play a Charm or Spell asset from your hand, ignoring its cost'); break
+		case 2: free(['tool'], false, 'You may play a Tool card from your hand, ignoring its cost'); break
+		case 3: top9(['tactic', 'trick'], 'Take a Tactic or Trick card from the top 9 of your deck'); break
+		case 4: top9(['tome', 'talent'], 'Take a Tome or Talent card from the top 9 of your deck'); break
+		case 5: later(g, { k: 'gain', inv: i.idx, n: 3 }, { k: 'say', text: `${i.name} gains 3 resources.` }); break
+		case 6: later(g, { k: 'draw', inv: i.idx, n: 3 }, { k: 'say', text: `${i.name} draws 3 cards.` }); break
+		case 7: free(['weapon'], false, 'You may play a Weapon card from your hand, ignoring its cost'); break
+		case 8: later(g, { k: 'valeAnywhere', inv: i.idx }); break
+		case 14: later(g, { k: 'valeStoreAsk', inv: i.idx }); break
+		case 16: top9(['ally'], 'Take an Ally card from the top 9 of your deck'); break
+		default: later(g, { k: 'valeDrawOrGain', inv: i.idx })
+	}
+	if (cx.rel) {
+		const key = RESIDENT_KEY[cx.rel]
+		v.rel[key] = (v.rel[key] ?? 0) + 1
+		say(g, `${nameOf(cx.rel)}'s Relationship Level increases.`)
+	}
+	if (cx.place && !v.residents.some((r) => r.code === cx.place![0])) {
+		const at = g.locs.find((l) => l.code === cx.place![1])!
+		v.residents.push({ code: cx.place[0], loc: at.id })
+		say(g, `${nameOf(cx.place[0])} is now at ${nameOf(cx.place[1])}.`)
+	}
+}
+
+function valeAgendaEnds(g: Game) {
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	for (const i of active(g)) {
+		i.resigned = true
+		say(g, `${i.name} resigns.`)
+	}
+	// Resolution 1: exploring the Isle is allegedly dangerous
+	g.vale!.added.push('auto_fail')
+	g.bag.push('auto_fail')
+	g.steps = []
+	later(g, { k: 'end', res: 'R1' })
+}
+
+function valeToken(g: Game, tok: string, i: Investigator, parley: boolean, hard: boolean): { v: number; note: string; auto?: boolean; win?: boolean; again?: boolean } {
+	const day = g.vale?.day ?? 1
+	switch (tok) {
+		case 'skull':
+			return { v: -(day + (hard ? 1 : 0)), note: hard ? `-X: X is 1 more than the current day number (${day}).` : `-X: X is the current day number (${day}).` }
+		case 'cultist':
+			if (hard) return parley ? { v: 1, note: 'Parley attempt: this token counts as +1.' } : { v: -1, note: 'If this is a parley attempt, it counts as +1 instead.' }
+			return parley ? { v: 1, note: 'Parley attempt: you automatically succeed.', win: true } : { v: 1, note: 'If this is a parley attempt, you automatically succeed.' }
+		case 'tablet': {
+			const few = i.hand.length < (hard ? 2 : 3)
+			return hard
+				? { v: few ? -2 : -4, note: `-4, or -2 if you have fewer than 2 cards in hand (you have ${i.hand.length}).` }
+				: { v: few ? 0 : -2, note: `-2, or 0 if you have fewer than 3 cards in hand (you have ${i.hand.length}).` }
+		}
+		case 'elder_thing':
+			return parley ? { v: hard ? -3 : -1, note: 'Parley attempt: reveal another token.', again: true } : { v: hard ? -3 : -1, note: 'If this is a parley attempt, reveal another token.' }
+		case 'auto_fail':
+			return { v: 0, note: 'Auto-fail token: skill counts as 0.', auto: true }
+		case 'elder_sign': {
+			const es = elderSign(i.code)
+			return { v: es.n, note: `Elder sign: ${es.text}` }
+		}
+	}
+	return { v: Number(tok), note: '' }
 }
 
 export { SKILLS }

@@ -2,7 +2,8 @@
 //   https://github.com/Kamalisk/arkhamdb-json-data   (every card)
 //   https://github.com/zzorba/arkham-cards-data       (campaign guide: setup, story, resolutions)
 // Usage: node scripts/build-data.mjs ../arkhamdb-json-data ../arkham-cards-data
-// Writes src/data/player.json (player cards + investigators) and src/data/tic.json (The Innsmouth Conspiracy).
+// Writes src/data/player.json (player cards + investigators), src/data/tic.json (The Innsmouth Conspiracy)
+// and src/data/fhv.json (The Feast of Hemlock Vale).
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -98,33 +99,7 @@ for (const [id, list] of groups) {
 }
 player.sort((a, b) => (packInfo[a.pack]?.i ?? 999) - (packInfo[b.pack]?.i ?? 999) || a.code.localeCompare(b.code))
 
-// ---------- The Innsmouth Conspiracy ----------
-const tic = { packs: ['tic', 'itd', 'def', 'hhg', 'lif', 'lod', 'itm'], cards: {}, scenarios: {} }
-const guideDir = path.join(guide, 'campaigns', 'tic')
-const campaign = read(path.join(guideDir, 'campaign.json'))
-const allSets = new Set()
-for (const id of campaign.scenarios) {
-	const f = path.join(guideDir, id + '.json')
-	if (!fs.existsSync(f)) continue
-	const s = read(f)
-	const steps = Object.fromEntries(s.steps.map((x) => [x.id, x]))
-	const sets = s.steps.find((x) => x.type === 'encounter_sets')?.encounter_sets ?? []
-	sets.forEach((x) => allSets.add(x))
-	const story = {}
-	for (const x of s.steps) if (x.type === 'story' || x.title) story[x.id] = { title: x.title, text: clean(x.text), bullets: x.bullets?.map((b) => clean(b.text)) }
-	tic.scenarios[id] = {
-		name: s.scenario_name,
-		header: s.header,
-		chaos: s.chaos_bag_card,
-		sets,
-		setup: (s.setup || []).filter((x) => steps[x]).map((x) => ({ id: x, title: steps[x].title, text: clean(steps[x].text), bullets: steps[x].bullets?.map((b) => clean(b.text)) })),
-		story,
-		resolutions: (s.resolutions || []).map((r) => ({ id: r.id, title: r.title, text: clean(r.text), description: r.description })),
-	}
-}
-const diff = campaign.steps.find((x) => x.id === 'difficulty_choice')
-tic.bags = Object.fromEntries(diff.input.choices.map((c) => [c.id, c.tokens]))
-tic.prologue = clean(campaign.steps.find((x) => x.id === 'prologue')?.text)
+// ---------- campaigns ----------
 const rules = read(path.join(guide, 'rules', 'en', 'rules.json'))
 const flat = []
 ;(function walk(x) {
@@ -134,25 +109,71 @@ const flat = []
 		Object.values(x).forEach(walk)
 	}
 })(rules)
-tic.rules = Object.fromEntries(['Flood_Tokens', 'Keys'].map((id) => [id, clean(flat.find((r) => r.id === id)?.text)]))
+const stepText = (x) => ({ title: x.title, text: clean(x.text), bullets: x.bullets?.map((b) => clean(b.text)) })
 
-for (const c of full) {
-	if (!c.encounter_code || !allSets.has(c.encounter_code)) continue
-	if (tic.cards[c.code]) continue
-	const o = { code: c.code, name: c.name, type: c.type_code, set: c.encounter_code, qty: c.quantity ?? 1 }
-	for (const [k, v] of Object.entries({
-		sub: c.subname, text: clean(c.text) || undefined, flavor: clean(c.flavor) || undefined, back: clean(c.back_text) || undefined,
-		backName: c.back_name, backFlavor: clean(c.back_flavor) || undefined, traits: c.traits, shroud: c.shroud, clues: c.clues,
-		cluesFixed: c.clues_fixed, doom: c.doom, hp: c.health, hpPer: c.health_per_investigator, dmg: c.enemy_damage,
-		hor: c.enemy_horror, fight: c.enemy_fight, evade: c.enemy_evade, stage: c.stage, victory: c.victory,
-		vengeance: c.vengeance, double: c.double_sided, link: c.back_link,
-	}))
-		if (v != null && v !== '') o[k] = v
-	tic.cards[c.code] = o
+/** One campaign: its scenarios (setup, story, resolutions), chaos bags and every encounter card it uses.
+ * allText keeps every step with text (codex effects etc.), not only story steps. */
+function buildCampaign(code, packCodes, { allText = false, extraSets = [], ruleIds = [] } = {}) {
+	const out = { packs: packCodes, cards: {}, scenarios: {} }
+	const dir = path.join(guide, 'campaigns', code)
+	const campaign = read(path.join(dir, 'campaign.json'))
+	const files = Object.fromEntries(
+		fs
+			.readdirSync(dir)
+			.filter((f) => f.endsWith('.json') && f !== 'campaign.json')
+			.map((f) => read(path.join(dir, f)))
+			.map((s) => [s.id, s]),
+	)
+	const allSets = new Set(extraSets)
+	for (const id of [...campaign.scenarios, ...(campaign.hidden_scenarios ?? [])]) {
+		const s = files[id]
+		if (!s) continue
+		const steps = Object.fromEntries(s.steps.map((x) => [x.id, x]))
+		const sets = [...new Set(s.steps.filter((x) => x.type === 'encounter_sets').flatMap((x) => x.encounter_sets))]
+		sets.forEach((x) => allSets.add(x))
+		const story = {}
+		for (const x of s.steps) if (x.type === 'story' || x.title || (allText && x.text)) story[x.id] = stepText(x)
+		out.scenarios[id] = {
+			name: s.scenario_name,
+			header: s.header,
+			chaos: s.chaos_bag_card,
+			sets,
+			setup: (s.setup || []).filter((x) => steps[x]).map((x) => ({ id: x, ...stepText(steps[x]) })),
+			story,
+			resolutions: (s.resolutions || []).map((r) => ({ id: r.id, title: r.title, text: clean(r.text), description: r.description })),
+		}
+	}
+	const diff = campaign.steps.find((x) => x.id === 'difficulty_choice')
+	out.bags = Object.fromEntries(diff.input.choices.map((c) => [c.id, c.tokens]))
+	out.prologue = clean(campaign.steps.find((x) => x.id === 'prologue')?.text)
+	out.rules = Object.fromEntries(ruleIds.map((id) => [id, clean(flat.find((r) => r.id === id)?.text)]))
+	if (files.core) for (const x of files.core.steps) if (x.id.startsWith('$') && x.text) out.rules[x.id] = stepText(x)
+	for (const c of full) {
+		if (!c.encounter_code || !allSets.has(c.encounter_code)) continue
+		if (out.cards[c.code]) continue
+		const o = { code: c.code, name: c.name, type: c.type_code, set: c.encounter_code, qty: c.quantity ?? 1 }
+		for (const [k, v] of Object.entries({
+			sub: c.subname, text: clean(c.text) || undefined, flavor: clean(c.flavor) || undefined, back: clean(c.back_text) || undefined,
+			backName: c.back_name, backFlavor: clean(c.back_flavor) || undefined, traits: c.traits, shroud: c.shroud, clues: c.clues,
+			cluesFixed: c.clues_fixed, doom: c.doom, hp: c.health, hpPer: c.health_per_investigator, san: c.sanity, dmg: c.enemy_damage,
+			hor: c.enemy_horror, fight: c.enemy_fight, evade: c.enemy_evade, stage: c.stage, victory: c.victory,
+			vengeance: c.vengeance, double: c.double_sided, link: c.back_link, cost: c.cost, slot: c.slot,
+			icons: Object.keys(icons(c)).length ? icons(c) : undefined,
+		}))
+			if (v != null && v !== '') o[k] = v
+		out.cards[c.code] = o
+	}
+	return out
 }
+
+// The Innsmouth Conspiracy
+const tic = buildCampaign('tic', ['tic', 'itd', 'def', 'hhg', 'lif', 'lod', 'itm'], { ruleIds: ['Flood_Tokens', 'Keys'] })
+// The Feast of Hemlock Vale (cards are in the campaign expansion, fhvc)
+const fhv = buildCampaign('fhv', ['fhvc'], { allText: true, extraSets: ['the_first_day', 'the_second_day', 'the_final_day', 'residents', 'the_vale'] })
 
 const out = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'data')
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(path.join(out, 'player.json'), JSON.stringify({ packs: Object.fromEntries(packs.map((p) => [p.code, p.name])), cards: player }))
 fs.writeFileSync(path.join(out, 'tic.json'), JSON.stringify(tic))
-console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}`)
+fs.writeFileSync(path.join(out, 'fhv.json'), JSON.stringify(fhv))
+console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}, Hemlock Vale: ${Object.keys(fhv.cards).length}`)

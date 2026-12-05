@@ -10,7 +10,12 @@ export function useImage(code: string, back = false): string | null {
 		pc?.type === 'investigator'
 			? [code, ...(pc.alt ?? [])].sort((a, b) => Number(a.startsWith('12')) - Number(b.startsWith('12')) || a.localeCompare(b))
 			: [code, ...(pc?.alt ?? [])]
-	const urls = alts.flatMap((c) => [img(c, back), img(c, back).replace('.png', '.jpg')])
+	// newer cycles (Hemlock Vale on) are stored on ArkhamDB as .jpg; try that first for them
+	const jpgFirst = (c: string) => {
+		const n = parseInt(c, 10)
+		return n >= 10000 && n < 90000
+	}
+	const urls = alts.flatMap((c) => (jpgFirst(c) ? [img(c, back).replace('.png', '.jpg'), img(c, back)] : [img(c, back), img(c, back).replace('.png', '.jpg')]))
 	const [n, setN] = useState(0)
 	const [ok, setOk] = useState<string | null>(null)
 	useEffect(() => {
@@ -38,6 +43,7 @@ export const strip = (t?: string) =>
 		.replace(/<\/?i>/g, '')
 		.replace(/\[\[([^\]]+)\]\]/g, '$1')
 		.replace(/\[(\w+)\]/g, (_, k) => SYM[k] ?? `[${k}]`)
+		.replace(/<[^>]+>/g, '')
 
 export const SYM: Record<string, string> = {
 	action: '➤',
@@ -63,6 +69,9 @@ export const SYM: Record<string, string> = {
 	survivor: 'Survivor',
 	curse: 'curse',
 	bless: 'bless',
+	codex: '❖ codex',
+	day: '☀',
+	night: '☾',
 }
 
 export function CardView({
