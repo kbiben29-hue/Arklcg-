@@ -1,0 +1,153 @@
+import { useState } from 'react'
+import { GUIDE, PCARDS } from '../data/data'
+import { PIT, type Game } from '../engine/engine'
+import { Art, CROP, strip } from './Card'
+
+export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
+	const [step, setStep] = useState(0)
+	const guide = GUIDE[game.scenario]
+	const n = game.invs.length
+	const W = 120
+	const gap = 28
+	const total = n * W + (n - 1) * gap
+	const x0 = 640 - total / 2
+	return (
+		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
+			<Art code="07042" crop={CROP.agenda} style={{ position: "absolute", inset: 0, filter: "brightness(0.6)" }} />
+			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
+			{/* glowing lines from the enemy to each investigator */}
+			<svg width={1280} height={720} style={{ position: 'absolute', inset: 0, opacity: step === 0 ? 1 : 0.35, transition: 'opacity .5s' }}>
+				<defs>
+					<filter id="glow">
+						<feGaussianBlur stdDeviation="4" result="b" />
+						<feMerge>
+							<feMergeNode in="b" />
+							<feMergeNode in="SourceGraphic" />
+						</feMerge>
+					</filter>
+				</defs>
+				{game.invs.map((_, k) => {
+					const tx = x0 + k * (W + gap) + W / 2
+					return (
+						<path
+							key={k}
+							d={`M640 320 C ${640 + (tx - 640) * 0.2} 380, ${tx} 380, ${tx} 430`}
+							stroke="#ff7a3a"
+							strokeWidth="5"
+							fill="none"
+							filter="url(#glow)"
+							opacity="0.85"
+						>
+							<animate attributeName="stroke-opacity" values="0.5;1;0.5" dur="2.4s" repeatCount="indefinite" />
+						</path>
+					)
+				})}
+			</svg>
+			<div
+				className="pop"
+				style={{
+					position: 'absolute',
+					left: 640 - 85,
+					top: 150,
+					width: 170,
+					height: 170,
+					borderRadius: 10,
+					border: '3px solid #ff9a5a',
+					boxShadow: '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					overflow: 'hidden',
+					opacity: step === 0 ? 1 : 0.4,
+				}}
+			>
+				<Art code={PIT.amalgam} style={{ width: '100%', height: '100%' }} />
+			</div>
+			{game.invs.map((inv, k) => (
+				<div
+					key={inv.idx}
+					className="pop"
+					style={{
+						position: 'absolute',
+						left: x0 + k * (W + gap),
+						top: 430,
+						width: W,
+						height: W * 1.2,
+						borderRadius: 8,
+						border: '3px solid #ff7a3a',
+						boxShadow: '0 0 18px #ff6a2a99',
+						overflow: 'hidden',
+						opacity: step === 0 ? 1 : 0.4,
+					}}
+				>
+					<Art code={inv.code} crop={CROP.portrait} style={{ width: '100%', height: '100%' }} />
+				</div>
+			))}
+			{step === 0 && (
+				<div className="fade-in" style={{ position: 'absolute', left: 0, right: 0, top: 40, textAlign: 'center' }}>
+					<div className="title" style={{ fontSize: 22, color: '#e8dcc0', letterSpacing: 3 }}>
+						{guide.header}
+					</div>
+					<div className="title gold" style={{ fontSize: 50, textShadow: '0 2px 12px #000' }}>
+						{guide.name}
+					</div>
+					<div className="muted" style={{ fontSize: 18, marginTop: 610 - 150 }}>
+						{game.invs.map((i) => PCARDS[i.code].name).join(' · ')} — {game.difficulty[0].toUpperCase() + game.difficulty.slice(1)}
+						<br />
+						Tap to continue
+					</div>
+				</div>
+			)}
+			{step > 0 && (
+				<div className="overlay fade-in" onClick={(e) => e.stopPropagation()}>
+					<div className="parch pop" style={{ width: 760, maxHeight: 640, display: 'flex', flexDirection: 'column' }}>
+						<div className="head">
+							<span className="stars" style={{ left: 16 }}>
+								✶ ✶
+							</span>
+							<span className="stars" style={{ right: 16 }}>
+								✶ ✶
+							</span>
+							<h2>{step === 1 ? 'Intro' : 'Scenario Rules'}</h2>
+							<h3>{guide.name}</h3>
+						</div>
+						<div className="body scroll" style={{ flex: 1, overflowY: 'auto' }}>
+							{step === 1 ? (
+								<div className="story">{strip(guide.story.intro?.text)}</div>
+							) : (
+								<div className="story" style={{ fontSize: 15.5 }}>
+									{['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => {
+										const s = guide.story[id]
+										if (!s) return null
+										return (
+											<div key={id} style={{ marginBottom: 10 }}>
+												<b className="title" style={{ fontSize: 18 }}>
+													{s.title}
+												</b>
+												<div>{strip(s.text)}</div>
+												{s.bullets?.map((b) => (
+													<div key={b}>• {strip(b)}</div>
+												))}
+											</div>
+										)
+									})}
+									<div>
+										<b className="title" style={{ fontSize: 18 }}>
+											Struggle for air
+										</b>
+										<div>
+											If you begin your turn at a fully flooded location, you must enter an unflooded or partially flooded location before your turn ends, or take 5 direct
+											damage.
+										</div>
+									</div>
+								</div>
+							)}
+						</div>
+						<div style={{ textAlign: 'center', padding: 12 }}>
+							<button className="btn glow" style={{ fontSize: 20, width: 200 }} onClick={() => (step === 1 ? setStep(2) : onDone())}>
+								{step === 1 ? 'Continue' : 'Begin'}
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
+		</div>
+	)
+}

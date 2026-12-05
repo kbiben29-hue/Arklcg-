@@ -1,0 +1,254 @@
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { PCARDS, card, img } from '../data/data'
+
+/** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
+export function useImage(code: string, back = false): string | null {
+	// reprinted investigators' pictures can be stored sideways, so show the oldest printing first
+	const pc = PCARDS[code]
+	const alts =
+		pc?.type === 'investigator'
+			? [code, ...(pc.alt ?? [])].sort((a, b) => Number(a.startsWith('12')) - Number(b.startsWith('12')) || a.localeCompare(b))
+			: [code, ...(pc?.alt ?? [])]
+	const urls = alts.flatMap((c) => [img(c, back), img(c, back).replace('.png', '.jpg')])
+	const [n, setN] = useState(0)
+	const [ok, setOk] = useState<string | null>(null)
+	useEffect(() => {
+		setN(0)
+		setOk(null)
+	}, [code, back])
+	useEffect(() => {
+		if (n >= urls.length) return
+		const im = new Image()
+		im.onload = () => setOk(urls[n])
+		im.onerror = () => setN((x) => x + 1)
+		im.src = urls[n]
+		return () => {
+			im.onload = null
+			im.onerror = null
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [n, code, back])
+	return ok
+}
+
+export const strip = (t?: string) =>
+	(t ?? '')
+		.replace(/<\/?b>/g, '')
+		.replace(/<\/?i>/g, '')
+		.replace(/\[\[([^\]]+)\]\]/g, '$1')
+		.replace(/\[(\w+)\]/g, (_, k) => SYM[k] ?? `[${k}]`)
+
+export const SYM: Record<string, string> = {
+	action: '➤',
+	fast: '⚡',
+	free: '⚡',
+	reaction: '↺',
+	willpower: '✦W',
+	intellect: '✦I',
+	combat: '✦C',
+	agility: '✦A',
+	wild: '?',
+	skull: '☠',
+	cultist: '⛧',
+	tablet: '▤',
+	elder_thing: '✺',
+	auto_fail: '✖',
+	elder_sign: '✪',
+	per_investigator: '👤',
+	guardian: 'Guardian',
+	seeker: 'Seeker',
+	rogue: 'Rogue',
+	mystic: 'Mystic',
+	survivor: 'Survivor',
+	curse: 'curse',
+	bless: 'bless',
+}
+
+export function CardView({
+	code,
+	w = 120,
+	back = false,
+	onClick,
+	className = '',
+	style,
+	children,
+	zoom = true,
+}: {
+	code: string
+	w?: number
+	back?: boolean
+	onClick?: () => void
+	className?: string
+	style?: CSSProperties
+	children?: ReactNode
+	zoom?: boolean
+}) {
+	const c = card(code)
+	const landscape = c.type === 'investigator' || ((c.type === 'act' || c.type === 'agenda') && !back) || (c.type === 'act' && back) || (c.type === 'agenda' && back)
+	const h = landscape ? w * 0.716 : w * 1.396
+	const src = useImage(code, back)
+	const press = usePress(onClick, zoom ? () => openZoom(code, back) : undefined)
+	return (
+		<div className={'card ' + className} style={{ width: w, height: h, ...style }} {...press}>
+			{src ? (
+				<img src={src} alt={c.name} draggable={false} />
+			) : (
+				<div className="face">
+					<b className="n">{back && (c as { backName?: string }).backName ? (c as { backName?: string }).backName : c.name}</b>
+					{strip(back ? (c as { back?: string }).back : c.text)}
+				</div>
+			)}
+			{children}
+		</div>
+	)
+}
+
+/** Part of a card's picture (the art), given as fractions of the card: x, y, width, height. */
+export const CROP = {
+	location: [0.0, 0.09, 1.0, 0.36],
+	enemy: [0.0, 0.59, 1.0, 0.37],
+	treachery: [0.0, 0.02, 1.0, 0.48],
+	asset: [0.05, 0.08, 0.9, 0.4],
+	event: [0.0, 0.02, 1.0, 0.46],
+	skill: [0.04, 0.06, 0.92, 0.38],
+	investigator: [0.02, 0.16, 0.42, 0.6],
+	portrait: [0.03, 0.17, 0.4, 0.62],
+	agenda: [0.0, 0.0, 0.42, 1.0],
+	act: [0.58, 0.0, 0.42, 1.0],
+	scenario: [0.0, 0.1, 1.0, 0.4],
+} as const
+
+const LANDSCAPE = new Set(['investigator', 'act', 'agenda'])
+
+/** The art of a card, filling its box without stretching (like object-fit: cover). */
+export function Art({
+	code,
+	crop,
+	back = false,
+	style,
+	className = '',
+	children,
+	onClick,
+}: {
+	code: string
+	crop?: readonly number[]
+	back?: boolean
+	style?: CSSProperties
+	className?: string
+	children?: ReactNode
+	onClick?: () => void
+}) {
+	const c = card(code)
+	const box = crop ?? (CROP as Record<string, readonly number[]>)[c.type] ?? CROP.treachery
+	const src = useImage(code, back)
+	const [x, y, w, h] = box
+	const [iw, ih] = LANDSCAPE.has(c.type) ? [419, 300] : [300, 419]
+	const R = (w * iw) / (h * ih)
+	return (
+		<div className={'art ' + className} style={{ containerType: 'size', ...style }} onClick={onClick}>
+			{src && (
+				<div
+					style={{
+						position: 'absolute',
+						left: '50%',
+						top: '50%',
+						transform: 'translate(-50%, -50%)',
+						width: `max(100cqw, calc(100cqh * ${R}))`,
+						height: `max(100cqh, calc(100cqw / ${R}))`,
+						overflow: 'hidden',
+					}}
+				>
+					<img
+						src={src}
+						alt=""
+						draggable={false}
+						style={{ width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%` }}
+					/>
+				</div>
+			)}
+			{children}
+		</div>
+	)
+}
+
+// ---------------------------------------------------------------- hold to read
+let zoomSetter: ((z: { code: string; back: boolean } | null) => void) | null = null
+export function openZoom(code: string, back = false) {
+	zoomSetter?.({ code, back })
+}
+export function ZoomLayer() {
+	const [z, setZ] = useState<{ code: string; back: boolean } | null>(null)
+	useEffect(() => {
+		zoomSetter = setZ
+		return () => {
+			zoomSetter = null
+		}
+	}, [])
+	if (!z) return null
+	const c = card(z.code) as ReturnType<typeof card> & { back?: string; backName?: string; flavor?: string }
+	return (
+		<div className="zoom fade-in" onClick={() => setZ(null)}>
+			<CardView code={z.code} back={z.back} w={c.type === 'investigator' || c.type === 'act' || c.type === 'agenda' ? 560 : 400} zoom={false} />
+			<div className="text">
+				<b className="title" style={{ fontSize: 22 }}>
+					{z.back && c.backName ? c.backName : c.name}
+				</b>
+				{c.traits && (
+					<div>
+						<i>{c.traits}</i>
+					</div>
+				)}
+				<div style={{ marginTop: 8 }}>{strip(z.back ? c.back : c.text)}</div>
+				{c.type === 'investigator' && c.back && <div style={{ marginTop: 10, fontSize: 14 }}>{strip(c.back)}</div>}
+				<div className="muted" style={{ marginTop: 12, fontSize: 13 }}>
+					Tap anywhere to close
+				</div>
+			</div>
+		</div>
+	)
+}
+
+/** Tap = action, hold (or right-click) = read the card. */
+export function usePress(onTap?: () => void, onHold?: () => void) {
+	const t = useRef<number | null>(null)
+	const held = useRef(false)
+	const start = () => {
+		held.current = false
+		if (!onHold) return
+		t.current = window.setTimeout(() => {
+			held.current = true
+			onHold()
+		}, 450)
+	}
+	const end = () => {
+		if (t.current) clearTimeout(t.current)
+		t.current = null
+	}
+	return {
+		onPointerDown: start,
+		onPointerUp: end,
+		onPointerLeave: end,
+		onPointerCancel: end,
+		onContextMenu: (e: React.MouseEvent) => {
+			e.preventDefault()
+			end()
+			if (onHold) {
+				held.current = true
+				onHold()
+			}
+		},
+		onClick: (e: React.MouseEvent) => {
+			if (held.current) {
+				held.current = false
+				return
+			}
+			if (onTap) {
+				e.stopPropagation()
+				onTap()
+			} else if (onHold) {
+				e.stopPropagation()
+				onHold()
+			}
+		},
+	}
+}

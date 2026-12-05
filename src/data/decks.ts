@@ -1,0 +1,211 @@
+// Deckbuilding rules from each investigator's ArkhamDB deck options, and a quick starter deck.
+import { PCARDS, PLAYER, requirements, type DeckOption, type PCard } from './data'
+import { abilities, boosts, eventEffects, skillBonus } from '../engine/cards'
+
+export interface Deck {
+	id: string
+	name: string
+	inv: string
+	cards: string[] // every card, requirements and weaknesses included
+	updated: number
+	/** picks for deck options like "secondary class" */
+	choices?: Record<string, string>
+}
+
+const lower = (s?: string) => (s ?? '').toLowerCase()
+const traitsOf = (c: PCard) => lower(c.traits).split('.').map((t) => t.trim()).filter(Boolean)
+
+function classesOf(c: PCard) {
+	return [c.cls, c.cls2, c.cls3].filter(Boolean) as string[]
+}
+
+export function matches(c: PCard, o: DeckOption, choice?: string): boolean {
+	const lvl = c.xp ?? 0
+	if (o.level && (lvl < o.level.min || lvl > o.level.max)) return false
+	let any = false
+	if (o.faction) {
+		if (!o.faction.some((f) => classesOf(c).includes(f))) return false
+		any = true
+	}
+	if (o.faction_select) {
+		const f = choice ?? o.faction_select[0]
+		if (!classesOf(c).includes(f)) return false
+		any = true
+	}
+	if (o.trait) {
+		const t = traitsOf(c)
+		if (!o.trait.some((x) => t.includes(x.toLowerCase()))) return false
+		any = true
+	}
+	if (o.uses) {
+		const m = (c.text ?? '').match(/Uses \(\d+ (\w+?)s?\)/)
+		if (!m || !o.uses.some((u) => u.replace(/s$/, '') === m[1].toLowerCase().replace(/s$/, ''))) return false
+		any = true
+	}
+	if (o.type) {
+		if (!o.type.includes(c.type)) return false
+		any = true
+	}
+	if (o.slot) {
+		if (!o.slot.some((s) => lower(c.slot).includes(s.toLowerCase()))) return false
+		any = true
+	}
+	if (o.text) {
+		if (!o.text.some((re) => new RegExp(re, 'i').test(c.text ?? ''))) return false
+		any = true
+	}
+	if (o.tag || o.permanent || o.option_select) return false
+	return any || !!o.level
+}
+
+/** Which option lets this card in (-1 = not allowed). */
+export function allowedBy(inv: PCard, c: PCard, choices: Record<string, string> = {}): number {
+	if (c.type === 'investigator') return -1
+	if (c.restrict) return c.restrict.includes(inv.code) || (inv.parallelOf && c.restrict.includes(inv.parallelOf)) ? 99 : -1
+	if (c.subtype) return -1
+	const opts = inv.options ?? []
+	for (let k = 0; k < opts.length; k++) {
+		const o = opts[k]
+		if (o.not) {
+			if (matches(c, { ...o, not: false }, choices[k])) return -1
+			continue
+		}
+		if (matches(c, o, choices[String(k)])) return k
+	}
+	return -1
+}
+
+export interface Check {
+	ok: boolean
+	size: number
+	count: number
+	errors: string[]
+	limits: { label: string; used: number; max: number }[]
+	weaknesses: number
+	weaknessesNeeded: number
+	xp: number
+}
+
+export function check(inv: PCard, cards: string[], choices: Record<string, string> = {}, xpAvailable = 0): Check {
+	const req = requirements(inv)
+	const reqCodes = new Set(req.cards.flat())
+	const errors: string[] = []
+	let count = 0
+	let weaknesses = 0
+	let xp = 0
+	const perName = new Map<string, number>()
+	const perOption = new Map<number, number>()
+	for (const code of cards) {
+		const c = PCARDS[code]
+		if (!c) continue
+		if (c.subtype) {
+			weaknesses++
+			continue
+		}
+		if (reqCodes.has(code) || c.restrict) continue
+		count++
+		xp += (c.xp ?? 0) * (c.exceptional ? 2 : 1)
+		const key = c.name + (c.xp ?? 0)
+		perName.set(key, (perName.get(key) ?? 0) + 1)
+		const by = allowedBy(inv, c, choices)
+		if (by < 0) errors.push(`${c.name} is not allowed for ${inv.name}.`)
+		else perOption.set(by, (perOption.get(by) ?? 0) + 1)
+	}
+	for (const [k, n] of perName) {
+		const c = PLAYER.find((x) => x.name + (x.xp ?? 0) === k)
+		const lim = c?.limit ?? (c?.exceptional ? 1 : 2)
+		if (n > lim) errors.push(`Too many copies of ${c?.name} (${n}/${lim}).`)
+	}
+	const limits: Check['limits'] = []
+	;(inv.options ?? []).forEach((o, k) => {
+		if (!o.limit) return
+		const used = perOption.get(k) ?? 0
+		const label = o.error?.match(/more than \d+ (.+?) cards?/i)?.[1] ?? 'Other Classes'
+		limits.push({ label: /class|guardian|seeker|rogue|mystic|survivor/i.test(label) ? 'Other Classes' : label, used, max: o.limit })
+		if (used > o.limit) errors.push(o.error ?? `Too many cards from option ${k + 1}.`)
+	})
+	const missing = req.cards.filter((alts) => !alts.some((a) => cards.includes(a)))
+	if (missing.length) errors.push(`Missing required cards: ${missing.map((m) => PCARDS[m[0]]?.name ?? m[0]).join(', ')}.`)
+	if (count !== req.size) errors.push(`A deck needs ${req.size} cards (has ${count}).`)
+	if (xp > xpAvailable) errors.push(`Spends ${xp} XP but only ${xpAvailable} is available.`)
+	const sigWeak = req.cards.flat().filter((c) => PCARDS[c]?.subtype && cards.includes(c)).length
+	const weaknessesNeeded = req.random + req.cards.filter((alts) => alts.some((a) => PCARDS[a]?.subtype)).length
+	if (weaknesses < weaknessesNeeded) errors.push('Missing a weakness.')
+	void sigWeak
+	return { ok: !errors.length, size: req.size, count, errors, limits, weaknesses, weaknessesNeeded, xp }
+}
+
+/** How much of a card the game runs by itself (higher = better for quick decks). */
+export function autoScore(c: PCard): number {
+	if (c.type === 'skill') {
+		const b = skillBonus(c.code)
+		return b.manual ? 0 : 2
+	}
+	if (c.type === 'event') return eventEffects(c.code).auto ? 3 : 0
+	if (c.type === 'asset') {
+		const ab = abilities(c.code)
+		const b = boosts(c.code)
+		const all = ab.every((a) => a.auto && a.timing !== 'reaction')
+		if (!all) return 0
+		return (ab.length ? 2 : 0) + (b.length ? 2 : 0) + (c.hp || c.san ? 1 : 0)
+	}
+	return 0
+}
+
+export function pool(inv: PCard, choices: Record<string, string> = {}): PCard[] {
+	return PLAYER.filter(
+		(c) => c.type !== 'investigator' && !c.hidden && !c.subtype && !c.myriad && !c.customizable && !c.bonded && allowedBy(inv, c, choices) >= 0,
+	)
+}
+
+/** A legal level-0 deck that the game runs well, plus the required cards and a random basic weakness. */
+export function starterDeck(inv: PCard, weakness: string, seed = Date.now()): string[] {
+	let s = seed
+	const rnd = () => {
+		s = (s * 1103515245 + 12345) & 0x7fffffff
+		return s / 0x7fffffff
+	}
+	const req = requirements(inv)
+	const cands = pool(inv)
+		.filter((c) => (c.xp ?? 0) === 0 && !c.restrict && !/campaign|story/i.test(c.text ?? '') && c.cost !== null)
+		.map((c) => ({ c, score: autoScore(c) + (c.cls === inv.cls ? 1.5 : 0) + rnd() * 2 }))
+		.sort((a, b) => b.score - a.score)
+	const out: string[] = []
+	const used = new Set<string>()
+	const want: Record<string, number> = { asset: 12, event: 10, skill: 8 }
+	const have: Record<string, number> = { asset: 0, event: 0, skill: 0 }
+	const options = inv.options ?? []
+	const optUsed = new Map<number, number>()
+	for (const { c, score } of cands) {
+		if (out.length >= req.size) break
+		if (score < 2) break
+		if (used.has(c.name)) continue
+		if (have[c.type] >= want[c.type]) continue
+		const by = allowedBy(inv, c)
+		const lim = options[by]?.limit
+		const copies = Math.min(c.limit ?? 2, req.size - out.length, lim ? lim - (optUsed.get(by) ?? 0) : 2)
+		if (copies <= 0) continue
+		used.add(c.name)
+		for (let k = 0; k < copies; k++) out.push(c.code)
+		have[c.type] += copies
+		if (lim) optUsed.set(by, (optUsed.get(by) ?? 0) + copies)
+	}
+	// top up with anything legal
+	for (const { c } of cands) {
+		if (out.length >= req.size) break
+		if (used.has(c.name)) continue
+		const by = allowedBy(inv, c)
+		const lim = options[by]?.limit
+		if (lim && (optUsed.get(by) ?? 0) >= lim) continue
+		used.add(c.name)
+		const copies = Math.min(c.limit ?? 2, req.size - out.length, lim ? lim - (optUsed.get(by) ?? 0) : 2)
+		for (let k = 0; k < copies; k++) out.push(c.code)
+		if (lim) optUsed.set(by, (optUsed.get(by) ?? 0) + copies)
+	}
+	for (const alts of req.cards) {
+		const code = alts.find((a) => PCARDS[a]) ?? alts[0]
+		out.push(code)
+	}
+	for (let k = 0; k < req.random; k++) out.push(weakness)
+	return out
+}

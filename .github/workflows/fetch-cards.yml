@@ -1,0 +1,30 @@
+# Refreshes the card data every Monday from ArkhamDB's card JSON and the ArkhamCards campaign guide data,
+# then rebuilds src/data/*.json. Run it now from Actions → Fetch cards.
+name: Fetch cards
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 9 * * 1'
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: |
+          git clone --depth 1 https://github.com/Kamalisk/arkhamdb-json-data ../arkhamdb-json-data
+          git clone --depth 1 https://github.com/zzorba/arkham-cards-data ../arkham-cards-data
+      - run: npm run data
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add src/data
+          git diff --cached --quiet || { git commit -m "Fetch cards (ArkhamDB + ArkhamCards)"; git pull --rebase; git push; }

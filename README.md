@@ -1,0 +1,46 @@
+# Arkham Horror LCG — The Innsmouth Conspiracy
+
+An unofficial browser table for **Arkham Horror: The Card Game**, starting with *The Innsmouth Conspiracy*.
+Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer; turn your phone sideways).
+
+## What's in it
+
+- **Investigator Selection**: every investigator (parallel versions too), 1–4 on one device, a lead, and a difficulty.
+- **Deck builder**: class, level and cost filters, the legal card pool, your deck as cards with type tabs, the
+  investigator's deckbuilding rules (other-class limits, restrictions), XP, deck size and weaknesses, save/load,
+  history, deck stats and **import from ArkhamDB**. Every investigator starts with a legal starter deck.
+- **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
+  enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
+  every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.
+- **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
+  threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
+- **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final
+  skill against the difficulty, and SUCCESS or FAILURE.
+- Player cards: common text (fights, investigates, evades, resources, draws, clues, healing, skill boosts, uses,
+  allies soaking damage) runs by itself; anything else opens a "Do this by hand" window with tools.
+- Menu: undo, tools, scenario rules, save and quit. The game saves itself in the browser.
+
+## Running it
+
+```bash
+npm install
+npm run dev     # http://localhost:5173
+npm test        # rules tests (the bot plays whole games)
+npm run build
+```
+
+## Card data
+
+`src/data/player.json` and `src/data/tic.json` are built from
+[arkhamdb-json-data](https://github.com/Kamalisk/arkhamdb-json-data) and
+[arkham-cards-data](https://github.com/zzorba/arkham-cards-data) (campaign guide text):
+
+```bash
+git clone --depth 1 https://github.com/Kamalisk/arkhamdb-json-data ../arkhamdb-json-data
+git clone --depth 1 https://github.com/zzorba/arkham-cards-data ../arkham-cards-data
+npm run data
+```
+
+The *Fetch cards* workflow does this every Monday. Card pictures load from ArkhamDB.
+
+Arkham Horror: The Card Game is © Fantasy Flight Games. This is a fan project for people who own the game.
