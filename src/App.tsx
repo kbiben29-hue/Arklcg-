@@ -8,7 +8,7 @@ import { Home, InvSelect } from './ui/Select'
 import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
 import { Table } from './ui/Table'
-import { setAmbience, unlockAudio } from './ui/sound'
+import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
 type Screen = 'home' | 'select' | 'build' | 'intro' | 'play'
@@ -24,7 +24,14 @@ export default function App() {
 	const [history, setHistory] = useState<Game[]>(saved?.history ?? [])
 
 	useEffect(() => {
-		const tap = () => unlockAudio()
+		const tap = (e: Event) => {
+			unlockAudio()
+			if (e.type !== 'pointerdown') return
+			const el = (e.target as HTMLElement | null)?.closest?.('button, .btn, .card, .hand-card, .art, [role="button"]')
+			if (!el) return
+			if (el.matches('button, .btn')) play((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true' ? 'dull' : 'tap')
+			else play('flick')
+		}
 		window.addEventListener('pointerdown', tap, true)
 		window.addEventListener('keydown', tap, true)
 		return () => {

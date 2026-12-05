@@ -35,6 +35,9 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `play(sfx)`, heartbeat. Starts on the first tap; on/off saved as `ark.sound`. `src/ui/fx.tsx` — `useGameFx` diffs
   the previous and next game and fires sounds + screen effects (shake, red hit flash, horror ink flicker, rising tide,
   dread vignette); revealed enemies loom in (`.creep.enemy`) before their text appears.
+  Tactile sounds: App.tsx plays `tap`/`dull`/`flick` on every button or card press; `useGameFx` adds card draws
+  (`swish`), plays (`slap`), commits (`slide`), resources (`coin`), moves (`steps`, splashing when flooded), evades,
+  hits, keys, page turns and the SUCCESS/FAILURE `stamp` (the CSS stamp lands 0.7 s after the token, with the sound).
 - `src/store.ts` — decks, party and the game in progress in localStorage (with undo history).
 
 ## Hard rules

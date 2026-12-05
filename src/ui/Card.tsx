@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { play } from './sound'
 import { PCARDS, card, img } from '../data/data'
 
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
@@ -174,6 +175,7 @@ export function Art({
 // ---------------------------------------------------------------- hold to read
 let zoomSetter: ((z: { code: string; back: boolean } | null) => void) | null = null
 export function openZoom(code: string, back = false) {
+	if (zoomSetter) play('swish')
 	zoomSetter?.({ code, back })
 }
 export function ZoomLayer() {

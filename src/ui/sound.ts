@@ -405,13 +405,112 @@ const SFX = {
 		tone(c, o, { f: 329.6, to: 311, type: 'triangle', t, a: 0.05, hold: 0.3, rel: 1.4, peak: 0.18 })
 	},
 	success(c: AudioContext, t: number) {
+		SFX.stamp(c, t)
 		const o = out(c, 0.45, 0.6)
-		for (const f of [146.8, 220, 293.7]) tone(c, o, { f, t, a: 0.3, hold: 0.4, rel: 1.4, peak: 0.25, type: 'triangle' })
+		for (const f of [146.8, 220, 293.7, 370]) tone(c, o, { f, t: t + 0.08, a: 0.25, hold: 0.4, rel: 1.6, peak: 0.22, type: 'triangle' })
+		bellAt(c, out(c, 0.35, 0.8), 1174.7, t + 0.15, 1.6, 0.08)
+		bellAt(c, out(c, 0.3, 0.8), 1760, t + 0.3, 1.4, 0.06)
 	},
 	fail(c: AudioContext, t: number) {
+		SFX.stamp(c, t)
 		const o = out(c, 0.5, 0.5)
-		tone(c, o, { f: 196, to: 174.6, type: 'sawtooth', t, a: 0.05, hold: 0.3, rel: 1.3, peak: 0.25, lp: 700 })
-		tone(c, o, { f: 233, to: 207.7, type: 'sawtooth', t, a: 0.05, hold: 0.3, rel: 1.3, peak: 0.2, lp: 700 })
+		tone(c, o, { f: 196, to: 174.6, type: 'sawtooth', t: t + 0.08, a: 0.05, hold: 0.3, rel: 1.3, peak: 0.25, lp: 700 })
+		tone(c, o, { f: 233, to: 207.7, type: 'sawtooth', t: t + 0.08, a: 0.05, hold: 0.3, rel: 1.3, peak: 0.2, lp: 700 })
+		tone(c, o, { f: 55, to: 41, t: t + 0.08, a: 0.02, rel: 1.2, peak: 0.4 })
+	},
+	// ---- tactile: the feel of wood, card stock, brass and paper
+	/** a button pressed: a soft wooden click with a little body */
+	tap(c: AudioContext, t: number) {
+		const o = out(c, 0.55, 0.08)
+		noise(c, o, { t, a: 0.001, rel: 0.025, peak: 0.45, f: rnd(1800, 2300), q: 2.5 })
+		tone(c, o, { f: rnd(300, 340), to: 180, t, a: 0.001, rel: 0.07, peak: 0.28, type: 'triangle', glide: 0.05 })
+	},
+	/** a disabled button: a dull muffled knock */
+	dull(c: AudioContext, t: number) {
+		const o = out(c, 0.5, 0.05)
+		tone(c, o, { f: 120, to: 80, t, a: 0.002, rel: 0.09, peak: 0.35, glide: 0.06 })
+		noise(c, o, { t, a: 0.001, rel: 0.03, peak: 0.2, type: 'lowpass', f: 500 })
+	},
+	/** a finger on card stock */
+	flick(c: AudioContext, t: number) {
+		const o = out(c, 0.5, 0.06, rnd(-0.3, 0.3))
+		noise(c, o, { t, a: 0.001, rel: 0.035, peak: 0.5, type: 'highpass', f: 3500 })
+		noise(c, o, { t: t + 0.01, a: 0.002, rel: 0.05, peak: 0.25, f: 1400, q: 1.5 })
+	},
+	/** a card drawn off the deck */
+	swish(c: AudioContext, t: number) {
+		const o = out(c, 0.5, 0.1, rnd(-0.4, 0.4))
+		noise(c, o, { t, a: 0.06, rel: 0.12, peak: 0.45, f: 1800, to: 5000, q: 1.2 })
+	},
+	/** a card played down onto the table */
+	slap(c: AudioContext, t: number) {
+		const o = out(c, 0.7, 0.12)
+		noise(c, o, { t, a: 0.03, rel: 0.03, peak: 0.25, f: 3000, to: 1500, q: 1 })
+		noise(c, o, { t: t + 0.06, a: 0.001, rel: 0.09, peak: 0.6, type: 'lowpass', f: 1600 })
+		tone(c, o, { f: 150, to: 70, t: t + 0.06, a: 0.001, rel: 0.12, peak: 0.4, glide: 0.08 })
+	},
+	/** a card slid across into a test */
+	slide(c: AudioContext, t: number) {
+		const o = out(c, 0.5, 0.15)
+		noise(c, o, { t, a: 0.12, hold: 0.05, rel: 0.12, peak: 0.35, f: 2500, to: 1200, q: 0.9 })
+		SFX.flick(c, t + 0.28)
+	},
+	/** resources: brass coins */
+	coin(c: AudioContext, t: number) {
+		const o = out(c, 0.45, 0.35, rnd(-0.3, 0.3))
+		for (const [f, d] of [[2093, 0], [2637, 0.004], [3520, 0.002]] as const) tone(c, o, { f: f * rnd(0.98, 1.02), t: t + d, a: 0.001, rel: 0.35, peak: 0.12 })
+		tone(c, o, { f: 2349, t: t + 0.07, a: 0.001, rel: 0.25, peak: 0.08 })
+		noise(c, o, { t, a: 0.001, rel: 0.02, peak: 0.3, f: 5000, q: 2 })
+	},
+	/** footsteps on stone, splashing if the floor is wet */
+	steps(c: AudioContext, t: number, wet = 0) {
+		for (let i = 0; i < 3; i++) {
+			const s = t + i * 0.32
+			const o = out(c, 0.55 - i * 0.08, 0.35, i % 2 ? 0.25 : -0.25)
+			noise(c, o, { t: s, a: 0.005, rel: 0.1, peak: 0.6, type: 'lowpass', f: 700 })
+			tone(c, o, { f: 90, to: 60, t: s, a: 0.002, rel: 0.1, peak: 0.35, glide: 0.08 })
+			if (wet) {
+				noise(c, o, { t: s + 0.01, a: 0.02, rel: 0.2, peak: 0.25 * wet, f: 1800, to: 900, q: 1.5 })
+				for (let k = 0; k < 3; k++) tone(c, o, { f: rnd(400, 800), to: rnd(1200, 2000), t: s + rnd(0.02, 0.15), a: 0.003, rel: 0.04, peak: 0.12 * wet, glide: 0.04 })
+			}
+		}
+	},
+	/** a parchment page turned */
+	page(c: AudioContext, t: number) {
+		const o = out(c, 0.45, 0.15)
+		noise(c, o, { t, a: 0.08, hold: 0.05, rel: 0.15, peak: 0.3, f: 1200, to: 4200, q: 0.8, trem: 40 })
+		noise(c, o, { t: t + 0.25, a: 0.002, rel: 0.06, peak: 0.25, type: 'lowpass', f: 1200 })
+	},
+	/** dodging past: a rush of air */
+	whoosh(c: AudioContext, t: number) {
+		const o = out(c, 0.6, 0.25)
+		noise(c, o, { t, a: 0.15, rel: 0.25, peak: 0.6, f: 400, to: 2400, q: 2 })
+	},
+	/** a strike landing on flesh */
+	hit(c: AudioContext, t: number) {
+		const o = out(c, 0.9, 0.2)
+		noise(c, o, { t, a: 0.001, rel: 0.06, peak: 0.7, f: 2500, q: 0.8 })
+		tone(c, o, { f: 180, to: 50, t, a: 0.002, rel: 0.3, peak: 0.8, glide: 0.2 })
+		noise(c, o, { t: t + 0.02, a: 0.01, rel: 0.25, peak: 0.4, brown: true, type: 'lowpass', f: 800 })
+	},
+	/** the SUCCESS / FAILURE stamp coming down */
+	stamp(c: AudioContext, t: number) {
+		const o = out(c, 0.9, 0.2)
+		tone(c, o, { f: 110, to: 45, t, a: 0.002, rel: 0.25, peak: 0.9, glide: 0.15 })
+		noise(c, o, { t, a: 0.001, rel: 0.08, peak: 0.7, type: 'lowpass', f: 2200 })
+		noise(c, o, { t, a: 0.001, rel: 0.02, peak: 0.4, type: 'highpass', f: 4000 })
+	},
+	/** turn ends: an hourglass set down */
+	endTurn(c: AudioContext, t: number) {
+		const o = out(c, 0.6, 0.3)
+		tone(c, o, { f: 196, to: 98, t, a: 0.002, rel: 0.35, peak: 0.35, type: 'triangle', glide: 0.2 })
+		noise(c, o, { t: t + 0.05, a: 0.2, rel: 0.5, peak: 0.12, type: 'highpass', f: 5000 })
+	},
+	/** a key picked up */
+	key(c: AudioContext, t: number) {
+		const o = out(c, 0.5, 0.5)
+		bellAt(c, o, 1975, t, 0.8, 0.1)
+		SFX.coin(c, t + 0.08)
 	},
 	tick(c: AudioContext, t: number) {
 		const o = out(c, 0.7, 0.5)

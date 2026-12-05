@@ -133,12 +133,50 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 		}
 		if (clue) play('paper')
 
+		// the feel of the table: cards, coins, footsteps
+		let drawn = 0
+		let played = 0
+		let coins = 0
+		let keys = 0
+		g.invs.forEach((i, k) => {
+			const o = a.invs[k]
+			if (!o) return
+			const oldHand = new Set(o.hand.map((c) => c.uid))
+			const newHand = new Set(i.hand.map((c) => c.uid))
+			drawn += i.hand.filter((c) => !oldHand.has(c.uid) && !o.play.some((x) => x.uid === c.uid)).length
+			const left = o.hand.filter((c) => !newHand.has(c.uid))
+			const committedNow = new Set((g.test?.committed ?? []).map((c) => c.uid))
+			played += left.filter((c) => !committedNow.has(c.uid)).length
+			coins += Math.max(0, i.resources - o.resources)
+			keys += Math.max(0, i.keys.length - o.keys.length)
+			if (i.loc && o.loc && i.loc !== o.loc) {
+				const l = g.locs.find((x) => x.id === i.loc)
+				play('steps', 0, l?.flood ?? 0)
+			}
+			if (i.turnDone && !o.turnDone && !i.defeated && !i.resigned) play('endTurn')
+		})
+		for (let n = 0; n < Math.min(drawn, 4); n++) play('swish', n * 0.12)
+		if (played) play('slap', 0.05)
+		for (let n = 0; n < Math.min(coins, 3); n++) play('coin', n * 0.09)
+		if (keys) play('key')
+		if ((g.test?.committed.length ?? 0) > (a.test?.committed.length ?? 0) && a.test) play('slide')
+
+		// evading: engaged enemy slips away exhausted
+		const evaded = g.enemies.some((e) => {
+			const o = a.enemies.find((x) => x.uid === e.uid)
+			return o && o.engaged != null && e.engaged == null && e.exhausted && !o.exhausted
+		})
+		if (evaded) play('whoosh')
+
+		// a notice or story page closed
+		if (ap?.kind === 'notice' && !newNotice && p !== ap) play('page')
+
 		// enemies hurt
 		const hurt = g.enemies.some((e) => {
 			const o = a.enemies.find((x) => x.uid === e.uid)
 			return o && e.damage > o.damage
 		})
-		if (hurt && !dmg) play('thud')
+		if (hurt) play('hit', 0.05)
 
 		// floods rise
 		const floodUp = g.locs.some((l) => l.flood > (a.locs.find((x) => x.id === l.id)?.flood ?? 0))
@@ -161,7 +199,7 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				flash('dread', 1600)
 				shake(8)
 			}
-			if (g.test!.success != null) play(g.test!.success ? 'success' : 'fail', 1.0)
+			if (g.test!.success != null) play(g.test!.success ? 'success' : 'fail', 0.75)
 		}
 
 		if (g.over && !a.over) {
