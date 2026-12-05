@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { PCARDS } from './data/data'
-import { starterDeck, type Deck } from './data/decks'
-import { apply, newGame, weaknessPool, type Game, type Intent } from './engine/engine'
-import { clearGame, deckById, loadParty, loadSaved, saveDeck, saveGame, saveParty, uid, type Party } from './store'
+import type { Deck } from './data/decks'
+import { apply, newGame, type Game, type Intent } from './engine/engine'
+import { clearGame, deckById, deleteDeck, loadParty, loadSaved, saveGame, saveParty, type Party } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
@@ -12,30 +11,13 @@ import { Table } from './ui/Table'
 
 type Screen = 'home' | 'select' | 'build' | 'intro' | 'play'
 
-/** Makes sure every party member has a deck (a starter deck if none). */
-export function ensureDecks(p: Party): Party {
-	const members = p.members.map((m) => {
-		if (m.deck && deckById(m.deck)) return m
-		const inv = PCARDS[m.code]
-		const pool = weaknessPool()
-		const d: Deck = {
-			id: uid(),
-			name: `${inv.name} starter deck`,
-			inv: m.code,
-			cards: starterDeck(inv, pool[Math.floor(Math.random() * pool.length)]),
-			updated: Date.now(),
-		}
-		saveDeck(d)
-		return { ...m, deck: d.id }
-	})
-	return { ...p, members }
-}
-
 export default function App() {
 	const saved = loadSaved()
 	const [screen, setScreen] = useState<Screen>('home')
 	const [party, setPartyState] = useState<Party>(loadParty())
 	const [editing, setEditing] = useState(0)
+	const [pendingDelete, setPendingDelete] = useState<Deck | null>(null)
+	const [deleteError, setDeleteError] = useState(false)
 	const [game, setGame] = useState<Game | null>(saved?.game ?? null)
 	const [history, setHistory] = useState<Game[]>(saved?.history ?? [])
 
@@ -46,14 +28,44 @@ export default function App() {
 	useEffect(() => {
 		if (game && screen === 'play') saveGame({ party, game, history: history.slice(-15), updated: Date.now() })
 	}, [game, history, party, screen])
+	useEffect(() => {
+		if (!pendingDelete) return
+		const dismiss = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return
+			event.stopImmediatePropagation()
+			setPendingDelete(null)
+		}
+		window.addEventListener('keydown', dismiss, true)
+		return () => window.removeEventListener('keydown', dismiss, true)
+	}, [pendingDelete])
+
+	const requestDelete = (deck: Deck) => {
+		setDeleteError(false)
+		setPendingDelete(deck)
+	}
+	const confirmDelete = () => {
+		if (!pendingDelete) return
+		if (!deleteDeck(pendingDelete.id)) {
+			setDeleteError(true)
+			return
+		}
+		setParty({
+			...party,
+			members: party.members.map((m) => (m.deck === pendingDelete.id ? { ...m, deck: null } : m)),
+		})
+		setPendingDelete(null)
+	}
 
 	const start = () => {
-		const p = ensureDecks(party)
-		setParty(p)
-		const ordered = [...p.members.slice(p.lead), ...p.members.slice(0, p.lead)]
+		const ordered = [...party.members.slice(party.lead), ...party.members.slice(0, party.lead)]
+		const investigators = ordered.flatMap((m) => {
+			const deck = deckById(m.deck)
+			return deck ? [{ code: m.code, deck: deck.cards }] : []
+		})
+		if (!investigators.length || investigators.length !== ordered.length) return
 		const g = newGame({
-			investigators: ordered.map((m) => ({ code: m.code, deck: deckById(m.deck)!.cards })),
-			difficulty: p.difficulty,
+			investigators,
+			difficulty: party.difficulty,
 			seed: Math.floor(Math.random() * 2 ** 31),
 		})
 		setGame(g)
@@ -92,9 +104,9 @@ export default function App() {
 			<InvSelect
 				party={party}
 				setParty={setParty}
+				onDeleteDeck={requestDelete}
 				onBack={() => setScreen('home')}
 				onBuild={(i) => {
-					setParty(ensureDecks(party))
 					setEditing(i)
 					setScreen('build')
 				}}
@@ -105,6 +117,7 @@ export default function App() {
 			<Builder
 				party={party}
 				setParty={setParty}
+				onDeleteDeck={requestDelete}
 				editing={editing}
 				setEditing={setEditing}
 				onBack={() => setScreen('select')}
@@ -132,6 +145,19 @@ export default function App() {
 		<Stage className={screen === 'play' || screen === 'home' ? 'sky' : 'tentacles'}>
 			{body}
 			<ZoomLayer />
+			{pendingDelete && (
+				<div className="overlay" style={{ zIndex: 100 }} onClick={() => setPendingDelete(null)}>
+					<div className="frame pop" role="alertdialog" aria-modal="true" aria-labelledby="delete-deck-title" style={{ position: 'relative', width: 430, padding: 22 }} onClick={(event) => event.stopPropagation()}>
+						<div className="title gold" id="delete-deck-title" style={{ fontSize: 22 }}>Delete “{pendingDelete.name}”?</div>
+						<p>This removes the deck from your saved decks.</p>
+						{deleteError && <p role="alert">Could not delete the deck. Try again.</p>}
+						<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+							<button className="btn" autoFocus onClick={() => setPendingDelete(null)}>Cancel</button>
+							<button className="btn" onClick={confirmDelete}>Delete deck</button>
+						</div>
+					</div>
+				</div>
+			)}
 		</Stage>
 	)
 }

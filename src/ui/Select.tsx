@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { CLASSES, GUIDE, INVESTIGATORS, PCARDS, type Cls } from '../data/data'
 import type { Difficulty } from '../engine/types'
-import { deckById, deleteDeck, type Party } from '../store'
+import type { Deck } from '../data/decks'
+import { deckById, type Party } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
@@ -75,7 +76,7 @@ function Portrait({ code, size = 96, picked, onTap }: { code: string; size?: num
 	)
 }
 
-export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; setParty: (p: Party) => void; onBack: () => void; onBuild: (i: number) => void }) {
+export function InvSelect({ party, setParty, onBack, onBuild, onDeleteDeck }: { party: Party; setParty: (p: Party) => void; onBack: () => void; onBuild: (i: number) => void; onDeleteDeck: (deck: Deck) => void }) {
 	const all = useInvestigators()
 	const [cls, setCls] = useState<Cls | 'all'>('all')
 	const [q, setQ] = useState('')
@@ -84,15 +85,6 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 		const has = party.members.findIndex((m) => m.code === code)
 		if (has >= 0) setParty({ ...party, members: party.members.filter((_, i) => i !== has), lead: 0 })
 		else if (party.members.length < 4) setParty({ ...party, members: [...party.members, { code, deck: null }] })
-	}
-	const removeDeck = (id: string | null) => {
-		const deck = deckById(id)
-		if (!deck || !confirm(`Delete “${deck.name}” from your saved decks?`)) return
-		if (!deleteDeck(deck.id)) {
-			alert('Could not delete the deck.')
-			return
-		}
-		setParty({ ...party, members: party.members.map((m) => (m.deck === deck.id ? { ...m, deck: null } : m)) })
 	}
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
@@ -128,31 +120,35 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 				<div className="flourish" />
 				<div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
 					{!party.members.length && <div className="muted" style={{ textAlign: 'center', marginTop: 30 }}>Tap an investigator to add them. Hold to read their card.</div>}
-					{party.members.map((m, i) => (
-						<div key={m.code} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 6, border: '1px solid #2b2e2e', background: '#ffffff08' }}>
-							<Art code={m.code} crop={CROP.portrait} style={{ width: 48, height: 54, borderRadius: 3 }} />
-							<div style={{ flex: 1 }}>
-								<div style={{ fontSize: 17 }}>{PCARDS[m.code].name}</div>
-								<div style={{ fontSize: 13 }} className={party.lead === i ? 'gold' : 'muted'}>
-									{party.lead === i ? 'Lead investigator' : <span style={{ cursor: 'pointer' }} onClick={() => setParty({ ...party, lead: i })}>Make lead</span>}
+					{party.members.map((m, i) => {
+						const deck = deckById(m.deck)
+						return (
+							<div key={m.code} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 6, border: '1px solid #2b2e2e', background: '#ffffff08' }}>
+								<Art code={m.code} crop={CROP.portrait} style={{ width: 48, height: 54, borderRadius: 3 }} />
+								<div style={{ flex: 1, minWidth: 0 }}>
+									<div style={{ fontSize: 17 }}>{PCARDS[m.code].name}</div>
+									<div style={{ fontSize: 13 }} className={party.lead === i ? 'gold' : 'muted'}>
+										{party.lead === i ? 'Lead investigator' : <span style={{ cursor: 'pointer' }} onClick={() => setParty({ ...party, lead: i })}>Make lead</span>}
+									</div>
+									<div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={deck?.name}>{deck?.name ?? 'No deck selected'}</div>
+								</div>
+								<div style={{ display: 'grid', gap: 4 }}>
+									<button className="btn small" onClick={() => onBuild(i)}>
+										Deck
+									</button>
+									<button
+										className="btn small"
+										style={{ fontSize: 13, whiteSpace: 'nowrap' }}
+										disabled={!deck}
+										aria-label={`Delete deck for ${PCARDS[m.code].name}`}
+										onClick={() => deck && onDeleteDeck(deck)}
+									>
+										Delete deck
+									</button>
 								</div>
 							</div>
-							<div style={{ display: 'grid', gap: 4 }}>
-								<button className="btn small" onClick={() => onBuild(i)}>
-									Deck
-								</button>
-								<button
-									className="btn small"
-									style={{ fontSize: 13, whiteSpace: 'nowrap' }}
-									disabled={!deckById(m.deck)}
-									aria-label={`Delete deck for ${PCARDS[m.code].name}`}
-									onClick={() => removeDeck(m.deck)}
-								>
-									Delete deck
-								</button>
-							</div>
-						</div>
-					))}
+						)
+					})}
 				</div>
 				<div className="grp">DIFFICULTY</div>
 				<div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>

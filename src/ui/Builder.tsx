@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CLASSES, PCARDS, requirements, type PCard } from '../data/data'
 import { allowedBy, check, pool, starterDeck, type Deck } from '../data/decks'
 import { weaknessPool } from '../engine/engine'
-import { deckById, deleteDeck, loadDecks, loadHistory, pushHistory, saveDeck, uid, type Party } from '../store'
+import { deckById, loadDecks, loadHistory, pushHistory, saveDeck, uid, type Party } from '../store'
 import { Art, CardView, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
@@ -52,6 +52,7 @@ export function Builder({
 	setEditing,
 	onBack,
 	onStart,
+	onDeleteDeck,
 }: {
 	party: Party
 	setParty: (p: Party) => void
@@ -59,17 +60,16 @@ export function Builder({
 	setEditing: (i: number) => void
 	onBack: () => void
 	onStart: () => void
+	onDeleteDeck: (deck: Deck) => void
 }) {
 	const member = party.members[editing]
 	const inv = PCARDS[member.code]
-	const [deck, setDeck] = useState<Deck>(() => deckById(member.deck)!)
-	useEffect(() => {
-		const d = deckById(party.members[editing].deck)
-		if (d) setDeck(d)
-	}, [editing, party.members])
+	const [editedDeck, setDeck] = useState<Deck | null>(null)
+	const deck = editedDeck?.id === member.deck ? editedDeck : deckById(member.deck)
+	const cards = useMemo(() => deck?.cards ?? [], [deck])
 	const req = requirements(inv)
 	const reqCodes = useMemo(() => new Set(req.cards.flat()), [inv.code])
-	const ck = check(inv, deck.cards)
+	const ck = check(inv, cards)
 	const [classes, setClasses] = useState<string[]>([])
 	const [levels, setLevels] = useState<number[]>([])
 	const [costs, setCosts] = useState<number[]>([])
@@ -90,7 +90,7 @@ export function Builder({
 	const [importText, setImportText] = useState('')
 	const [importMsg, setImportMsg] = useState('')
 
-	const isInvestigatorDeck = (d: Deck) => PCARDS[d.inv]?.code === inv.code
+	const savedDecks = modal === 'load' ? loadDecks().filter((d) => PCARDS[d.inv]?.code === inv.code) : []
 	const selectDeck = (d: Deck) => {
 		setParty({ ...party, members: party.members.map((m, i) => (i === editing ? { ...m, deck: d.id } : m)) })
 		setDeck(d)
@@ -107,35 +107,19 @@ export function Builder({
 		}
 		return saveDeck(d) ? d : null
 	}
-	const removeSavedDeck = (d: Deck) => {
-		if (!confirm(`Delete “${d.name}” from your saved decks?`)) return
-		const inUse = party.members.some((m) => m.deck === d.id)
-		const replacement = inUse
-			? loadDecks().find((other) => other.id !== d.id && isInvestigatorDeck(other)) ?? newStarterDeck()
-			: null
-		if ((inUse && !replacement) || !deleteDeck(d.id)) {
-			setImportMsg('Could not delete the deck.')
-			return
-		}
-		if (replacement) {
-			setParty({ ...party, members: party.members.map((m) => (m.deck === d.id ? { ...m, deck: replacement.id } : m)) })
-			if (deck.id === d.id) setDeck(replacement)
-		}
-		setImportMsg(replacement ? `Deleted “${d.name}”. Now using “${replacement.name}”.` : `Deleted “${d.name}”.`)
-	}
-
-	const update = (cards: string[]) => {
-		pushHistory(deck.id, deck.cards)
-		const d = { ...deck, cards, updated: Date.now() }
+	const update = (nextCards: string[]) => {
+		if (!deck) return
+		pushHistory(deck.id, cards)
+		const d = { ...deck, cards: nextCards, updated: Date.now() }
 		setDeck(d)
 		saveDeck(d)
 	}
 	const counts = useMemo(() => {
 		const m = new Map<string, number>()
-		for (const c of deck.cards) m.set(c, (m.get(c) ?? 0) + 1)
+		for (const c of cards) m.set(c, (m.get(c) ?? 0) + 1)
 		return m
-	}, [deck.cards])
-	const byName = (c: PCard) => deck.cards.filter((x) => PCARDS[x]?.name === c.name && (PCARDS[x]?.xp ?? 0) === (c.xp ?? 0)).length
+	}, [cards])
+	const byName = (c: PCard) => cards.filter((x) => PCARDS[x]?.name === c.name && (PCARDS[x]?.xp ?? 0) === (c.xp ?? 0)).length
 
 	const allPool = useMemo(() => pool(inv), [inv.code])
 	const shown = allPool
@@ -145,15 +129,16 @@ export function Builder({
 		.filter((c) => !q || (c.name + ' ' + (c.traits ?? '') + ' ' + (c.text ?? '')).toLowerCase().includes(q.toLowerCase()))
 		.sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0) || a.name.localeCompare(b.name))
 	const add = (c: PCard) => {
+		if (!deck) return setModal('load')
 		const lim = c.limit ?? (c.exceptional ? 1 : 2)
 		if (byName(c) >= lim) return
 		if ((c.xp ?? 0) > 0) return setImportMsg('')
-		update([...deck.cards, c.code])
+		update([...cards, c.code])
 	}
 	const remove = (code: string) => {
 		if (reqCodes.has(code) || PCARDS[code]?.subtype) return
-		const i = deck.cards.lastIndexOf(code)
-		if (i >= 0) update(deck.cards.filter((_, k) => k !== i))
+		const i = cards.lastIndexOf(code)
+		if (i >= 0) update(cards.filter((_, k) => k !== i))
 	}
 
 	const deckCards = [...counts.keys()]
@@ -203,6 +188,12 @@ export function Builder({
 
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
+			{!deck && (
+				<div className="frame" style={{ left: 520, top: 62, zIndex: 2, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
+					<span>No deck selected</span>
+					<button className="btn small" onClick={() => setModal('load')}>Choose deck</button>
+				</div>
+			)}
 			{/* top bar */}
 			<div className="frame" style={{ left: 0, top: 0, right: 0, height: 56, display: 'flex', alignItems: 'center', gap: 14, padding: '0 12px', borderRadius: 0 }}>
 				<ClassIcon cls={inv.cls} size={44} />
@@ -344,13 +335,13 @@ export function Builder({
 
 			{/* bottom */}
 			<div style={{ position: 'absolute', left: 14, top: 616, display: 'flex', gap: 10 }}>
-				<button className="btn" style={{ width: 118 }} onClick={() => (saveDeck(deck), setImportMsg('Deck saved.'), setModal('load'))}>
+				<button className="btn" style={{ width: 118 }} disabled={!deck} onClick={() => deck && (saveDeck(deck), setImportMsg('Deck saved.'), setModal('load'))}>
 					Save Deck
 				</button>
 				<button className="btn" style={{ width: 118 }} onClick={() => setModal('load')}>
 					Load Deck
 				</button>
-				<button className="btn" style={{ width: 118 }} onClick={() => setModal('history')}>
+				<button className="btn" style={{ width: 118 }} disabled={!deck} onClick={() => setModal('history')}>
 					History
 				</button>
 			</div>
@@ -380,8 +371,9 @@ export function Builder({
 				</button>
 				<button
 					className="btn"
+					disabled={!deck}
 					onClick={() => {
-						if (confirm('Remove every card except the required ones?')) update(deck.cards.filter((c) => reqCodes.has(c) || PCARDS[c]?.subtype))
+						if (deck && confirm('Remove every card except the required ones?')) update(cards.filter((c) => reqCodes.has(c) || PCARDS[c]?.subtype))
 					}}
 				>
 					Clear Deck
@@ -408,35 +400,35 @@ export function Builder({
 									const c = d && check(PCARDS[m.code], d.cards)
 									return (
 										<div key={m.code} style={{ marginTop: 10 }}>
-											<b>{PCARDS[m.code].name}</b>: {c?.ok ? <span className="gold">valid</span> : c?.errors.map((e) => <div key={e}>• {e}</div>)}
+											<b>{PCARDS[m.code].name}</b>: {!c ? 'No deck selected' : c.ok ? <span className="gold">valid</span> : c.errors.map((e) => <div key={e}>• {e}</div>)}
 										</div>
 									)
 								})}
 							</>
 						)}
-						{modal === 'stats' && <Stats cards={deck.cards} />}
+						{modal === 'stats' && <Stats cards={cards} />}
 						{modal === 'load' && (
 							<>
 								<div className="title gold" style={{ fontSize: 22 }}>
 									Decks for {inv.name}
 								</div>
 								{importMsg && <div className="gold">{importMsg}</div>}
+								{!savedDecks.length && <div className="muted">No saved decks for this investigator.</div>}
 								<div className="scroll" style={{ maxHeight: 260, marginTop: 8 }}>
-									{loadDecks()
-										.filter(isInvestigatorDeck)
+									{savedDecks
 										.map((d) => (
 											<div key={d.id} className="pool-row">
 												<div style={{ flex: 1 }}>
 													<div className="nm">{d.name}</div>
 													<div className="sub">
 														{check(inv, d.cards).count} cards · {new Date(d.updated).toLocaleString()}
-														{d.id === deck.id ? ' · in use' : ''}
+														{d.id === deck?.id ? ' · in use' : ''}
 													</div>
 												</div>
-												<button className="btn small" onClick={() => selectDeck(d)} disabled={d.id === deck.id}>
+												<button className="btn small" onClick={() => selectDeck(d)} disabled={d.id === deck?.id}>
 													Load
 												</button>
-												<button className="btn small" aria-label={`Delete ${d.name}`} onClick={() => removeSavedDeck(d)}>
+												<button className="btn small" aria-label={`Delete ${d.name}`} onClick={() => onDeleteDeck(d)}>
 													Delete
 												</button>
 											</div>
@@ -455,7 +447,9 @@ export function Builder({
 									</button>
 									<button
 										className="btn small"
+										disabled={!deck}
 										onClick={() => {
+											if (!deck) return
 											const name = prompt('Deck name', deck.name)
 											if (name) {
 												const d = { ...deck, name }
@@ -481,7 +475,7 @@ export function Builder({
 								</div>
 							</>
 						)}
-						{modal === 'history' && (
+						{modal === 'history' && deck && (
 							<>
 								<div className="title gold" style={{ fontSize: 22 }}>
 									History
@@ -489,8 +483,8 @@ export function Builder({
 								<div className="muted">Tap an earlier version to go back to it.</div>
 								<div className="scroll" style={{ maxHeight: 420, marginTop: 8 }}>
 									{loadHistory(deck.id).map((h, k) => {
-										const added = h.filter((c) => !deck.cards.includes(c))
-										const removed = deck.cards.filter((c) => !h.includes(c))
+										const added = h.filter((c) => !cards.includes(c))
+										const removed = cards.filter((c) => !h.includes(c))
 										return (
 											<div key={k} className="pool-row" onClick={() => (update(h), setModal(null))}>
 												<div className="sub">
