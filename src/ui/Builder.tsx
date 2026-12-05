@@ -1,3 +1,4 @@
+import { upgradeCost } from '../campaign/guide'
 import { useEffect, useMemo, useState } from 'react'
 import { CLASSES, PCARDS, requirements, type PCard } from '../data/data'
 import { allowedBy, check, pool, starterDeck, type Deck } from '../data/decks'
@@ -53,6 +54,8 @@ export function Builder({
 	onBack,
 	onStart,
 	onDeleteDeck,
+	upgrade,
+	startLabel = 'Start Scenario',
 }: {
 	party: Party
 	setParty: (p: Party) => void
@@ -61,6 +64,9 @@ export function Builder({
 	onBack: () => void
 	onStart: () => void
 	onDeleteDeck: (deck: Deck) => void
+	/** campaign upgrades: experience to spend and the deck before this upgrade */
+	upgrade?: { budget: number; before: string[] }
+	startLabel?: string
 }) {
 	const member = party.members[editing]
 	const inv = PCARDS[member.code]
@@ -69,7 +75,10 @@ export function Builder({
 	const cards = useMemo(() => deck?.cards ?? [], [deck])
 	const req = requirements(inv)
 	const reqCodes = useMemo(() => new Set(req.cards.flat()), [inv.code])
-	const ck = check(inv, cards)
+	const ck = check(inv, cards, deck?.choices ?? {}, upgrade ? 999 : 0)
+	const costOf = (next: string[]) => (upgrade ? upgradeCost(upgrade.before, next, (c) => PCARDS[c] && { name: PCARDS[c].name, xp: PCARDS[c].xp, free: !!PCARDS[c].subtype || !!PCARDS[c].story }) : 0)
+	const spent = costOf(cards)
+	const deckNow = cards
 	const [classes, setClasses] = useState<string[]>([])
 	const [levels, setLevels] = useState<number[]>([])
 	const [costs, setCosts] = useState<number[]>([])
@@ -132,7 +141,8 @@ export function Builder({
 		if (!deck) return setModal('load')
 		const lim = c.limit ?? (c.exceptional ? 1 : 2)
 		if (byName(c) >= lim) return
-		if ((c.xp ?? 0) > 0) return setImportMsg('')
+		if ((c.xp ?? 0) > 0 && !upgrade) return setImportMsg('')
+		if (upgrade && costOf([...cards, c.code]) > upgrade.budget) return
 		update([...cards, c.code])
 	}
 	const remove = (code: string) => {
@@ -152,7 +162,7 @@ export function Builder({
 
 	const allValid = party.members.every((m) => {
 		const d = deckById(m.deck)
-		return d && check(PCARDS[m.code], d.cards).ok
+		return d && check(PCARDS[m.code], d.cards, d.choices ?? {}, upgrade ? 999 : 0).ok
 	})
 	const notRule = (inv.options ?? []).find((o) => o.not)
 	const groups: [string, PCard[]][] = focusDeck
@@ -211,8 +221,8 @@ export function Builder({
 					</span>
 				))}
 				<div style={{ flex: 1 }} />
-				<span style={{ fontSize: 18 }}>0 XP remaining</span>
-				<span style={{ fontSize: 18, marginLeft: 26 }}>{ck.xp} XP spent</span>
+				<span style={{ fontSize: 18 }} className={upgrade ? 'gold' : undefined}>{upgrade ? upgrade.budget - spent : 0} XP remaining</span>
+				<span style={{ fontSize: 18, marginLeft: 26 }}>{upgrade ? spent : ck.xp} XP spent</span>
 				<span className="gold" style={{ fontSize: 18, marginLeft: 26 }}>
 					{ck.count} of {ck.size} cards
 				</span>
@@ -283,7 +293,7 @@ export function Builder({
 										key={c.code}
 										c={c}
 										n={focusDeck ? counts.get(c.code) : byName(c) || undefined}
-										dim={!focusDeck && ((c.xp ?? 0) > 0 || byName(c) >= (c.limit ?? (c.exceptional ? 1 : 2)))}
+										dim={!focusDeck && (((c.xp ?? 0) > 0 && (!upgrade || costOf([...deckNow, c.code]) > upgrade.budget)) || byName(c) >= (c.limit ?? (c.exceptional ? 1 : 2)))}
 										onTap={() => (focusDeck ? remove(c.code) : add(c))}
 									/>
 								))}
@@ -384,7 +394,7 @@ export function Builder({
 				style={{ position: 'absolute', right: 14, top: 664, width: 300, fontSize: 18 }}
 				onClick={() => (allValid ? onStart() : setModal('errors'))}
 			>
-				Start Scenario
+				{startLabel}
 			</button>
 
 			{modal && (

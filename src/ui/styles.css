@@ -620,3 +620,12 @@ input.search:focus {
 	font-family: var(--title);
 	font-size: 14px;
 }
+
+/* big maps scroll (Devil Reef, the Old Innsmouth Road) */
+.map-scroll {
+	scrollbar-width: thin;
+	scrollbar-color: #8c734766 transparent;
+	-webkit-overflow-scrolling: touch;
+	border-radius: 6px;
+	box-shadow: inset 0 0 18px #000a;
+}

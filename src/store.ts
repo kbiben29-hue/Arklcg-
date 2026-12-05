@@ -12,6 +12,8 @@ export interface Saved {
 	game: Game
 	history: Game[]
 	updated: number
+	/** the game is a scenario of the campaign in progress */
+	campaign?: boolean
 }
 
 const read = <T,>(k: string, d: T): T => {
@@ -41,7 +43,11 @@ export const deckById = (id: string | null) => loadDecks().find((d) => d.id === 
 export const loadParty = (): Party => read<Party>('ark.party', { members: [], lead: 0, difficulty: 'standard' })
 export const saveParty = (p: Party) => write('ark.party', p)
 
-export const loadSaved = (): Saved | null => read<Saved | null>('ark.game', null)
+export const loadSaved = (): Saved | null => {
+	const s = read<Saved | null>('ark.game', null)
+	// games saved before the whole campaign was added can't be continued
+	return s && s.game?.v === 2 ? s : null
+}
 export function saveGame(s: Saved) {
 	if (!write('ark.game', s)) write('ark.game', { ...s, history: s.history.slice(-3) })
 }
@@ -56,3 +62,8 @@ export function pushHistory(deckId: string, cards: string[]) {
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
+
+// ---------------------------------------------------------------- the campaign
+import type { Campaign } from './campaign/guide'
+export const loadCampaign = (): Campaign | null => read<Campaign | null>('ark.campaign', null)
+export const saveCampaign = (c: Campaign | null) => write('ark.campaign', c)

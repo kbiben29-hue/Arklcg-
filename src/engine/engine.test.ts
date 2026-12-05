@@ -158,3 +158,37 @@ test('the turn stays open for free abilities after the last action', () => {
 	assert.equal(next.prompt?.kind, 'turn')
 	assert.equal(next.phase, 'investigation')
 })
+
+// ---------------------------------------------------------------- every scenario of the campaign
+import { SCENARIO_ORDER } from './engine'
+for (const scenario of SCENARIO_ORDER.filter((s) => s !== 'the_pit_of_despair')) {
+	test(`bot plays ${scenario} to the end`, (t) => {
+		let ends = 0
+		const runs = 8
+		for (let seed = 1; seed <= runs; seed++) {
+			const players = 1 + (seed % 4)
+			const r = rand(seed * 17 + players)
+			const invs = Array.from({ length: players }, (_, k) => INVESTIGATORS[(seed * 5 + k * 11) % INVESTIGATORS.length])
+			let g: Game
+			try {
+				g = newGame({
+					scenario,
+					investigators: invs.map((c) => ({ code: c.code, deck: starterDeck(c, weaknessPool()[seed % 6], seed) })),
+					difficulty: (['easy', 'standard', 'hard', 'expert'] as const)[seed % 4],
+					seed,
+				})
+			} catch (e) {
+				if ((e as Error).message.startsWith('Unknown scenario')) return t.skip('not written yet')
+				throw e
+			}
+			let moves = 0
+			while (!g.over && moves < 6000) {
+				assert.ok(g.prompt, `${scenario} seed ${seed}: stuck without a prompt (round ${g.round}, ${g.phase}) ${JSON.stringify(g.steps.slice(0, 3))}`)
+				g = apply(g, botMove(g, r))
+				moves++
+			}
+			if (g.over) ends++
+		}
+		assert.ok(ends >= runs - 2, `only ${ends} of ${runs} games of ${scenario} finished`)
+	})
+}
