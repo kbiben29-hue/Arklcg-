@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CLASSES, GUIDE, INVESTIGATORS, PCARDS, type Cls } from '../data/data'
 import type { Difficulty } from '../engine/types'
-import type { Deck } from '../data/decks'
-import { deckById, type Party } from '../store'
+import { deckById, deleteDeck, type Party } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
@@ -76,15 +75,31 @@ function Portrait({ code, size = 96, picked, onTap }: { code: string; size?: num
 	)
 }
 
-export function InvSelect({ party, setParty, onBack, onBuild, onDeleteDeck }: { party: Party; setParty: (p: Party) => void; onBack: () => void; onBuild: (i: number) => void; onDeleteDeck: (deck: Deck) => void }) {
+export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; setParty: (p: Party) => void; onBack: () => void; onBuild: (i: number) => void }) {
 	const all = useInvestigators()
 	const [cls, setCls] = useState<Cls | 'all'>('all')
 	const [q, setQ] = useState('')
+	const [deleteError, setDeleteError] = useState('')
 	const list = all.filter((c) => (cls === 'all' || c.cls === cls) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
+	const removeInvestigator = (index: number, deletedDeck?: string) => {
+		const members = party.members
+			.filter((_, i) => i !== index)
+			.map((m) => (m.deck === deletedDeck ? { ...m, deck: null } : m))
+		const lead = party.lead === index ? 0 : party.lead - Number(index < party.lead)
+		setParty({ ...party, members, lead })
+	}
 	const toggle = (code: string) => {
 		const has = party.members.findIndex((m) => m.code === code)
-		if (has >= 0) setParty({ ...party, members: party.members.filter((_, i) => i !== has), lead: 0 })
+		if (has >= 0) removeInvestigator(has)
 		else if (party.members.length < 4) setParty({ ...party, members: [...party.members, { code, deck: null }] })
+	}
+	const deleteAssignedDeck = (index: number, id: string) => {
+		if (!deleteDeck(id)) {
+			setDeleteError('Could not delete the deck. Try again.')
+			return
+		}
+		setDeleteError('')
+		removeInvestigator(index, id)
 	}
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
@@ -118,6 +133,7 @@ export function InvSelect({ party, setParty, onBack, onBuild, onDeleteDeck }: { 
 					Your Investigators
 				</div>
 				<div className="flourish" />
+				{deleteError && <div role="alert">{deleteError}</div>}
 				<div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
 					{!party.members.length && <div className="muted" style={{ textAlign: 'center', marginTop: 30 }}>Tap an investigator to add them. Hold to read their card.</div>}
 					{party.members.map((m, i) => {
@@ -136,15 +152,19 @@ export function InvSelect({ party, setParty, onBack, onBuild, onDeleteDeck }: { 
 									<button className="btn small" onClick={() => onBuild(i)}>
 										Deck
 									</button>
-									<button
-										className="btn small"
-										style={{ fontSize: 13, whiteSpace: 'nowrap' }}
-										disabled={!deck}
-										aria-label={`Delete deck for ${PCARDS[m.code].name}`}
-										onClick={() => deck && onDeleteDeck(deck)}
-									>
-										Delete deck
+									<button className="btn small" style={{ fontSize: 13 }} aria-label={`Remove ${PCARDS[m.code].name} from party`} onClick={() => removeInvestigator(i)}>
+										Remove
 									</button>
+									{deck && (
+										<button
+											className="btn small"
+											style={{ fontSize: 13, whiteSpace: 'nowrap' }}
+											aria-label={`Delete deck for ${PCARDS[m.code].name}`}
+											onClick={() => deleteAssignedDeck(i, deck.id)}
+										>
+											Delete deck
+										</button>
+									)}
 								</div>
 							</div>
 						)

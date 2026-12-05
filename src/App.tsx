@@ -104,7 +104,6 @@ export default function App() {
 			<InvSelect
 				party={party}
 				setParty={setParty}
-				onDeleteDeck={requestDelete}
 				onBack={() => setScreen('home')}
 				onBuild={(i) => {
 					setEditing(i)
