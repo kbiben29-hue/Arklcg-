@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
-import { HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
+import { FINAL, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { useStageWidth } from './Stage'
 
@@ -25,19 +25,27 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	// Atwood Farm at a blood-red sunset, and the bear in the fields
 	const farm = game.scenario === 'the_longest_night'
 	const rain = game.scenario === 'dawn_of_the_second_day' || house
-	const glow = farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
-	const bg = farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
+	// Day Three: thin sunlight after the rain, the effigy at The Crossroads hung with ribbons
+	const morning = game.scenario === 'dawn_of_the_final_day'
+	const glow = morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
+	const bg = morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
 	const face = farm ? NIGHT.ursine : house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
-	const intro = farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
+	const intro = morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
+			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: morning ? 'brightness(0.68) saturate(0.85) sepia(0.18) contrast(1.05)' : farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
 			{rain && (
 				<div className="rain" aria-hidden>
 					{Array.from({ length: 60 }, (_, k) => (
 						<span key={k} style={{ left: `${(k * 37) % 103 - 2}%`, height: 26 + ((k * 11) % 5) * 8, opacity: 0.2 + ((k * 7) % 5) * 0.05, animationDuration: `${0.55 + ((k * 13) % 7) * 0.07}s`, animationDelay: `${-((k * 0.173) % 1.2)}s` }} />
 					))}
+				</div>
+			)}
+			{morning && (
+				<div className="morning" aria-hidden>
+					<div className="shaft" style={{ left: '22%' }} />
+					<div className="shaft" style={{ left: '58%', animationDelay: '-6s' }} />
 				</div>
 			)}
 			{/* glowing lines from the enemy to each investigator */}

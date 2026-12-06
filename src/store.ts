@@ -2,6 +2,7 @@
 import type { Deck } from './data/decks'
 import type { CampaignId } from './data/data'
 import type { Difficulty, Game } from './engine/types'
+import { PCARDS } from './data/data'
 
 export interface Party {
 	members: { code: string; deck: string | null }[]
@@ -127,3 +128,32 @@ export const loadSecond = <T,>(): T | null => read<T | null>('ark.sec', null)
 export const saveSecond = (e: unknown) => write('ark.sec', e)
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
+
+// ---------------------------------------------------------------- Dawn of the Final Day: reinforcements
+/** Which slots of the campaign log need a new investigator. */
+export function needsReinforcements(log: ValeLog | null) {
+	if (!log) return []
+	const dead = (log.flags ?? []).filter((f) => f.startsWith('killed:')).map((f) => f.slice(7))
+	return log.investigators.flatMap((code, k) => (dead.includes(code) ? [k] : []))
+}
+/** Half the old investigator's earned experience, rounded up. */
+export const reinforcementXp = (log: ValeLog, k: number) => Math.ceil(((log.xp?.[k] ?? 0) + (log.xpLocked?.[k] ?? 0)) / 2)
+
+/** The campaign log with the killed investigator in slot k replaced (deck, no trauma, half the experience). */
+export function reinforce(log: ValeLog, k: number, code: string, deck: string[]): ValeLog {
+	const n = log.investigators.length
+	const xp = reinforcementXp(log, k)
+	const old = log.investigators[k]
+	return {
+		...log,
+		investigators: log.investigators.map((c, m) => (m === k ? code : c)),
+		decks: (log.decks ?? []).map((d, m) => (m === k ? deck : d)),
+		trauma: Array.from({ length: n }, (_, m) => (m === k ? { physical: 0, mental: 0 } : (log.trauma?.[m] ?? { physical: 0, mental: 0 }))),
+		xp: Array.from({ length: n }, (_, m) => (m === k ? xp : (log.xp?.[m] ?? 0))),
+		xpLocked: Array.from({ length: n }, (_, m) => (m === k ? 0 : (log.xpLocked?.[m] ?? 0))),
+		notes: [...(log.notes ?? []), `Reinforcements: ${PCARDS[code]?.name} replaces ${PCARDS[old]?.name} (${xp} experience to upgrade their deck).`],
+		flags: [...new Set([...(log.flags ?? []), `reinforced:${code}`])],
+		updated: Date.now(),
+	}
+}
+

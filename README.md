@@ -81,6 +81,19 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   Sacrifice; then Resolution 1 or 2 by the damage on The Captives (or 3 if they fall). Defeated investigators are
   devoured. The campaign log: bonus XP, notes, Ajax and Dr. Marquez added to decks. A farm under siege at night: wind
   over the fields, hybrids howling and bleating wrong, boards hammered over windows, the captives behind the barn door.
+- **The Feast of Hemlock Vale — Prelude: Dawn of the Final Day**, fully automated: start it from The Longest Night's
+  end screen (or the home screen). If an investigator was devoured, their player first picks a new investigator and
+  deck (Reinforcements: no trauma, half the old investigator's experience, rounded up). Day Three in the Vale: thin
+  sunlight after the rain, The Crossroads and The Old Mill on their Morning sides, Mother Rachel and Judith waiting at
+  The Crossroads, residents crossed out removed, fatigue again, and now you can be hurt. The codex reads your campaign
+  log — who stood by you last night, the Southern Fields, Simeon, William taking heart, River's scheme — and if
+  Simeon's plan is underway, the chapel, the schoolhouse, Tad's and The Crossroads become skill tests to hide his
+  fireworks (try until you succeed; hide one per investigator). Codex 7 lets a Miasmatic Shadow down on The Crossroads
+  (and Judith may come with you); Theo may hand you a package for the Commons; flip the act for The Bliss. When All is
+  Full of Love runs out: Bertie's Choice (R1 or R2). The end screen: bonus experience (at most 2 each from the act),
+  supplies to keep, and the Day 3 survey (The Silent Heath, The Lost Sister or The Thing in the Depths — still being
+  built). Its own sounds: crows over the fields, the last drips off the eaves, hammers and laughter as the Feast is set
+  up, a song, the chapel bell, and stretches of uneasy quiet.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

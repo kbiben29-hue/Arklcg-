@@ -47,7 +47,7 @@ export function botMove(g: Game, r: () => number): Intent {
 			if (i.actions === 0) return { t: 'endTurn' }
 			const l = loc(g, i.loc)!
 			if (canAdvanceAct(g) && r() < 0.8) return { t: 'advanceAct' }
-			// Dawn of the Second Day: now and then, flip the act (A Mistake, codex 17)
+			// Dawn of the Second Day / Final Day: now and then, flip the act (A Mistake, codex 17 / The Bliss)
 			if (canFlipAct(g) && r() < 0.04) return { t: 'advanceAct' }
 			const la = locAbilities(g, i)
 			const exit = la.find((x) => x.what === 'exit' || x.what === 'keys' || x.what === 'flashback' || x.what === 'altar')
@@ -78,7 +78,7 @@ export function botMove(g: Game, r: () => number): Intent {
 				if (other.length && r() < 0.2) return { t: 'loc', loc: l.id, what: other[Math.floor(r() * other.length)].what }
 				if (r() < 0.01) return { t: 'loc', loc: l.id, what: 'resign' }
 			}
-			const vale = la.filter((x) => !x.action || i.actions > 0)
+			const vale = la.filter((x) => !x.action || i.actions >= (x.cost ?? 1))
 			if (g.rock && g.act.stage === 2) {
 				// ride the cart: investigate for clues, sometimes reshape the maze
 				const shift = vale.filter((x) => x.what !== 'mazeClues' || r() < 0.3)

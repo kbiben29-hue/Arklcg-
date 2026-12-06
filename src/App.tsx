@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
-import { clearGame, deckById, deleteDeck, loadParty, loadSaved, loadValeLog, saveGame, saveParty, type Party } from './store'
+import { clearGame, deckById, deleteDeck, loadParty, loadSaved, loadValeLog, needsReinforcements, saveGame, saveParty, type Party } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
@@ -11,10 +11,11 @@ import { Intro } from './ui/Intro'
 import { Table } from './ui/Table'
 import { Evening } from './ui/Evening'
 import { SecondEvening } from './ui/SecondEvening'
+import { Reinforce } from './ui/Reinforce'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'reinforce'
 
 export default function App() {
 	const saved = loadSaved()
@@ -48,9 +49,10 @@ export default function App() {
 	const rain = game?.scenario === 'dawn_of_the_second_day'
 	const house = game?.scenario === 'hemlock_house'
 	const farm = game?.scenario === 'the_longest_night'
+	const morning = game?.scenario === 'dawn_of_the_final_day'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : vale ? 'vale' : 'caves') : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning],
 	)
 
 	const setParty = (p: Party) => {
@@ -114,6 +116,26 @@ export default function App() {
 	const houseReady = !!log?.decks && log.step === 'hemlock_house'
 	const secondReady = !!log?.decks && log.step === 'the_second_evening'
 	const nightReady = !!log?.decks && log.step === 'the_longest_night'
+	const finalReady = !!log?.decks && log.step === 'dawn_of_the_final_day' && !log.flags?.includes('lost_the_campaign')
+	/** Day 3, Dawn of the Final Day: reinforcements first (a new investigator for each one killed in The Longest
+	 * Night), then the whole decks, the campaign log (flags + areas surveyed for the codex), trauma and the bag. */
+	const startFinal = () => {
+		const l = loadValeLog()
+		if (!l?.decks) return
+		if (needsReinforcements(l).length) return setScreen('reinforce')
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: l.decks![k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'dawn_of_the_final_day',
+			vale: { rel: l.rel, added: l.added, why: l.why, day: 3, flags: [...(l.flags ?? []), ...(l.areas ?? []).map((a) => `area:${a}`)] },
+			trauma: l.trauma,
+			removedTokens: l.removed,
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	/** Night 2, The Longest Night: the whole decks, the campaign log (flags, the hidden dance count), trauma, the bag,
 	 * and The Second Evening's extra starting resources (codex Θ) */
 	const startNight = () => {
@@ -234,6 +256,7 @@ export default function App() {
 				onHouse={houseReady ? startHouse : undefined}
 				onSecond={secondReady ? () => setScreen('second') : undefined}
 				onNight={nightReady ? startNight : undefined}
+				onFinal={finalReady ? startFinal : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -282,10 +305,12 @@ export default function App() {
 				onDawn={startDawn}
 				onHouse={startHouse}
 				onSecond={() => setScreen('second')}
+				onFinal={startFinal}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
+	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
 	else
 		body = (
 			<Home

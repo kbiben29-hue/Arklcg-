@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, and Night 2, The Longest Night, so far). The home screen
+of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, and the prelude Dawn of the Final Day, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -116,6 +116,22 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `nightEnding`: devoured (`#killed:<code>`), bonus XP by damage (`CAPTIVE_XP`), Madness weakness on R3, `adds`
   (Ajax, Rosa — both in `STORY_DECK`). Shared with Hemlock House: Downpour, Fungal Rot, Desiccation, Fire! test
   (`houseUnattach`), via `g.house ?? g.night`. Frozen in Fear (`frozen`/`frozenPay`), Dissonant Voices (`playable`).
+  Dawn of the Final Day (Day 3 prelude) is placed right after Dawn of the Second Day (`isFinal(g)`, `FINAL` codes,
+  `g.final`; `isVale` is true, and the codex's bonus XP / notes / flags live in `g.dawn` like Day 2 — `relChange`,
+  `xpAll`, `dawnNote`, `hasFlag`, `dawnGift`, `dawnBoarding` (codex 9: William → Mill, Theo → Store, River → Boarding
+  House), `dawnFatigue` are shared). `setupFinal`: the Morning Crossroads / Old Mill (`10690a`/`10691a`, mapped to the
+  Day codes by `valeCode`/`valeLoc` for links and residents), Rachel + Judith at The Crossroads, `gone` = crossed out
+  or never in the log (their codex closed via `FINAL_CLOSED`), doom = players. `finalCodex` (1, 2, 4–11, 13–16) reads
+  the log (`area:<area>` flags come from App's `startFinal`; `<name>_stood_by_you`, `william_took_heart`,
+  `scheme_is_in_motion`, `thing_in_the_depths_was_defeated`, `simeon_plan_is_underway`/`plan_is_underway`).
+  `finalCodexOpen` (9 always; 14 without the plan once per investigator; plan codexes stay open until
+  `finalFirework`). `FIREWORKS` (skills/difficulty per codex), `f.fireworks` tally. Codex 7 spawns `FINAL.shadow`
+  (the House's Miasmatic Shadow rules: `hitEnemy`, `shadowWakes` also run when `g.final`) and Judith goes to
+  `f.allies` (extra fight via `bonusAction`). The Old Mill: `millClue` loc ability with `cost: 2` (loc abilities may
+  cost more than 1 action). Act flip → `finalFlip`/`finalBliss` (2 XP, mental trauma or random basic Madness).
+  `finalAgendaEnds` → R2 if bertie_had_an_epiphany else R1; defeat → no_resolution. `finalEnding`: doom_on_lead,
+  dr_marquez_has_a_hunch (+ dr_marquez_ready_for_fate_of_vale), the_vale_is_full_of_fireworks,
+  `plan_is_underway_count:<n>`. `killedIn(flags)`; reinforced investigators carry `reinforced:<code>`.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -124,7 +140,8 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   partners as cards in two rows, dancing alone shows your own investigator card; saved as `ark.sec`), `Stage.tsx` (1280×720 stage scaled into the safe area), `Select.tsx` (home, investigator selection),
   `Builder.tsx` (deck builder), `Intro.tsx` (scenario tableau + story), `Table.tsx` (the table, skill test panel,
   prompts, pop menus, tools, end screen), `Card.tsx` (`CardView`, `Art` crops via `CROP`, hold-to-read zoom).
-- `src/ui/sound.ts` — all audio synthesized with Web Audio (no files): ambience beds (`menu` wind/wolves, `caves` surf/drips,
+- `src/ui/sound.ts` — all audio synthesized with Web Audio (no files): ambience beds (`morning` the Final Day: thin
+  breeze, the far murmur of the Feast being set up, `crow`s, drips, hammers, a song, the bell, long quiet; `menu` wind/wolves, `caves` surf/drips,
   `vale` breeze, birdsong and the chapel bell, `feast` the murmuring Commons with clinking cutlery, the hearth, crickets
   and a laugh that goes on a little too long, `dance` the Second Evening: murmur + rain hiss, the `band` (oom-pah
   ragtime, a slightly flat cornet), `feet` on the boards, laughs, glasses, and `offkey`, a low detuned swell),
@@ -150,7 +167,13 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   "The Second Evening →" (screen 'second'); its end saves step `the_longest_night` or a night survey, and offers "The
   Longest Night →" (`startNight` in App.tsx: decks, flags, `counts`, `startResources`, trauma, removed). Its end screen
   (`NightEnd`) saves rel, the bag, decks (+ `over.adds`), areas + southern_fields, xp (+ xpLocked unlocked), notes,
-  flags (`#` lines), trauma, `day: 3`, step `dawn_of_the_final_day` (not built yet). The home screen offers whichever is next. `loadValeLog` fills in flags/step
+  flags (`#` lines), trauma, `day: 3`, step `dawn_of_the_final_day`, and offers "Dawn of the Final Day →"
+  (`startFinal` in App.tsx: if a `killed:<code>` investigator is still in the log, the 'reinforce' screen first —
+  `ui/Reinforce.tsx`, `reinforce()`/`needsReinforcements()` in store.ts: new investigator + deck (saved or starter),
+  no trauma, half the old XP rounded up). Its end screen (`FinalEnd`) saves rel, the bag, decks, carry, `xpLocked`
+  (codex XP + the ask_bonus_xp counter, 0–2 each, pre-filled with The Bliss), notes, flags (+
+  'dawn_of_the_final_day'), trauma, `before`, and `nextSurvey`/`step` = the Day 3 survey (only The Silent Heath, The
+  Lost Sister, The Thing in the Depths; all "still being built"). The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
@@ -164,7 +187,8 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   room to fight/evade it), seals are red wax tokens, fire flickers on the tile, passages are violet dotted lines; the
   Day Two marker opens the predation bag; `house` ambience (storm on the roof, the house breathing, creaks, scratching,
   slithering, groans) and `groan`/`hammer`/`collapse`/`scratch`/`slither` effects; a `Storm` vignette with lightning.
-  The Longest Night: compact art tiles named by `spotName(…, true)` (arrows), barricades drawn on the gaps between
+  Dawn of the Final Day: `Morning` overlay (pale light shafts, crows crossing), the ☼ Day Three marker, the act shows
+  codex count and ✶ fireworks hidden. The Longest Night: compact art tiles named by `spotName(…, true)` (arrows), barricades drawn on the gaps between
   locations (`.barrier`), decoy ◎ / trap ✴ tokens, The Captives chip with health at The Farmhouse, the Night Two
   marker (Enemy deck, counts; tap = the token reference card); location / gap choices are made on the map
   (`nightPick` → map banner, glowing tiles and ghost barricades); `Chaff` (blowing chaff, a pale moon); `farm`
@@ -181,8 +205,9 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale, next: Day 3's prelude, Dawn of the Final Day (`dawn_of_the_final_day`, after The Longest Night —
-   the log has `killed:<code>` flags for devoured investigators); The Longest Night by hand: Helen's evade reaction,
+0. Hemlock Vale, next: the Day 3 survey picked at the Final Day's end (`nextSurvey`: the_silent_heath,
+   the_lost_sister or the_thing_in_the_depths; the log has carry, `doom_on_lead`, fireworks flags), then The Final
+   Evening; spending the reinforcements' XP in the deck builder; The Longest Night by hand: Helen's evade reaction,
    Gideon's accessory slot, residents soaking damage; the other Day 2 surveys chosen at
    Dawn's end (the_silent_heath, the_lost_sister, the_thing_in_the_depths — use `carry`, `removed`, `curse_opening:<code>`
    like `setupHouse`); Hemlock House by Day 1/3 and by night (Gideon, Little Sylvie, Theo, Judith remodeling, v.I

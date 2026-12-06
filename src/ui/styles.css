@@ -1436,3 +1436,73 @@ input.search:focus {
 		filter: drop-shadow(0 0 9px #f2d58a) brightness(1.25);
 	}
 }
+
+/* ---------------------------------------------------------------- Dawn of the Final Day */
+/* The Vale's last morning: thin sunlight after the rain, pale shafts of light, crows crossing the fields. */
+.morning {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	z-index: 1;
+	background: linear-gradient(180deg, #fff3d012, transparent 45%), radial-gradient(60% 40% at 30% 0%, #fff1c81a, transparent 70%);
+}
+.morning .shaft {
+	position: absolute;
+	top: -10%;
+	width: 120px;
+	height: 120%;
+	background: linear-gradient(180deg, #fff4d42e, #fff4d40a 60%, transparent);
+	transform: skewX(-18deg);
+	filter: blur(6px);
+	animation: shaft 14s ease-in-out infinite;
+}
+@keyframes shaft {
+	0%,
+	100% {
+		opacity: 0.35;
+	}
+	50% {
+		opacity: 0.8;
+	}
+}
+.morning .crow {
+	position: absolute;
+	left: -50px;
+	animation: crowfly linear infinite;
+}
+.morning .crow svg {
+	animation: flap 0.5s ease-in-out infinite alternate;
+	opacity: 0.75;
+}
+@keyframes crowfly {
+	from {
+		left: -50px;
+		margin-top: 0;
+	}
+	50% {
+		margin-top: 18px;
+	}
+	to {
+		left: 105%;
+		margin-top: -6px;
+	}
+}
+@keyframes flap {
+	from {
+		transform: scaleY(1);
+	}
+	to {
+		transform: scaleY(0.45);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.morning .shaft,
+	.morning .crow,
+	.morning .crow svg {
+		animation: none;
+	}
+	.morning .crow {
+		display: none;
+	}
+}

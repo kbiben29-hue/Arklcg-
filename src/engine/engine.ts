@@ -224,7 +224,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -320,6 +320,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'dawn_of_the_second_day') {
 		setupDawn(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'dawn_of_the_final_day') {
+		setupFinal(g, s)
 		run(g)
 		return g
 	}
@@ -643,6 +648,7 @@ function exec(g: Game, s: Step) {
 		default:
 			if (s.k.startsWith('vale')) return valeStep(g, s)
 			if (s.k.startsWith('dawn')) return dawnStep(g, s)
+			if (s.k.startsWith('final')) return finalStep(g, s)
 			if (s.k.startsWith('rock')) return rockStep(g, s)
 			if (s.k.startsWith('hollow')) return hollowStep(g, s)
 			if (s.k.startsWith('house')) return houseStep(g, s)
@@ -707,6 +713,7 @@ function turnStart(g: Game, i: Investigator) {
 	g.active = i.idx
 	i.actions = 3
 	if (g.hollow) g.hollow.extra[i.idx] = []
+	if (g.final) g.final.extra[i.idx] = []
 	if (g.house) houseTurnStart(g, i)
 	if (g.night) nightTurnStart(g, i)
 	const l = loc(g, i.loc)
@@ -781,11 +788,13 @@ export function totalDoom(g: Game) {
 }
 export function agendaCard(g: Game) {
 	if (isNight(g)) return ENC[NIGHT.agenda]
+	if (isFinal(g)) return ENC[FINAL.agenda]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
 	if (isHouse(g)) return ENC[g.act.stage === 1 ? HOUSE.acts[0] : g.house?.act2 === 'against' ? HOUSE.against : HOUSE.heart]
 	if (isNight(g)) return ENC[NIGHT.act]
+	if (isFinal(g)) return ENC[FINAL.act]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
@@ -958,7 +967,7 @@ function takeKeys(g: Game, i: Investigator, l: Location) {
 }
 
 /** Flashback abilities on locations, the Altar, the Sealed Exit and Underwater Cavern. */
-export function locAbilities(g: Game, i: Investigator): { what: string; label: string; action: boolean; code?: string }[] {
+export function locAbilities(g: Game, i: Investigator): { what: string; label: string; action: boolean; code?: string; cost?: number }[] {
 	const l = loc(g, i.loc)
 	if (!l || !l.revealed) return []
 	if (isVale(g)) return valeLocAbilities(g, i, l)
@@ -1061,7 +1070,7 @@ export function engagedWith(g: Game, e: Enemy, i: Investigator) {
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 	const l = loc(g, i.loc)!
 	// The Twisted Hollow: Judith's extra action can only fight, Theo's can only move
-	const sh = g.hollow ?? g.house ?? g.night
+	const sh = g.hollow ?? g.house ?? g.night ?? g.final
 	if (sh && i.actions < 1 && (it.t === 'fight' || it.t === 'move') && bonusAction(g, i, it.t)) {
 		i.actions += 1
 		sh.extra[i.idx] = [...(sh.extra[i.idx] ?? []), it.t]
@@ -1210,15 +1219,24 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		}
 		case 'loc': {
 			const ab = locAbilities(g, i).find((x) => x.what === it.what)
-			if (!ab || (ab.action && !needAction())) return false
+			if (!ab || (ab.action && !needAction(ab.cost ?? 1))) return false
 			g.prompt = null
-			if (ab.action) spendAction(g, i, 1, it.what !== 'exit' && it.what !== 'resign')
+			if (ab.action) spendAction(g, i, ab.cost ?? 1, it.what !== 'exit' && it.what !== 'resign')
 			later(g, { k: 'locAbility', inv: i.idx, what: it.what })
 			return
 		}
 		case 'parley':
 			return parley(g, i, it.code)
 		case 'advanceAct':
+			if (canFlipAct(g) && isFinal(g)) {
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: 'Flip the act? (The Bliss)',
+					text: 'There is no objective to meet. Flipping Dawn of the Final Day: you (and only you) earn 2 bonus experience, and you must either suffer 1 mental trauma or add a random basic Madness weakness to your deck.',
+					options: [{ id: 'yes', label: 'Flip the act', code: FINAL.act }],
+					then: 'finalFlip', optional: true,
+				}
+				return
+			}
 			if (canFlipAct(g)) {
 				g.prompt = {
 					kind: 'choose', inv: i.idx, title: 'Flip the act? (A Mistake)',
@@ -1865,7 +1883,7 @@ function damage(g: Game, s: Step) {
 	const dmg = s.dmg as number
 	const hor = s.hor as number
 	if (!dmg && !hor) return
-	if (isVale(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
+	if (isVale(g) && !isFinal(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
 	const canSoakD = dmg > 0 && i.play.some((c) => (PCARDS[c.code]?.hp ?? 0) > c.damage)
 	const canSoakH = hor > 0 && i.play.some((c) => (PCARDS[c.code]?.san ?? 0) > c.horror)
 	if (s.direct || (!canSoakD && !canSoakH)) {
@@ -1953,7 +1971,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isRock(g) || isHouse(g) || isNight(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isRock(g) || isHouse(g) || isNight(g) || isFinal(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -1961,6 +1979,7 @@ function endScenario(g: Game, res: string) {
 	if (isRock(g)) res = rockEnding(g, res)
 	if (isHollow(g)) res = hollowEnding(g, res)
 	if (isDawn(g)) res = dawnEnding(g, res)
+	if (isFinal(g)) res = finalEnding(g, res)
 	if (isHouse(g)) res = houseEnding(g, res)
 	if (isNight(g)) res = nightEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
@@ -1970,7 +1989,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isHouse(g) || isNight(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -1994,7 +2013,7 @@ function discover(g: Game, i: Investigator, n: number) {
 function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 	i.hand = i.hand.filter((x) => x.uid !== c.uid)
 	i.discard.push({ uid: c.uid, code: c.code })
-	if (g.house) shadowWakes(g, i)
+	if (g.house || g.final) shadowWakes(g, i)
 }
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
@@ -2344,7 +2363,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	const e = enemy(g, uid)
 	if (!e) return
 	// Miasmatic Shadow: cannot be damaged except by Spell, Relic, Science or encounter cards
-	if (g.house && e.code === HOUSE.shadow && src !== 'enc' && !(src && ['spell', 'relic', 'science'].some((t) => hasTrait(src, t)))) {
+	if ((g.house || g.final) && e.code === HOUSE.shadow && src !== 'enc' && !(src && ['spell', 'relic', 'science'].some((t) => hasTrait(src, t)))) {
 		return say(g, `${nameOf(e.code)} cannot be damaged except by Spell, Relic, Science or encounter cards.`)
 	}
 	// Molting / Equine Hybrid: when it would take any amount of damage, reduce that amount to 1
@@ -2566,11 +2585,12 @@ const PARLEY: Record<string, { n: number; skill?: Skill | 'wi'; diff?: number; a
 }
 
 /** The Vale preludes played on the table: Welcome to Hemlock Vale! (Day 1) and Dawn of the Second Day (Day 2). */
-export const isVale = (g: Game) => g.scenario === 'fhv_prologue' || g.scenario === 'dawn_of_the_second_day'
+export const isVale = (g: Game) => g.scenario === 'fhv_prologue' || g.scenario === 'dawn_of_the_second_day' || g.scenario === 'dawn_of_the_final_day'
 
 function valeConnected(g: Game, l: Location): string[] {
-	return VALE_LINKS.flatMap(([a, b]) => (a === l.code ? [b] : b === l.code ? [a] : []))
-		.map((code) => g.locs.find((x) => x.code === code)?.id)
+	const me = valeCode(l.code)
+	return VALE_LINKS.flatMap(([a, b]) => (a === me ? [b] : b === me ? [a] : []))
+		.map((code) => valeLoc(g, code)?.id)
 		.filter((x): x is string => !!x)
 }
 
@@ -2599,7 +2619,7 @@ export const residentsAt = residentAt
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
 	if (!g.vale) return []
 	const day = g.vale.day
-	const mine = (g.rock?.allies ?? g.house?.allies ?? g.night?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
+	const mine = (g.rock?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
 	return [...residentAt(g, i.loc), ...mine].flatMap((r) => {
 		const p = PARLEY[r.code]
 		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.house ? !houseParleyOpen(g, r.code) : g.night ? g.night.codex.includes('c' + p.n) : g.vale!.codex.includes(String(p.n)))) return []
@@ -2647,9 +2667,14 @@ function parleyTest(g: Game, i: Investigator, code: string, skill: Skill): Step 
 
 function valeLocAbilities(g: Game, i: Investigator, l: Location) {
 	const v = g.vale!
-	const out: { what: string; label: string; action: boolean; code?: string }[] = []
-	const cx = LOC_CODEX[l.code]
-	if (cx) {
+	const out: { what: string; label: string; action: boolean; code?: string; cost?: number }[] = []
+	const cx = LOC_CODEX[valeCode(l.code)]
+	if (isFinal(g) && l.code === FINAL.mill) {
+		// The Old Mill (Morning): ➤➤ discover 1 clue here
+		if (l.clues > 0) out.push({ what: 'millClue', label: 'Discover 1 clue at The Old Mill', action: true, cost: 2 })
+	} else if (isFinal(g) && cx) {
+		if (finalCodexOpen(g, i, cx[0])) out.push({ what: 'codex', label: `${cx[1]} (codex ${cx[0]})`, action: true })
+	} else if (cx) {
 		const [n, label] = cx
 		const open = isDawn(g) ? (n === 14 ? dawnStoreOpen(g) : n === 9 || !v.codex.includes(String(n))) : n === 14 ? !v.store.includes(i.idx) : !v.codex.includes(String(n))
 		if (open) out.push({ what: 'codex', label: `${label} (codex ${n})`, action: true })
@@ -2657,14 +2682,16 @@ function valeLocAbilities(g: Game, i: Investigator, l: Location) {
 	if (l.code === VALE.boarding && (i.damage || i.horror) && !i.used.includes('boarding@game')) out.push({ what: 'heal', label: 'Heal 1 damage or 1 horror', action: true })
 	if (l.code === VALE.chapel && !i.used.includes('chapel@game')) out.push({ what: 'spell', label: 'Search the top 9 cards of your deck for a Spell', action: true })
 	if (l.code === VALE.school && !i.used.includes('school@game')) out.push({ what: 'tome', label: 'Search your deck for a Tome asset', action: true })
-	if (l.code === VALE.crossroads && players(g) <= 2 && !v.round.includes('crossroads')) out.push({ what: 'fastMove', label: 'Move to a connecting location (free)', action: false })
+	if (valeCode(l.code) === VALE.crossroads && players(g) <= 2 && !v.round.includes('crossroads')) out.push({ what: 'fastMove', label: 'Move to a connecting location (free)', action: false })
 	return out
 }
 
 function valeLocAbility(g: Game, i: Investigator, l: Location, what: string) {
 	switch (what) {
 		case 'codex':
-			return now(g, { k: 'valeCodex', inv: i.idx, n: LOC_CODEX[l.code][0] })
+			return now(g, { k: 'valeCodex', inv: i.idx, n: LOC_CODEX[valeCode(l.code)][0] })
+		case 'millClue':
+			return discover(g, i, 1)
 		case 'heal':
 			i.used.push('boarding@game')
 			if (i.damage) i.damage--
@@ -2803,6 +2830,7 @@ function readCodex(g: Game, i: Investigator, n: number) {
 	if (isHouse(g)) return houseCodex(g, i, n)
 	if (isNight(g)) return nightCodex(g, i, n)
 	if (isDawn(g)) return dawnCodex(g, i, n)
+	if (isFinal(g)) return finalCodex(g, i, n)
 	const v = g.vale!
 	const id = String(n)
 	if (n === 14) {
@@ -2844,6 +2872,7 @@ function readCodex(g: Game, i: Investigator, n: number) {
 
 function valeAgendaEnds(g: Game) {
 	if (isDawn(g)) return dawnAgendaEnds(g)
+	if (isFinal(g)) return finalAgendaEnds(g)
 	const a = agendaCard(g)
 	say(g, `The agenda advances: ${a.backName}.`)
 	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
@@ -4163,11 +4192,11 @@ const askStep = (p: Prompt): Step => ({ k: 'hollowAsk', p })
 const ask = (g: Game, p: Prompt) => now(g, askStep(p))
 /** Does this investigator control a resident (Rosa, Bertie, Judith, Theo)? */
 export function controls(g: Game, i: Investigator, code: string) {
-	return !!(g.hollow ?? g.house ?? g.night)?.allies.some((a) => a.code === code && a.owner === i.idx)
+	return !!(g.hollow ?? g.house ?? g.night ?? g.final)?.allies.some((a) => a.code === code && a.owner === i.idx)
 }
 /** Judith's extra action (fight only) / Theo's (move only), if not used yet this turn. */
 export function bonusAction(g: Game, i: Investigator, kind: 'fight' | 'move') {
-	const h = g.hollow ?? g.house ?? g.night
+	const h = g.hollow ?? g.house ?? g.night ?? g.final
 	if (!h || (h.extra[i.idx] ?? []).includes(kind)) return false
 	return controls(g, i, kind === 'fight' ? HOLLOW.judith : HOLLOW.theo)
 }
@@ -5596,8 +5625,8 @@ function placeResident(g: Game, key: string, at: string) {
 	const v = g.vale!
 	const code = KEY_CODE[key]
 	if (residentOut(g, key)) return say(g, `${relName(key)}'s name is crossed out: they cannot enter play.`)
-	if (v.residents.some((r) => r.code === code)) return
-	const l = g.locs.find((x) => x.code === at)!
+	if (v.residents.some((r) => r.code === code) || g.final?.allies.some((a) => a.code === code)) return
+	const l = valeLoc(g, at)!
 	v.residents.push({ code, loc: l.id })
 	say(g, `${relName(key)} is now at ${nameOf(at)}.`)
 }
@@ -5609,7 +5638,7 @@ export function dawnStoreOpen(g: Game) {
 }
 /** The act can be flipped (A Mistake, codex 17) during an investigator's turn, once. */
 export function canFlipAct(g: Game) {
-	return isDawn(g) && !!g.dawn && !g.dawn.flipped && g.prompt?.kind === 'turn'
+	return (isDawn(g) || isFinal(g)) && !!g.dawn && !g.dawn.flipped && g.prompt?.kind === 'turn'
 }
 
 function dawnCodex(g: Game, i: Investigator, n: number) {
@@ -5861,8 +5890,16 @@ function dawnStep(g: Game, s: Step) {
 			const done = s.done as string[]
 			const boarding = g.locs.find((l) => l.code === VALE.boarding)!
 			const here = active(g).filter((x) => x.loc === boarding.id)
-			const inPlay = (code: string) => v.residents.some((r) => r.code === code)
-			const opts: Option[] = [
+			const inPlay = (code: string) => v.residents.some((r) => r.code === code) || !!g.final?.allies.some((a) => a.code === code)
+			const lead = (key: string, at: string, label: string): Option => {
+				const code = KEY_CODE[key]
+				return { id: key, label, code, disabled: done.includes(key) || inPlay(code) || residentOut(g, key), sub: residentOut(g, key) ? 'Their name is crossed out' : inPlay(code) ? 'Already in play' : `${relName(key)} comes to ${nameOf(at)}` }
+			}
+			const opts: Option[] = isFinal(g) ? [
+				lead('william', FINAL.mill, '“I think William had something to do at the Old Mill.”'),
+				lead('theo', VALE.store, '“Theo was supposed to manage Tad’s Store today.”'),
+				lead('river', VALE.boarding, '“I think I saw River vamping with some of their friends here in the study.”'),
+			] : [
 				...here.map((x) => ({ id: `move:${x.idx}`, label: `“Leah would appreciate your help.” ${x.name} moves to The Crossroads`, code: VALE.crossroads, disabled: done.includes('move') })),
 				{ id: 'simeon', label: '“Simeon’s probably hiding in the field.” Simeon Atwood comes to The Old Mill', code: VALE.simeon, disabled: done.includes('simeon') || inPlay(VALE.simeon) || residentOut(g, 'simeon'), sub: residentOut(g, 'simeon') ? 'His name is crossed out' : inPlay(VALE.simeon) ? 'Already in play' : undefined },
 				{ id: 'gideon', label: '“Gideon is probably at The Commons like always.” Gideon Mizrah comes to The Commons', code: VALE.gideon, disabled: done.includes('gideon') || inPlay(VALE.gideon) || residentOut(g, 'gideon'), sub: residentOut(g, 'gideon') ? 'His name is crossed out' : inPlay(VALE.gideon) ? 'Already in play' : undefined },
@@ -5904,7 +5941,7 @@ function dawnStep(g: Game, s: Step) {
 				say(g, `${x.name} hurries to The Crossroads.`)
 			} else {
 				done.push(c)
-				placeResident(g, c, c === 'simeon' ? VALE.mill : VALE.commons)
+				placeResident(g, c, ({ simeon: VALE.mill, gideon: VALE.commons, william: VALE.mill, theo: VALE.store, river: VALE.boarding } as Record<string, string>)[c])
 			}
 			now(g, { k: 'dawnBoarding', inv: i!.idx, done })
 			return
@@ -5980,6 +6017,407 @@ function dawnAgendaEnds(g: Game) {
  * Hunger's physical trauma comes through the investigators' trauma). */
 function dawnEnding(g: Game, res: string) {
 	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: 0, log: [...g.dawn!.notes] }
+	g.steps = []
+	return res
+}
+
+// ================================================================ Dawn of the Final Day (The Feast of Hemlock Vale, Day 3 prelude)
+// The Vale on its last morning: the Day Three Time Marker, All is Full of Love / Dawn of the Final Day, and The
+// Crossroads and The Old Mill on their Morning sides. Mother Rachel and Judith wait at The Crossroads. The codex reads
+// the campaign log (who stood by you last night, Simeon's plan, Theo's package…); codex 10, 11, 14 and 15 hide Simeon's
+// fireworks while his plan is underway. Codex 7 lets a Miasmatic Shadow loose at The Crossroads. Bonus experience,
+// notes and flags are kept in `g.dawn` like Dawn of the Second Day; the rest in `g.final`.
+export const FINAL = {
+	agenda: '10686',
+	act: '10687',
+	dayThree: '10679',
+	crossroads: '10690a',
+	mill: '10691a',
+	shadow: '10724',
+}
+export const isFinal = (g: Game) => g.scenario === 'dawn_of_the_final_day'
+/** The Morning Crossroads and Old Mill stand where the Day ones do (same connections, same residents). */
+const FINAL_BASE: Record<string, string> = { [FINAL.crossroads]: VALE.crossroads, [FINAL.mill]: VALE.mill }
+export const valeCode = (code: string) => FINAL_BASE[code] ?? code
+/** The location in play that stands for this Vale location code (Day or Morning side). */
+const valeLoc = (g: Game, code: string) => g.locs.find((l) => l.code === code || valeCode(l.code) === code)
+/** Codex entries that a resident's removal closes before the prelude starts. */
+const FINAL_CLOSED: Record<string, string> = { leah: '2', william: '4', river: '5', gideon: '6', judith: '7', theo: '8' }
+/** Codex entries that hide Simeon's fireworks while his plan is underway: which skills, and the difficulty. */
+const FIREWORKS: Record<number, { skills: Skill[]; diff: number; story: string; test: string }> = {
+	10: { skills: ['w', 'c'], diff: 3, story: 'crossroads_plan_story', test: 'crossroads_plan_test' },
+	11: { skills: ['a'], diff: 2, story: 'chapel_plan_story', test: 'chapel_plan_test' },
+	14: { skills: ['i', 'a'], diff: 3, story: 'store_plan_story', test: 'store_plan_test' },
+	15: { skills: ['c', 'a'], diff: 3, story: 'school_plan_story', test: 'school_plan_test' },
+}
+/** Investigators killed in The Longest Night (the campaign log's `killed:<code>` flags). */
+export const killedIn = (flags: string[]) => flags.filter((f) => f.startsWith('killed:')).map((f) => f.slice(7))
+
+function setupFinal(g: Game, s: Setup) {
+	const sv = s.vale
+	const flags = sv?.flags ?? []
+	const v: ValeState = { day: 3, time: 'day', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	g.vale = v
+	for (const t of v.added) g.bag.push(t)
+	// residents whose names are crossed out (or were never recorded) are removed; Mother Rachel always stays
+	const gone = RESIDENTS.filter((k) => k !== 'rachel' && (crossedOut(flags, k) || !inLog(v.rel, flags, k)))
+	g.dawn = { xp: g.invs.map(() => 0), notes: [], flags: [], log: [...flags], gone, errand: false, store: 'done', flipped: false, ate: [], hungry: [], fatigue: [] }
+	g.final = {
+		plan: flags.includes('simeon_plan_is_underway') || flags.includes('plan_is_underway'),
+		fireworks: 0, store: [], package: false, allies: [], extra: {}, bliss: null, gone,
+	}
+	for (const k of gone) if (FINAL_CLOSED[k]) v.codex.push(FINAL_CLOSED[k])
+	for (const [code, x, y] of VALE_LAYOUT) {
+		const real = code === VALE.crossroads ? FINAL.crossroads : code === VALE.mill ? FINAL.mill : code
+		const l = addLoc(g, real, x, y)
+		l.revealed = true
+		l.clues = clueValue(g, real)
+	}
+	const boarding = valeLoc(g, VALE.boarding)!
+	for (const i of g.invs) i.loc = boarding.id
+	// Mother Rachel and Judith Park at The Crossroads
+	const cross = valeLoc(g, VALE.crossroads)!
+	v.residents.push({ code: VALE.rachel, loc: cross.id })
+	if (!gone.includes('judith')) v.residents.push({ code: VALE.judith, loc: cross.id })
+	g.agenda.doom = players(g)
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		drawOpening(g, i)
+	})
+	say(g, 'Day Three. Dawn of the Final Day: thin sunlight after the rain, and the Feast is being set up.')
+	g.steps = [{ k: 'finalReinforce' }, { k: 'dawnFatigue', n: 2 }, { k: 'finalSetup' }]
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+/** A codex entry of this prelude can be read by this investigator now (location actions; parleys go by `v.codex`). */
+export function finalCodexOpen(g: Game, i: Investigator, n: number) {
+	const v = g.vale!
+	const f = g.final!
+	if (n === 9) return true
+	if (n === 12) return false
+	if (n === 14 && !f.plan) return !f.store.includes(i.idx)
+	return !v.codex.includes(String(n))
+}
+
+function finalCodex(g: Game, i: Investigator, n: number) {
+	const v = g.vale!
+	const f = g.final!
+	const d = g.dawn!
+	const id = String(n)
+	if (!finalCodexOpen(g, i, n)) return
+	const S = GUIDE.dawn_of_the_final_day?.story ?? {}
+	const fx = (k: string) => S[k]?.text
+	const P = VALE
+	const story = (sid: string, title: string, code?: string, text?: string) => dawnStory(g, sid, title, code, text)
+	const close = () => {
+		if (!v.codex.includes(id)) v.codex.push(id)
+	}
+	const steps: Step[] = []
+	say(g, `Codex ${n}.`)
+	switch (n) {
+		case 1: {
+			close()
+			story('codex_1', 'Codex 1: Mother Rachel', P.rachel)
+			if (hasFlag(g, 'area:southern_fields') || hasFlag(g, 'the_longest_night')) {
+				story('rachel_2', 'Mother Rachel', P.rachel, fx('rachel_2_choice'))
+				steps.push(dawnAsk({
+					kind: 'choose', inv: i.idx, title: 'Mother Rachel takes your hand: you must decide (choose one)',
+					options: [
+						{ id: 'thanks', label: '“Thank you for your concern.”', sub: 'Her Relationship Level increases', code: P.rachel },
+						{ id: 'accuse', label: '“I see you for what you are.”', sub: 'Her Relationship Level decreases', code: P.rachel },
+					],
+					then: 'finalRachel',
+				}))
+			} else story('cannot_reach_matron', 'Mother Rachel', P.rachel, fx('cannot_reach_matron'))
+			break
+		}
+		case 2:
+			close()
+			if (d.gone.includes('simeon') || crossedOut(d.log, 'simeon')) {
+				story('codex_2_simeon_dead_story', 'Codex 2: Leah Atwood', P.leah, fx('leah_relationship'))
+				relChange(g, 'leah', 1)
+				xpAll(g, 1)
+			} else {
+				story('codex_2_simeon_alive_story', 'Codex 2: Leah Atwood', P.leah, fx('leah_relationship_by_2'))
+				relChange(g, 'leah', 2)
+				xpAll(g, 2)
+			}
+			break
+		case 4:
+			close()
+			story('codex_4', 'Codex 4: William Hemlock', P.william)
+			if (hasFlag(g, 'william_stood_by_you')) {
+				story('william_2', 'William Hemlock', P.william, fx('william_relationship'))
+				if (hasFlag(g, 'william_took_heart')) dawnNote(g, 'william_is_resolved', 'In William Hemlock’s Notes: William is resolved.')
+			} else story('william_3', 'William Hemlock', P.william, fx('william_relationship'))
+			relChange(g, 'william', 1)
+			xpAll(g, 1)
+			break
+		case 5:
+			close()
+			if (hasFlag(g, 'river_stood_by_you') && hasFlag(g, 'scheme_is_in_motion')) {
+				story('river_reclaim_story', 'Codex 5: River Hawthorne', P.river, fx('river_relationship'))
+				dawnNote(g, 'river_is_reclaiming_their_legacy', 'In River Hawthorne’s Notes: River is reclaiming their legacy.')
+				relChange(g, 'river', 1)
+				xpAll(g, 1)
+			} else {
+				story('river_mad_story', 'Codex 5: River Hawthorne', P.river, fx('3_resources'))
+				steps.push({ k: 'gain', inv: i.idx, n: 3 }, { k: 'say', text: `${i.name} gains 3 resources.` })
+			}
+			break
+		case 6:
+			close()
+			if (hasFlag(g, 'gideon_stood_by_you')) {
+				story('gideon_help_story', 'Codex 6: Gideon Mizrah', P.gideon, fx('gideon_relationship'))
+				relChange(g, 'gideon', 1)
+				xpAll(g, 1)
+			} else {
+				story('gideon_mad_story', 'Codex 6: Gideon Mizrah', P.gideon, fx('3_cards'))
+				steps.push({ k: 'draw', inv: i.idx, n: 3 }, { k: 'say', text: `${i.name} draws 3 cards.` })
+			}
+			break
+		case 7: {
+			close()
+			story('codex_7', 'Codex 7: Judith Park', P.judith)
+			// the Miasmatic Shadow comes down at The Crossroads
+			const cross = valeLoc(g, VALE.crossroads)!
+			notice(g, { kind: 'notice', style: 'card', title: 'Miasmatic Shadow', code: FINAL.shadow, text: fx('spawn_miasmatic_shadow') })
+			g.enemies.push({ uid: g.uid++, code: FINAL.shadow, damage: 0, doom: 0, exhausted: false, engaged: null, loc: cross.id, keys: [] })
+			say(g, 'A Miasmatic Shadow descends on The Crossroads, scattering the tourists.')
+			if (hasFlag(g, 'judith_stood_by_you') || hasFlag(g, 'thing_in_the_depths_was_defeated') || (v.rel.judith ?? 0) >= 4) {
+				story('judith_2', 'Judith Park', P.judith, [fx('take_judith'), fx('judith_relationship')].join(' '))
+				v.residents = v.residents.filter((r) => r.code !== P.judith)
+				if (!f.allies.some((a) => a.code === P.judith)) f.allies.push({ code: P.judith, owner: i.idx })
+				say(g, `${i.name} takes control of Judith Park.`)
+				dawnNote(g, 'you_backed_judith_up', 'In Judith Park’s Notes: You backed Judith up.')
+			} else {
+				story('judith_3', 'Judith Park', P.judith, [fx('discard_card_at_random'), fx('judith_relationship')].join(' '))
+				steps.push({ k: 'finalRandomDiscard', inv: i.idx })
+			}
+			relChange(g, 'judith', 1)
+			xpAll(g, 1)
+			break
+		}
+		case 8:
+			close()
+			if (hasFlag(g, 'theo_stood_by_you')) {
+				story('theo_help_story', 'Codex 8: Theo Peters', P.theo, fx('theo_relationship'))
+				dawnNote(g, 'theo_is_having_second_thoughts', 'In Theo Peters’ Notes: Theo is having second thoughts.')
+				relChange(g, 'theo', 1)
+				xpAll(g, 1)
+			} else {
+				story('theo_mad_story', 'Codex 8: Theo Peters', P.theo, fx('delivering_a_package'))
+				f.package = true
+				say(g, 'You are delivering a package to The Commons.')
+			}
+			break
+		case 9:
+			story('codex_9', 'Codex 9: Boarding House', P.boarding)
+			steps.push({ k: 'dawnBoarding', inv: i.idx, done: [] })
+			break
+		case 10:
+		case 11:
+		case 14:
+		case 15: {
+			const pic = n === 10 ? FINAL.crossroads : n === 11 ? P.chapel : n === 14 ? P.store : P.school
+			const title = `Codex ${n}: ${nameOf(pic)}`
+			if (f.plan) {
+				const fw = FIREWORKS[n]
+				story(fw.story, title, pic, fx(fw.test))
+				if (n === 11) placeResident(g, 'gideon', P.chapel)
+				steps.push(fw.skills.length > 1
+					? dawnAsk({
+						kind: 'choose', inv: i.idx, title: `Hide the fireworks: test which skill against ${fw.diff}?`,
+						options: fw.skills.map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+						then: 'finalFireworkTest', data: n,
+					})
+					: { k: 'finalFireworkTest', inv: i.idx, data: n, choice: fw.skills[0] })
+				break
+			}
+			if (n === 14) {
+				f.store.push(i.idx)
+				story('store_no_plan', title, pic, fx('search_item'))
+				steps.push({ k: 'finalStoreAsk', inv: i.idx })
+				break
+			}
+			close()
+			if (n === 11) {
+				story('chapel_no_plan', title, pic, fx('spawn_gideon'))
+				placeResident(g, 'gideon', P.chapel)
+				break
+			}
+			story(n === 10 ? 'crossroads_no_plan' : 'school_no_plan', title, pic, fx('draw_1_card_or_resource'))
+			steps.push({ k: 'valeDrawOrGain', inv: i.idx })
+			break
+		}
+		case 13:
+			close()
+			story('codex_13', 'Codex 13: The Atwood House', P.atwood, fx('codex_13_effects'))
+			placeResident(g, 'leah', P.atwood)
+			break
+		case 16:
+			close()
+			if (f.package) {
+				story('package_story', 'Codex 16: The Commons', P.commons, fx('theo_relationship'))
+				f.package = false
+				dawnNote(g, 'package_delivered', 'You delivered Theo’s package to Martha Jean.')
+				relChange(g, 'theo', 1)
+				xpAll(g, 1)
+			}
+			story('codex_16', 'Codex 16: The Commons', P.commons, FHV.rules['$ask_give_gift']?.text)
+			steps.push({ k: 'dawnGift', inv: i.idx })
+			break
+		default:
+			return
+	}
+	now(g, ...steps)
+}
+
+function finalStep(g: Game, s: Step) {
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const f = g.final!
+	const v = g.vale!
+	const S = GUIDE.dawn_of_the_final_day?.story ?? {}
+	switch (s.k) {
+		case 'finalReinforce': {
+			// a player whose investigator was killed in The Longest Night chose a new one before the prelude began
+			const fresh = g.dawn!.log.filter((x) => x.startsWith('reinforced:')).map((x) => x.slice(11))
+			if (!killedIn(g.dawn!.log).length) return
+			const who = g.invs.filter((x) => fresh.includes(x.code))
+			notice(g, { kind: 'notice', style: 'story', title: 'Reinforcements', story: 'reinforcements', code: who[0]?.code, text: who.length ? `Joining the survey: ${who.map((x) => x.name).join(', ')}.` : undefined })
+			for (const x of who) say(g, `${x.name} joins the survey.`)
+			return
+		}
+		case 'finalSetup': {
+			notice(g, { kind: 'notice', style: 'card', title: 'Day Three', code: FINAL.dayThree, text: S.setup_day_three?.text })
+			const gone = f.gone.map((k) => S[`remove_${k}`]?.text).filter(Boolean)
+			notice(g, {
+				kind: 'notice', style: 'story', title: 'Residents', story: 'gather_residents',
+				text: [...gone, S.rachel_and_judith_at_crossroads?.text, S.set_aside_residents?.text, S.place_doom?.text].filter(Boolean).join(' '),
+			})
+			for (const k of f.gone) say(g, `${relName(k)} is removed from the game.`)
+			say(g, f.gone.includes('judith') ? 'Mother Rachel is at The Crossroads.' : 'Mother Rachel and Judith Park are at The Crossroads.')
+			if (f.plan) say(g, `Simeon’s plan is underway: hide ${players(g)} firework${players(g) > 1 ? 's' : ''} around the Vale (codex 10, 11, 14, 15).`)
+			return
+		}
+		case 'finalRachel':
+			if (s.choice === 'thanks') {
+				notice(g, { kind: 'notice', style: 'story', title: 'Mother Rachel', story: 'rachel_3', code: VALE.rachel, text: S.increase_rachel_relationship?.text })
+				dawnNote(g, 'learned_their_place', 'You learned your place.')
+				relChange(g, 'rachel', 1)
+			} else {
+				notice(g, { kind: 'notice', style: 'story', title: 'Mother Rachel', story: 'rachel_4', code: VALE.rachel, text: S.decrease_rachel?.text })
+				relChange(g, 'rachel', -1)
+			}
+			xpAll(g, 1)
+			return
+		case 'finalRandomDiscard': {
+			if (!i!.hand.length) return say(g, `${i!.name} has no cards in hand to discard.`)
+			const c = i!.hand[pick(i!.hand.length, rng(g))]
+			say(g, `${i!.name} drops ${nameOf(c.code)} in the confusion (discarded at random).`)
+			discardFromHand(g, i!, c)
+			return
+		}
+		case 'finalFireworkTest': {
+			const n = s.data as number
+			const fw = FIREWORKS[n]
+			const skill = s.choice as Skill
+			return now(g, testStep(g, i!, skill, fw.diff, 'other', 'Hide the fireworks', { onWin: [{ k: 'finalFirework', inv: i!.idx, n }], onFail: [{ k: 'say', text: `${i!.name} fails to hide the fireworks. They may try this codex again.` }] }))
+		}
+		case 'finalFirework': {
+			const id = String(s.n)
+			if (v.codex.includes(id)) return
+			v.codex.push(id)
+			f.fireworks++
+			notice(g, { kind: 'notice', style: 'story', title: 'The fireworks are hidden', story: 'firework_hid_success', code: VALE.simeon, text: `Hidden so far: ${f.fireworks} of ${players(g)}.` })
+			say(g, `${i!.name} hides the fireworks (${f.fireworks} of ${players(g)}).`)
+			return
+		}
+		case 'finalStoreAsk':
+			if (i!.resources < 5) return say(g, `${i!.name} doesn't have 5 resources to spend at Tad's.`)
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: "Tad's General Store: spend 5 resources to search your deck for an Item card and play it, ignoring its cost?",
+				options: [{ id: 'yes', label: 'Spend 5 resources and search' }], then: 'finalStorePay', optional: true,
+			}
+			return
+		case 'finalStorePay':
+			if (s.choice !== 'yes') return
+			i!.resources -= 5
+			say(g, `${i!.name} spends 5 resources at Tad's.`)
+			return now(g, { k: 'valeSearch', inv: i!.idx, traits: ['item'], top: 0, then: 'play', title: "Tad's General Store: play an Item card, ignoring its cost" })
+		case 'finalFlip': {
+			const d = g.dawn!
+			if (s.choice !== 'yes' || d.flipped) return
+			d.flipped = true
+			say(g, `${i!.name} flips the act: The Bliss.`)
+			notice(g, { kind: 'notice', style: 'act', title: 'The Bliss', code: FINAL.act, text: ENC[FINAL.act]?.back })
+			d.xp[i!.idx] += 2
+			f.bliss = { inv: i!.idx }
+			say(g, `${i!.name} (and only ${i!.name}) earns 2 bonus experience.`)
+			now(g, dawnAsk({
+				kind: 'choose', inv: i!.idx, title: 'The Bliss: you must either…',
+				options: [
+					{ id: 'trauma', label: 'Suffer 1 mental trauma', code: i!.code },
+					{ id: 'madness', label: 'Add a random basic Madness weakness to your deck', sub: 'It does not count toward your deck size' },
+				],
+				then: 'finalBliss',
+			}))
+			return
+		}
+		case 'finalBliss': {
+			const b = f.bliss!
+			if (s.choice === 'trauma') {
+				i!.mental++
+				b.trauma = true
+				dawnNote(g, `bliss:${i!.code}`, `${i!.name} looked too long into the brilliance: 1 mental trauma.`)
+				return
+			}
+			const pool = Object.values(PCARDS).filter((c) => c.subtype === 'basicweakness' && hasTrait(c.code, 'madness')).map((c) => c.code)
+			if (!pool.length) {
+				i!.mental++
+				b.trauma = true
+				return say(g, 'No basic Madness weakness to add: 1 mental trauma instead.')
+			}
+			const code = pool[pick(pool.length, rng(g))]
+			b.madness = code
+			i!.deck = shuffle([...i!.deck, { uid: g.uid++, code }], rng(g))
+			notice(g, { kind: 'notice', style: 'card', title: nameOf(code), code, text: 'Added to your deck (it does not count toward your deck size).' })
+			dawnNote(g, `madness:${i!.code}:${code}`, `${i!.name} adds ${nameOf(code)} (a basic Madness weakness) to their deck.`)
+			return
+		}
+	}
+}
+
+function finalAgendaEnds(g: Game) {
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	g.steps = []
+	later(g, { k: 'end', res: hasFlag(g, 'bertie_had_an_epiphany') ? 'R2' : 'R1' })
+}
+
+/** Dawn of the Final Day ends: R1 → Dr. Marquez has a hunch, then Resolution 2 (Simeon's fireworks, bonus experience
+ * locked until the next scenario is over). No resolution: 1 doom on the lead investigator next scenario, then R2. */
+function finalEnding(g: Game, res: string) {
+	const d = g.dawn!
+	const f = g.final!
+	const note = (flag: string, line: string) => dawnNote(g, flag, line)
+	if (res === 'no_resolution') note('doom_on_lead', 'Place 1 doom on the lead investigator’s investigator card at the start of the next scenario.')
+	if (res === 'R1') {
+		note('dr_marquez_has_a_hunch', 'Dr. Marquez has a hunch.')
+		if (hasFlag(g, 'dr_marquez_has_a_plan') && !d.flags.includes('dr_marquez_ready_for_fate_of_vale')) d.flags.push('dr_marquez_ready_for_fate_of_vale')
+	}
+	if (f.plan) {
+		d.flags.push(`plan_is_underway_count:${f.fireworks}`)
+		if (f.fireworks >= players(g)) note('the_vale_is_full_of_fireworks', `${f.fireworks} fireworks hidden: the Vale is full of fireworks.`)
+		else say(g, `Only ${f.fireworks} of ${players(g)} fireworks were hidden.`)
+	}
+	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: 0, log: [...d.notes] }
 	g.steps = []
 	return res
 }

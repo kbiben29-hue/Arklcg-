@@ -17,6 +17,7 @@ export function Home({
 	onHouse,
 	onSecond,
 	onNight,
+	onFinal,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -36,6 +37,8 @@ export function Home({
 	onSecond?: () => void
 	/** The Feast of Hemlock Vale: Night 2, The Longest Night (after The Second Evening) */
 	onNight?: () => void
+	/** The Feast of Hemlock Vale: Day 3 prelude, Dawn of the Final Day (after The Longest Night) */
+	onFinal?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -86,6 +89,11 @@ export function Home({
 						Hemlock Vale · Night Two: The Longest Night
 					</button>
 				)}
+				{onFinal && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onFinal}>
+						Hemlock Vale · Prelude: Dawn of the Final Day
+					</button>
+				)}
 				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
 					{(['tic', 'fhv'] as CampaignId[]).map((id) => {
 						const c = CAMPAIGNS[id]
@@ -117,7 +125,7 @@ export function Home({
 const DIFFS: Difficulty[] = ['easy', 'standard', 'hard', 'expert']
 
 /** One investigator per name (newest printing); parallel versions are listed separately. */
-function useInvestigators() {
+export function useInvestigators() {
 	return useMemo(() => {
 		const seen = new Map<string, (typeof INVESTIGATORS)[number]>()
 		for (const c of INVESTIGATORS) {
@@ -129,7 +137,7 @@ function useInvestigators() {
 	}, [])
 }
 
-function Portrait({ code, size = 96, picked, onTap }: { code: string; size?: number; picked?: boolean; onTap: () => void }) {
+export function Portrait({ code, size = 96, picked, onTap }: { code: string; size?: number; picked?: boolean; onTap: () => void }) {
 	const press = usePress(onTap, () => openZoom(code))
 	const c = PCARDS[code]
 	return (

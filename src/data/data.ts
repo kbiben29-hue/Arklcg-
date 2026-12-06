@@ -185,6 +185,21 @@ export function scenarioRules(scenario: string): Story[] {
 			{ title: 'Bonus experience', text: GUIDE_TEXT('dawn_of_the_second_day', 'no_xp') },
 			{ title: 'Supplies for your next survey', text: F.scenarios.fhv_prologue?.story.prelude_supplies?.text, bullets: F.scenarios.fhv_prologue?.story.prelude_supplies?.bullets },
 		].filter((x): x is Story => !!x)
+	if (scenario === 'dawn_of_the_final_day')
+		return [
+			{ title: 'Day Three', text: 'Played like Dawn of the Second Day, on Day 3: the skull token is -3, Judith’s Parley costs 3 resources and Theo’s asks you to discard 3 cards. There is no encounter deck. Investigators start at the Boarding House with damage and horror equal to their trauma — and this morning they can be hurt, and defeated.' },
+			F.scenarios.fhv_prologue?.story.playing_preludes_rule,
+			{ title: 'The Crossroads and The Old Mill (Morning)', text: 'Mother Rachel and Judith Park wait at The Crossroads (codex 10). The Old Mill’s ➤➤ ability discovers its clue — it has no codex this morning.' },
+			{ title: 'The Prelude’s Codex', text: 'The codex reads your campaign log: who stood by you in The Longest Night, whether the Southern Fields were surveyed, whether Simeon is still with you. Ms. Olmstead at the Boarding House (codex 9 — you may read it again) knows where William, Theo and River are; the chapel brings out Gideon, the Atwood House Leah. Theo may give you a package for the Commons (codex 16).' },
+			{ title: 'Simeon’s Plan', text: 'If his plan is underway, codex 10, 11, 14 and 15 are skill tests to hide his fireworks — you may try again until you succeed. Hide 1 per investigator and the Vale will be full of fireworks.' },
+			{ title: 'Codex 7', text: 'Judith sees something in the sky: a Miasmatic Shadow descends on The Crossroads. Aloof and Hunter; only Spell, Relic and Science cards can hurt it; when you discard cards from your hand at its location, it engages you and attacks. If Judith trusts you, she comes with you (an extra action each turn, for fighting only).' },
+			{ title: 'The Act', text: 'Dawn of the Final Day has no objective to meet. You may flip it during your turn (tap the act): The Bliss — 2 bonus experience for you, and 1 mental trauma or a random basic Madness weakness.' },
+			{ title: 'The Agenda', text: 'All is Full of Love: when you draw a weakness, cancel its revelation effect and discard it. When its doom runs out: Bertie’s Choice (→R1, or →R2 if Bertie had an epiphany).' },
+			F.rules['$codex_rule'],
+			F.rules['$residents_rule'],
+			{ title: 'Bonus experience', text: GUIDE_TEXT('dawn_of_the_final_day', 'earn_xp') },
+			{ title: 'Supplies for your final survey', text: GUIDE_TEXT('dawn_of_the_final_day', 'survey_preparations'), bullets: F.scenarios.dawn_of_the_final_day?.story.survey_preparations?.bullets },
+		].filter((x): x is Story => !!x?.text || !!x?.bullets)
 	if (scenario === 'written_in_rock')
 		return [
 			{ title: 'Day One', text: 'This survey takes place during the Day. Your hand from the prelude is your opening hand (no mulligan), and you keep the asset, resources and clues you chose.' },

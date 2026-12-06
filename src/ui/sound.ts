@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'dance' | 'farm' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'dance' | 'farm' | 'morning' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -470,6 +470,18 @@ const SFX = {
 			s += rnd(0.08, 0.2)
 		}
 	},
+	/** a crow (or two) cawing over the fields: rough, nasal, a little too loud in the quiet */
+	crow(c: AudioContext, t: number, vol = 1) {
+		const pan = rnd(-0.9, 0.9)
+		const n = 2 + Math.floor(Math.random() * 3)
+		const base = rnd(520, 680)
+		for (let i = 0; i < n; i++) {
+			const s = t + i * rnd(0.32, 0.5)
+			const o = out(c, 0.16 * vol, 0.55, pan)
+			tone(c, o, { f: base, to: base * 0.72, type: 'sawtooth', t: s, a: 0.015, hold: 0.09, rel: 0.12, peak: 0.45, lp: 1500, glide: 0.2 })
+			noise(c, o, { t: s, a: 0.01, hold: 0.08, rel: 0.1, peak: 0.25, f: base * 2.2, q: 3 })
+		}
+	},
 	drip(c: AudioContext, t: number, vol = 1) {
 		const f = rnd(900, 1500)
 		tone(c, out(c, 0.35 * vol, 0.9, rnd(-0.6, 0.6)), { f, to: f * 2.2, t, a: 0.002, rel: 0.06, peak: 0.6, glide: 0.04 })
@@ -877,7 +889,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -1048,6 +1060,35 @@ function startBed(a: Ambience) {
 		b.connect(lp).connect(bg).connect(g)
 		b.start(t)
 		nodes.push(b)
+	} else if (a === 'morning') {
+		// the last morning: a thin breeze after the rain, and far off the murmur of the Feast being set up
+		const s = c.createBufferSource()
+		s.buffer = white
+		s.loop = true
+		const bp = c.createBiquadFilter()
+		bp.type = 'bandpass'
+		bp.frequency.value = 900
+		bp.Q.value = 0.7
+		const sg = c.createGain()
+		sg.gain.value = 0.025
+		lfo(0.05, 300, bp.frequency)
+		lfo(0.04, 0.012, sg.gain)
+		s.connect(bp).connect(sg).connect(g)
+		s.start(t)
+		nodes.push(s)
+		const m = c.createBufferSource()
+		m.buffer = brown
+		m.loop = true
+		const mb = c.createBiquadFilter()
+		mb.type = 'bandpass'
+		mb.frequency.value = 380
+		mb.Q.value = 1.3
+		const mg = c.createGain()
+		mg.gain.value = 0.06
+		lfo(0.09, 0.035, mg.gain)
+		m.connect(mb).connect(mg).connect(g)
+		m.start(t)
+		nodes.push(m)
 	} else if (a === 'rain') {
 		// steady rain: a high hiss on the leaves, and a soft drumming on the roofs below it
 		const s = c.createBufferSource()
@@ -1207,6 +1248,21 @@ function startBed(a: Ambience) {
 				else if (r < 0.84) quiet(ctx, () => SFX.groan(ctx!, t, 0.8), 0.4)
 				else if (r < 0.92) SFX.rats(ctx, t)
 				else SFX.whispers(ctx, t, 0.2, 2.2)
+			} else if (a === 'morning') {
+				// crows over the fields, the last drips off the eaves, hammers and laughter as the Feast is set up,
+				// a song, the chapel bell; and stretches of uneasy quiet
+				const r = Math.random()
+				if (r < 0.22) SFX.crow(ctx, t, 0.8)
+				else if (r < 0.36) {
+					const n = 1 + Math.floor(Math.random() * 3)
+					for (let i = 0; i < n; i++) SFX.drip(ctx, t + i * rnd(0.4, 1.1), 0.45)
+				} else if (r < 0.48) quiet(ctx, () => SFX.hammer(ctx!, t), 0.25)
+				else if (r < 0.58) SFX.lilt(ctx, t, 0.7)
+				else if (r < 0.66) quiet(ctx, () => SFX.laugh(ctx!, t, 0.6), 0.5)
+				else if (r < 0.76) SFX.bell(ctx, t, 196, 3, 0.2)
+				else if (r < 0.84) SFX.bird(ctx, t, 0.5)
+				else if (r < 0.9) SFX.whispers(ctx, t, 0.14, 2)
+				// else: nothing at all, for a while
 			} else if (a === 'rain') {
 				// drips off the eaves, gusts across the roofs, far thunder, the children's song, the mirrors under the tarps
 				const r = Math.random()
@@ -1236,7 +1292,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
+		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
 	}
 	next()
 }

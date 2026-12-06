@@ -52,6 +52,7 @@ import {
 	canFlipAct,
 	DAWN,
 	isDawn,
+	FINAL,
 	HOUSE,
 	canInvestigate,
 	floorOf,
@@ -71,7 +72,7 @@ import { addTrauma, loadValeLog, saveValeLog } from '../store'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -145,7 +146,8 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 	return (
 		<div ref={root} style={{ position: 'absolute', inset: 0 }} onClick={tapOutside}>
 			{g.hollow && <Fireflies />}
-			{g.dawn && <Rain />}
+			{isDawn(g) && <Rain />}
+			{g.final && <Morning />}
 			{g.house && <Storm />}
 			{g.night && <Chaff />}
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => setPop({ kind: g.house ? 'predation' : 'pursuit' })} />
@@ -163,7 +165,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -217,7 +219,12 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 						{ac.name}
 					</div>
 					<div style={{ fontSize: 15 }}>
-						{isDawn(g) && g.dawn ? (
+						{g.final && g.dawn ? (
+							<span className="muted" style={{ fontSize: 13 }}>
+								{g.dawn.flipped ? 'The Bliss · ' : ''}codex {g.vale!.codex.length}
+								{g.final.plan ? <span title="Simeon’s fireworks hidden" style={{ color: '#f0c46a' }}> · ✶{g.final.fireworks}/{g.invs.length}</span> : null}
+							</span>
+						) : isDawn(g) && g.dawn ? (
 							<span className="muted" style={{ fontSize: 13 }}>
 								{g.dawn.flipped ? 'A Mistake · ' : 'Talk to the locals · '}codex {g.vale!.codex.length}/16
 							</span>
@@ -884,7 +891,7 @@ const hardRef = (g: Game) => g.difficulty === 'hard' || g.difficulty === 'expert
 function DayMarker({ g, left, onPursuit }: { g: Game; left: number; onPursuit: () => void }) {
 	// hold: the Time Marker (or, in a survey, the scenario reference card with its chaos tokens)
 	const press = usePress(g.night ? () => openZoom(NIGHT.ref) : g.hollow || g.house ? onPursuit : undefined, () =>
-		g.night ? openZoom(NIGHT.scenario, hardRef(g)) : g.house ? openZoom(HOUSE.scenario, hardRef(g)) : g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(g.dawn ? DAWN.dayTwo : VALE.dayOne),
+		g.night ? openZoom(NIGHT.scenario, hardRef(g)) : g.house ? openZoom(HOUSE.scenario, hardRef(g)) : g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(g.final ? FINAL.dayThree : g.dawn ? DAWN.dayTwo : VALE.dayOne),
 	)
 	if (g.night) {
 		const n = g.night
@@ -931,11 +938,11 @@ function DayMarker({ g, left, onPursuit }: { g: Game; left: number; onPursuit: (
 		)
 	return (
 		<div className="frame" style={{ left, top: 6, width: 128, height: 50, padding: '4px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press}>
-			<div className="title" style={{ color: g.dawn ? '#cfe0ea' : '#f5e2a8', fontSize: 16 }}>
-				{g.dawn ? '☂' : '☀'} Day {['', 'One', 'Two', 'Three'][g.vale!.day]}
+			<div className="title" style={{ color: g.final ? '#f3e6c4' : g.dawn ? '#cfe0ea' : '#f5e2a8', fontSize: 16 }}>
+				{g.final ? '☼' : g.dawn ? '☂' : '☀'} Day {['', 'One', 'Two', 'Three'][g.vale!.day]}
 			</div>
 			<div className="muted" style={{ fontSize: 12 }}>
-				{g.rock ? 'North Point Mine' : 'Hemlock Vale'} · {g.dawn ? 'rain' : g.vale!.time}
+				{g.final ? 'the Vale · morning' : `${g.rock ? 'North Point Mine' : 'Hemlock Vale'} · ${g.dawn ? 'rain' : g.vale!.time}`}
 			</div>
 		</div>
 	)
@@ -989,7 +996,7 @@ function PlayRow({ g, me, setPop }: { g: Game; me: Investigator; setPop: (p: Pop
 					</div>
 				</div>
 			)}
-			{(g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies ?? [])
+			{(g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies ?? [])
 				.filter((a) => a.owner === me.idx)
 				.map((a) => {
 					const hurt = (g.rock?.hurt ?? g.hollow?.hurt ?? g.house?.hurt ?? g.night?.hurt ?? {})[a.code]
@@ -1563,7 +1570,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		code = pop.code
 		const rel = g.vale?.rel[RESIDENT_KEY[code]] ?? 0
 		const here = residentsAt(g, me.loc).some((r) => r.code === code)
-		const owner = (g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies)?.find((a) => a.code === code)?.owner
+		const owner = (g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies)?.find((a) => a.code === code)?.owner
 		info = (
 			<div>
 				{owner != null ? `Under ${g.invs[owner].name}'s control.` : here ? 'Here with you.' : g.rock ? 'Somewhere in the mine.' : g.hollow ? 'Somewhere in the woods.' : g.house ? 'Somewhere in the house.' : g.night ? 'Somewhere on the farm.' : 'Elsewhere in the Vale.'}
@@ -2377,6 +2384,170 @@ function DawnEnd({ g, onHome, onNew, onHouse }: { g: Game; onHome: () => void; o
 	)
 }
 
+/** Dawn of the Final Day: thin sunlight after the rain — pale light shafts, a few crows crossing the sky, wet glints. */
+function Morning() {
+	const crows = useMemo(() => Array.from({ length: 4 }, (_, k) => ({ k, top: 6 + k * 9, d: 26 + k * 7, delay: -(k * 9.5), s: 0.7 + (k % 3) * 0.2 })), [])
+	return (
+		<div className="morning" aria-hidden>
+			<div className="shaft" style={{ left: '18%' }} />
+			<div className="shaft" style={{ left: '46%', animationDelay: '-4s' }} />
+			<div className="shaft" style={{ left: '71%', animationDelay: '-8s' }} />
+			{crows.map((c) => (
+				<span key={c.k} className="crow" style={{ top: `${c.top}%`, animationDuration: `${c.d}s`, animationDelay: `${c.delay}s`, transform: `scale(${c.s})` }}>
+					<svg viewBox="0 0 40 16" width="34" height="14">
+						<path d="M0 8 Q10 0 20 8 Q30 0 40 8 Q30 4 20 11 Q10 4 0 8Z" fill="#141210" />
+					</svg>
+				</span>
+			))}
+		</div>
+	)
+}
+
+/** Dawn of the Final Day is over: the resolution (and Resolution 2), the campaign log, bonus experience (the
+ * investigator counter, at most 2 each), preparations for the final survey, and the Day 3 survey. */
+function FinalEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const v = g.vale!
+	const d = g.dawn!
+	const f = g.final!
+	const guide = GUIDE[g.scenario]
+	const res = guide.resolutions.find((r) => r.id === o.resolution)
+	const r2 = guide.resolutions.find((r) => r.id === 'R2')
+	// the campaign log as it was before this prelude (so a reload doesn't count the prelude twice)
+	const first = useMemo(() => {
+		const l = loadValeLog()
+		return l?.flags?.includes('dawn_of_the_final_day') && l.before ? l.before : l
+	}, [])
+	const surveyed = first?.areas ?? []
+	// the mine and the house are already surveyed: only the three unbuilt surveys are left
+	const open = SURVEYS.filter(([id]) => id !== 'written_in_rock' && id !== 'hemlock_house' && !surveyed.includes(DAY_AREAS[id]))
+	const [pick, setPick] = useState<string | null>(null)
+	const [kept, setKept] = useState<(string | undefined)[]>(() => g.invs.map(bestAsset))
+	// ask_bonus_xp: the act's bonus experience by investigator (at most 2 each), pre-filled from The Bliss
+	const [bonus, setBonus] = useState<number[]>(() => g.invs.map((_, k) => Math.min(2, f.bliss?.inv === k ? 2 : 0)))
+	const codexXp = (k: number) => d.xp[k] - (f.bliss?.inv === k ? 2 : 0)
+	const save = (next: string | null, keep = kept, extra = bonus) => {
+		const log = first
+		if (!log) return
+		const decks = g.invs.map(wholeDeck)
+		saveValeLog({
+			...log,
+			updated: Date.now(),
+			rel: v.rel,
+			added: v.added,
+			removed: [...g.removedTokens],
+			decks,
+			carry: g.invs.map((i, k) => ({ hand: i.hand.slice(0, 5).map((c) => c.code), asset: keep[k], resources: Math.min(5, i.resources), clues: i.clues })),
+			xpLocked: g.invs.map((_, k) => (log.xpLocked?.[k] ?? 0) + codexXp(k) + extra[k]),
+			notes: [...(log.notes ?? []), ...d.notes],
+			flags: [...new Set([...(log.flags ?? []), ...d.flags, 'dawn_of_the_final_day'])],
+			trauma: addTrauma(log, g.invs.length, o.trauma),
+			day: 3,
+			nextSurvey: next ?? undefined,
+			step: next ?? 'day_three_survey',
+			before: { ...log, before: undefined },
+		})
+	}
+	useEffect(() => {
+		save(pick)
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [])
+	const choose = (id: string) => {
+		setPick(id)
+		save(id)
+	}
+	const keep = (k: number, code: string) => {
+		const next = kept.map((x, n) => (n === k ? code : x))
+		setKept(next)
+		save(pick, next)
+	}
+	const bump = (k: number, n: number) => {
+		const next = bonus.map((x, m) => (m === k ? Math.max(0, Math.min(2, x + n)) : x))
+		setBonus(next)
+		save(pick, kept, next)
+	}
+	const friends = Object.entries(RESIDENT_KEY).filter(([, k]) => v.rel[k])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={res?.title ?? 'The End'} sub={guide.name} w={980}>
+				<div className="scroll" style={{ maxHeight: 430, overflowY: 'auto', textAlign: 'left' }}>
+					<div className="story">{strip(res?.text)}</div>
+					{o.resolution !== 'R2' && <div className="story" style={{ marginTop: 10, fontStyle: 'italic' }}>{strip(r2?.text)}</div>}
+					<div style={{ marginTop: 12, fontSize: 16 }}>
+						<b>Campaign log</b>
+						<div>Relationship Levels: {friends.length ? friends.map(([code, k]) => `${card(code).name} ${v.rel[k]}`).join(', ') : 'none yet'}.</div>
+						<div>Codex entries read: {v.codex.length}.</div>
+						{f.plan && <div>• Simeon’s plan: {f.fireworks} of {g.invs.length} fireworks hidden{f.fireworks >= g.invs.length ? ' — the Vale is full of fireworks.' : '.'}</div>}
+						{d.notes.filter((l) => !/fireworks/.test(l)).map((l) => (
+							<div key={l}>• {l}</div>
+						))}
+						{d.fatigue.length > 0 && <div>• Fatigue: {d.fatigue.map(([a, b]) => `${a} → ${b}`).join(', ')} in the chaos bag for the rest of the campaign.</div>}
+						<div style={{ marginTop: 8 }}>
+							<b>{strip(guide.story.ask_bonus_xp?.text)}</b>{' '}
+							<span className="muted" style={{ color: '#5c4a2c', fontSize: 14 }}>(at most 2 each — The Bliss gives 2 to whoever flipped the act)</span>
+							<div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 4 }}>
+								{g.invs.map((i, k) => (
+									<div key={i.idx} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+										<Art code={i.code} crop={CROP.portrait} style={{ width: 30, height: 34, borderRadius: 3 }} />
+										<span>{i.name}</span>
+										<button className="btn small" aria-label={`Less bonus experience for ${i.name}`} disabled={bonus[k] <= 0} onClick={() => bump(k, -1)}>−</button>
+										<b style={{ minWidth: 14, textAlign: 'center' }}>{bonus[k]}</b>
+										<button className="btn small" aria-label={`More bonus experience for ${i.name}`} disabled={bonus[k] >= 2} onClick={() => bump(k, 1)}>+</button>
+										<span className="muted" style={{ color: '#5c4a2c', fontSize: 14 }}>+ {codexXp(k)} from the codex</span>
+									</div>
+								))}
+							</div>
+							<div className="muted" style={{ color: '#5c4a2c', fontSize: 14 }}>{strip(guide.story.earn_xp?.text)}</div>
+						</div>
+						<div style={{ marginTop: 8 }}>
+							<b>{strip(guide.story.survey_preparations?.text)}</b>
+							{g.invs.map((i, k) => (
+								<div key={i.idx} style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+									<div style={{ width: 210 }}>
+										<b>{i.name}</b> keeps {Math.min(5, i.hand.length)} card{Math.min(5, i.hand.length) === 1 ? '' : 's'} in hand, {Math.min(5, i.resources)} resource
+										{Math.min(5, i.resources) === 1 ? '' : 's'}, {i.clues} clue{i.clues === 1 ? '' : 's'}
+										{keepable(i).length ? ', and one asset (tap to choose):' : '.'}
+									</div>
+									{keepable(i).map((c) => (
+										<div key={c.uid} style={{ opacity: kept[k] === c.code ? 1 : 0.45, boxShadow: kept[k] === c.code ? '0 0 12px #e8cf8f' : undefined, borderRadius: 6 }}>
+											<CardView code={c.code} w={64} onClick={() => keep(k, c.code)} />
+										</div>
+									))}
+								</div>
+							))}
+						</div>
+					</div>
+					<div style={{ marginTop: 12 }}>
+						<b style={{ fontSize: 18 }}>Where will you make your final survey?</b>
+						<div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+							{open.map(([id, text]) => (
+								<div key={id} onClick={() => choose(id)} style={{ width: 170, cursor: 'pointer', textAlign: 'center', opacity: pick && pick !== id ? 0.5 : 1 }}>
+									<Art code={GUIDE[id]?.chaos ?? VALE.scenario} crop={CROP.scenario} style={{ width: 170, height: 96, borderRadius: 4, border: `2px solid ${pick === id ? '#e8cf8f' : '#8c7347'}`, boxShadow: pick === id ? '0 0 14px #e8cf8f' : undefined }} />
+									<div className="title" style={{ fontSize: 16 }}>{GUIDE[id]?.name}</div>
+									<div style={{ fontSize: 13, lineHeight: 1.2 }}>{text}</div>
+								</div>
+							))}
+						</div>
+						{pick && (
+							<div style={{ marginTop: 8, textAlign: 'center' }}>
+								Recorded: you will survey <b>{GUIDE[pick]?.name}</b> on Day Three. That scenario is still being built — your relationships, chaos bag, decks and supplies are saved for it.
+							</div>
+						)}
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn glow" onClick={onHome}>
+						Title screen
+					</button>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
 /** Hemlock House on Day Two: the storm outside — a dark vignette, and now and then lightning through the windows. */
 function Storm() {
 	return (
@@ -2477,7 +2648,7 @@ function Chaff() {
 
 /** The Longest Night is over: the resolution, Resolution 4, the campaign log (killed investigators, the captives,
  * cards added to decks) — saved once, with The Second Evening's locked experience made spendable. */
-function NightEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function NightEnd({ g, onHome, onNew, onFinal }: { g: Game; onHome: () => void; onNew: () => void; onFinal?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const res = guide.resolutions.find((r) => r.id === o.resolution)
@@ -2546,17 +2717,23 @@ function NightEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: ()
 							</div>
 						))}
 						<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
-							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: Day 3, the prelude Dawn of the Final Day — still being built.
+							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: Day 3, the prelude Dawn of the Final Day.
+							{killed.length > 0 && g.invs.some((i) => !i.defeated) ? ' Reinforcements: whoever lost their investigator picks a new one first.' : ''}
 						</div>
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn glow" onClick={onHome}>
+					<button className={'btn' + (onFinal && saved && g.invs.some((i) => !i.defeated) ? '' : ' glow')} onClick={onHome}>
 						Title screen
 					</button>
 					<button className="btn" onClick={onNew}>
 						Play again
 					</button>
+					{onFinal && saved && g.invs.some((i) => !i.defeated) && (
+						<button className="btn glow" onClick={onFinal}>
+							Dawn of the Final Day →
+						</button>
+					)}
 				</div>
 			</Parch>
 		</div>
@@ -2583,9 +2760,10 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void }) {
-	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} />
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void }) {
+	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
 	if (g.house) return <HouseEnd g={g} onHome={onHome} onNew={onNew} onSecond={onSecond} />
+	if (g.final) return <FinalEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.dawn) return <DawnEnd g={g} onHome={onHome} onNew={onNew} onHouse={onHouse} />
 	if (g.hollow) return <HollowEnd g={g} onHome={onHome} onNew={onNew} onDawn={onDawn} />
 	if (g.rock) return <RockEnd g={g} onHome={onHome} onNew={onNew} onEvening={onEvening} />

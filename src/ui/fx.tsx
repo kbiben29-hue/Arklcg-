@@ -225,10 +225,24 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			if (g.vale.codex.length > a.vale.codex.length || g.vale.store.length > a.vale.store.length) play('paper')
 			const rel = (v: typeof g.vale) => Object.values(v!.rel).reduce((n, x) => n + x, 0)
 			if (rel(g.vale) > rel(a.vale)) play('chime', 0.3)
-			if (g.vale.residents.length > a.vale.residents.length) play(g.dawn ? 'mirrors' : 'bird', 0.6)
+			if (g.vale.residents.length > a.vale.residents.length) play(g.final ? 'bell' : g.dawn ? 'mirrors' : 'bird', 0.6)
+		}
+		// Dawn of the Final Day: fireworks hidden (a fuse fizzing, a laugh), The Bliss (a bright, wrong shimmer),
+		// the Miasmatic Shadow coming down (crows scatter), Judith joining you
+		if (g.final && a.final) {
+			if (g.final.fireworks > a.final.fireworks) play('crackle', 0.1)
+			if (g.final.bliss && !a.final.bliss) {
+				play('offkey')
+				flash('dread', 1600)
+			}
+			if (g.final.allies.length > a.final.allies.length) play('chime', 0.4)
+			if (g.enemies.length > a.enemies.length) {
+				play('crow')
+				play('whispers', 0.3, 0.5, 2)
+			}
 		}
 		// Dawn of the Second Day: A Mistake (thunder, and the ink of something wrong); the Hemlock Curse eating a hand
-		if (g.dawn && a.dawn) {
+		if (g.dawn && a.dawn && !g.final) {
 			if (g.dawn.flipped && !a.dawn.flipped) {
 				play('thunder')
 				flash('ink', 1400)

@@ -232,6 +232,27 @@ export interface HollowState {
 	bertieOut?: boolean
 }
 
+/** Dawn of the Final Day (Day 3 prelude): Simeon's fireworks, Tad's, Theo's package, Judith under control, The Bliss.
+ * The codex's bonus experience, notes and flags live in `Game.dawn` (shared with Dawn of the Second Day). */
+export interface FinalState {
+	/** Simeon's plan is underway (from Dawn of the Second Day): codex 10, 11, 14 and 15 hide fireworks */
+	plan: boolean
+	/** fireworks hidden: tallies next to "the plan is underway" */
+	fireworks: number
+	/** codex 14 without the plan: investigators who have read it (each may once) */
+	store: number[]
+	/** "you are delivering a package" (codex 8 → codex 16) */
+	package: boolean
+	/** residents under an investigator's control (Judith, codex 7) */
+	allies: { code: string; owner: number }[]
+	/** Judith's extra fight action, used this turn (by investigator) */
+	extra: Record<number, string[]>
+	/** the act was flipped (The Bliss): by whom, and what it cost them */
+	bliss: { inv: number; madness?: string; trauma?: boolean } | null
+	/** residents' names that were crossed out or never recorded: removed from the game */
+	gone: string[]
+}
+
 /** Dawn of the Second Day: what the prelude's codex entries have done so far. */
 export interface DawnState {
 	/** bonus experience earned this prelude, by investigator (not spendable until after the next scenario) */
@@ -352,7 +373,9 @@ export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day'
+	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
+	final?: FinalState
 	/** The Longest Night (Night 2) */
 	night?: NightState
 	/** Hemlock House (Day 2 survey) */

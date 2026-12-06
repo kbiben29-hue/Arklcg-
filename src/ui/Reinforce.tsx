@@ -1,0 +1,124 @@
+// Dawn of the Final Day, Reinforcements: a player whose investigator was killed in The Longest Night picks a new
+// investigator and deck. The new deck may be upgraded with half the old investigator's earned experience (rounded up).
+import { useState } from 'react'
+import { GUIDE, PCARDS } from '../data/data'
+import { starterDeck } from '../data/decks'
+import { killedIn, weaknessPool } from '../engine/engine'
+import { loadDecks, needsReinforcements, reinforce, reinforcementXp, saveValeLog, type ValeLog } from '../store'
+import { Art, CROP, strip } from './Card'
+import { Portrait, useInvestigators } from './Select'
+
+export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () => void; onStart: () => void }) {
+	const all = useInvestigators()
+	const slots = needsReinforcements(log)
+	const [cur, setCur] = useState(log)
+	const [pick, setPick] = useState<string | null>(null)
+	const [deckId, setDeckId] = useState<string>('starter')
+	const k = needsReinforcements(cur)[0]
+	const done = k == null
+	const taken = new Set([...cur.investigators, ...killedIn(cur.flags ?? [])])
+	const list = all.filter((c) => !taken.has(c.code) && !c.parallelOf)
+	const decks = pick ? loadDecks().filter((d) => d.inv === pick) : []
+	const confirm = () => {
+		if (k == null || !pick) return
+		const inv = PCARDS[pick]
+		const deck = deckId === 'starter' ? starterDeck(inv, weaknessPool()[Math.floor(Math.random() * weaknessPool().length)]) : (decks.find((d) => d.id === deckId)?.cards ?? starterDeck(inv, weaknessPool()[0]))
+		const next = reinforce(cur, k, pick, deck)
+		saveValeLog(next)
+		setCur(next)
+		setPick(null)
+		setDeckId('starter')
+	}
+	const story = GUIDE.dawn_of_the_final_day?.story.reinforcements?.text
+	return (
+		<div style={{ position: 'absolute', inset: 0 }}>
+			<div className="frame" style={{ left: 8, top: 8, right: 8, height: 64, display: 'flex', alignItems: 'center', padding: '0 18px', gap: 16 }}>
+				<div className="title gold" style={{ fontSize: 26 }}>
+					Reinforcements
+				</div>
+				<div className="muted" style={{ fontSize: 14, lineHeight: 1.2 }}>{strip(story)}</div>
+			</div>
+			<div className="frame scroll" style={{ left: 8, top: 80, right: 330, bottom: 8, padding: 16 }}>
+				{done ? (
+					<div className="title gold" style={{ textAlign: 'center', marginTop: 60, fontSize: 22 }}>
+						The survey team is ready for the last day.
+					</div>
+				) : (
+					<div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 12 }}>
+						{list.map((c) => (
+							<Portrait key={c.code} code={c.code} size={86} picked={pick === c.code} onTap={() => (setPick(c.code), setDeckId('starter'))} />
+						))}
+					</div>
+				)}
+			</div>
+			<div className="frame" style={{ right: 8, top: 80, width: 314, bottom: 8, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+				{slots.map((s) => {
+					const old = log.investigators[s]
+					const now = cur.investigators[s]
+					return (
+						<div key={s} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: 6, border: '1px solid #2b2e2e', background: '#ffffff08' }}>
+							<Art code={old} crop={CROP.portrait} style={{ width: 44, height: 50, borderRadius: 3, filter: 'grayscale(1) brightness(0.6)' }} />
+							<div style={{ flex: 1, fontSize: 14, lineHeight: 1.2 }}>
+								<div style={{ textDecoration: 'line-through' }}>{PCARDS[old]?.name}</div>
+								{now !== old ? (
+									<div className="gold">→ {PCARDS[now]?.name}</div>
+								) : (
+									<div className="muted">killed in The Longest Night</div>
+								)}
+								<div className="muted" style={{ fontSize: 12 }}>
+									{reinforcementXp(log, s)} experience to upgrade the new deck
+								</div>
+							</div>
+						</div>
+					)
+				})}
+				{!done && (
+					<>
+						<div className="grp">NEW INVESTIGATOR</div>
+						{pick ? (
+							<div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+								<Art code={pick} crop={CROP.portrait} style={{ width: 52, height: 58, borderRadius: 3 }} />
+								<div style={{ fontSize: 17 }}>{PCARDS[pick].name}</div>
+							</div>
+						) : (
+							<div className="muted">Tap an investigator to join the survey. Hold to read their card.</div>
+						)}
+						{pick && (
+							<>
+								<div className="grp">DECK</div>
+								<div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+									<button className={'btn small' + (deckId === 'starter' ? ' on' : '')} onClick={() => setDeckId('starter')}>
+										A ready-made starter deck
+									</button>
+									{decks.map((d) => (
+										<button key={d.id} className={'btn small' + (deckId === d.id ? ' on' : '')} onClick={() => setDeckId(d.id)}>
+											{d.name}
+										</button>
+									))}
+								</div>
+								<div className="muted" style={{ fontSize: 12 }}>
+									Spending experience in the deck builder isn’t built yet: the experience is saved in your campaign log.
+								</div>
+							</>
+						)}
+					</>
+				)}
+				<div style={{ flex: 1 }} />
+				<div style={{ display: 'flex', gap: 8 }}>
+					<button className="btn" onClick={onBack}>
+						Back
+					</button>
+					{done ? (
+						<button className="btn glow" style={{ flex: 1 }} onClick={onStart}>
+							Dawn of the Final Day ›
+						</button>
+					) : (
+						<button className="btn glow" style={{ flex: 1 }} disabled={!pick} onClick={confirm}>
+							Join the survey ›
+						</button>
+					)}
+				</div>
+			</div>
+		</div>
+	)
+}
