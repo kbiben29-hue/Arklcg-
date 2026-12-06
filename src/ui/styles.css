@@ -1506,3 +1506,135 @@ input.search:focus {
 		display: none;
 	}
 }
+
+/* ---------------------------------------------------------------- The Silent Heath: Pearl Ridge on Day Three */
+.ash {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	background: radial-gradient(90% 80% at 50% 50%, transparent 55%, #06090bcc 100%);
+}
+/* a band of strange colours shimmering over the heath */
+.ash .prism {
+	position: absolute;
+	left: -10%;
+	right: -10%;
+	top: 0;
+	height: 90px;
+	background: linear-gradient(90deg, #ff9ad510, #9fd4ff22, #b6ffcf18, #ffe59a14, #c9a0ff1e, #ff9ad510);
+	filter: blur(14px);
+	animation: prism 18s ease-in-out infinite alternate;
+}
+@keyframes prism {
+	0% {
+		transform: translateX(-4%) skewY(-2deg);
+		opacity: 0.5;
+	}
+	100% {
+		transform: translateX(4%) skewY(2deg);
+		opacity: 1;
+	}
+}
+/* white ash blowing across the heath */
+.ash span {
+	position: absolute;
+	left: -20px;
+	border-radius: 50%;
+	background: #f1f4f2;
+	opacity: 0;
+	animation: ashdrift linear infinite;
+}
+@keyframes ashdrift {
+	0% {
+		transform: translate(0, 0);
+		opacity: 0;
+	}
+	12% {
+		opacity: 0.55;
+	}
+	85% {
+		opacity: 0.4;
+	}
+	100% {
+		transform: translate(1400px, 60px);
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ash span,
+	.ash .prism {
+		animation: none;
+		opacity: 0.25;
+	}
+}
+.heath-marker {
+	background: linear-gradient(#1a1e22f2, #101418f2);
+}
+/* cards facedown beneath a location */
+.loc .beneath {
+	position: absolute;
+	right: -4px;
+	bottom: 14px;
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	padding: 1px 5px 1px 3px;
+	font: 12px var(--title);
+	color: #e6eef3;
+	background: #0b1014dd;
+	border: 1px solid #7d93a3;
+	border-radius: 4px;
+	pointer-events: none;
+	z-index: 3;
+}
+.loc .beneath .back {
+	display: inline-block;
+	width: 9px;
+	height: 12px;
+	border-radius: 1.5px;
+	background: linear-gradient(135deg, #3c5a4a, #1d2b24);
+	border: 1px solid #a9c4b2;
+	box-shadow: 2px -2px 0 -1px #1d2b24, 2px -2px 0 0 #a9c4b2;
+}
+.inv-doom,
+.enemy-doom {
+	position: absolute;
+	right: 2px;
+	top: 2px;
+	padding: 0 4px;
+	font: 12px var(--title);
+	color: #ffd2d2;
+	background: #4a0d12e6;
+	border: 1px solid #e57;
+	border-radius: 9px;
+	pointer-events: none;
+}
+.inv-doom {
+	font-size: 14px;
+	top: 4px;
+	right: 4px;
+}
+.aloof-tag {
+	position: absolute;
+	left: 2px;
+	top: 1px;
+	padding: 0 3px;
+	font-size: 10px;
+	color: #d6ecff;
+	background: #0b1a26cc;
+	border-radius: 2px;
+	pointer-events: none;
+}
+.remains-chip {
+	animation: remains-glow 2.6s ease-in-out infinite alternate;
+	border-radius: 5px;
+}
+@keyframes remains-glow {
+	from {
+		box-shadow: 0 0 4px #bfe6ff55;
+	}
+	to {
+		box-shadow: 0 0 14px #bfe6ffcc;
+	}
+}

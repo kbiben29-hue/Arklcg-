@@ -54,6 +54,8 @@ export interface Investigator {
 	mental: number
 	/** draws a basic weakness shuffled in at setup etc. */
 	mulligan: boolean
+	/** doom on the investigator card (The Silent Heath: Dawn of the Final Day ended without a resolution) */
+	doom?: number
 }
 
 export interface Location {
@@ -369,15 +371,54 @@ export interface NightState {
 	sacrifice?: string
 }
 
+/** The Silent Heath (Day 3 survey): the cards beneath locations, the Crystal Remains, the Brood Queen, the codex. */
+export interface HeathState {
+	/** cards facedown beneath each location (by location id), top card first: encounter cards, Lairs, Crystal Remains */
+	beneath: Record<string, string[]>
+	/** the top card beneath a location that the investigators have looked at (by location id) */
+	seen: Record<string, string>
+	/** the set-aside Crystal Remains, shuffled facedown */
+	remainsAside: string[]
+	/** the 3 set-aside Horrors in the Rock locations (unrevealed), put into play when act 1 advances */
+	horrors: string[]
+	/** codex entries read or closed: 'c1', 'c2', 'theta1', 'theta2', 'psi', 'omega', 'phi', 'sigma' */
+	codex: string[]
+	/** group limits: 'salt@round', 'larval@round', 'nursery@round', 'burrow@round' */
+	used: string[]
+	/** investigators who have moved this round (Calcification) */
+	moved: number[]
+	/** brilliance on each Chroma Blight (by its uid) */
+	brilliance: Record<number, number>
+	/** Fungal Rot (in a threat area) attached to an asset (uid) */
+	rot: { uid: number; asset: number }[]
+	/** copies of Desiccation next to the agenda deck */
+	desiccation: number
+	/** cards attached to locations (none so far; kept for the shared Fire!/Locked Door helpers) */
+	attached: { uid: number; code: string; loc: string }[]
+	lose: Record<number, number>
+	/** Massive enemies that attacked this enemy phase (the Brood Queen exhausts when the phase's attacks are done) */
+	massive: number[]
+	extra: Record<number, string[]>
+	allies: { code: string; owner: number }[]
+	hurt: Record<string, { d: number; h: number }>
+	aside: string[]
+	/** campaign log lines recorded during the scenario */
+	notes: string[]
+	/** bonus experience each investigator has earned (codex 1) */
+	xp: number
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath'
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
 	final?: FinalState
 	/** The Longest Night (Night 2) */
 	night?: NightState
+	/** The Silent Heath (Day 3 survey) */
+	heath?: HeathState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */
@@ -425,6 +466,8 @@ export interface Game {
 		log?: string[]
 		/** cards the campaign adds to investigators' decks at the end (Ajax, Dr. Rosa Marquez, a Madness weakness) */
 		adds?: { inv: number; code: string }[]
+		/** the resolutions to read, in order (The Silent Heath: no resolution → R2 → R3 → R4) */
+		chain?: string[]
 	}
 	/** temporary effects: "this attack deals +1 damage" etc. */
 	turnFlags: Record<string, number>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
-import { FINAL, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
+import { FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { useStageWidth } from './Stage'
 
@@ -27,13 +27,15 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const rain = game.scenario === 'dawn_of_the_second_day' || house
 	// Day Three: thin sunlight after the rain, the effigy at The Crossroads hung with ribbons
 	const morning = game.scenario === 'dawn_of_the_final_day'
-	const glow = morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
-	const bg = morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
-	const face = farm ? NIGHT.ursine : house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
-	const intro = morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
+	// Pearl Ridge on Day Three: the white heath under a prismatic sky, and the brood below
+	const heath = game.scenario === 'the_silent_heath'
+	const glow = heath ? '#cfeaff' : morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
+	const bg = heath ? HEATH.ruins : morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
+	const face = heath ? HEATH.queen : farm ? NIGHT.ursine : house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
+	const intro = heath ? [guide.story.intro_day_3?.text, guide.story.intro_3?.text, guide.story.intro_5?.text].filter(Boolean).join('\n\n') : morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: morning ? 'brightness(0.68) saturate(0.85) sepia(0.18) contrast(1.05)' : farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
+			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: heath ? 'brightness(0.6) saturate(0.7) contrast(1.1) hue-rotate(-8deg)' : morning ? 'brightness(0.68) saturate(0.85) sepia(0.18) contrast(1.05)' : farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
 			{rain && (
 				<div className="rain" aria-hidden>
@@ -85,15 +87,15 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 					width: 170,
 					height: 170,
 					borderRadius: 10,
-					border: `3px solid ${farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
-					boxShadow: farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					border: `3px solid ${heath ? '#e6f4ff' : farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
+					boxShadow: heath ? '0 0 40px #9fd4ff, 0 0 90px #c9a0ff77' : farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
 					overflow: 'hidden',
 					opacity: step === 0 ? 1 : 0.4,
 				}}
 			>
-				{house ? (
+				{house || heath ? (
 					<div className="creep enemy" style={{ position: 'absolute', inset: 0 }}>
-						<Art code={face} crop={[0.1, 0.13, 0.8, 0.5]} style={{ width: '100%', height: '100%' }} />
+						<Art code={face} crop={heath ? [0.14, 0.62, 0.5, 0.34] : [0.1, 0.13, 0.8, 0.5]} style={{ width: '100%', height: '100%' }} />
 					</div>
 				) : (
 					<Art code={face} crop={farm ? [0.06, 0.56, 0.88, 0.37] : mine || woods ? CROP.enemy : vale ? CROP.asset : undefined} className={woods || farm ? 'creep enemy' : undefined} style={{ width: '100%', height: '100%' }} />

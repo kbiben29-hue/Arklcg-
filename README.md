@@ -91,9 +91,23 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   fireworks (try until you succeed; hide one per investigator). Codex 7 lets a Miasmatic Shadow down on The Crossroads
   (and Judith may come with you); Theo may hand you a package for the Commons; flip the act for The Bliss. When All is
   Full of Love runs out: Bertie's Choice (R1 or R2). The end screen: bonus experience (at most 2 each from the act),
-  supplies to keep, and the Day 3 survey (The Silent Heath, The Lost Sister or The Thing in the Depths — still being
+  supplies to keep, and the Day 3 survey (The Silent Heath; The Lost Sister and The Thing in the Depths are still being
   built). Its own sounds: crows over the fields, the last drips off the eaves, hammers and laughter as the Feast is set
   up, a song, the chapel bell, and stretches of uneasy quiet.
+- **The Feast of Hemlock Vale — Day Three: The Silent Heath**, fully automated (as Day 3): pick it at the end of Dawn of
+  the Final Day and start it from there (or the home screen) with the hand, asset, resources and clues you kept, your
+  trauma as damage and horror, the chaos bag with its fatigue, and 1 doom on the lead investigator if the prelude ended
+  without a resolution. Pearl Ridge: the Pearl Estate Ruins, Crystal Grove and the Ashen Slope (Mother Rachel waits
+  there: parley for codex 1). Spend clues at the Ruins at the end of a round to find Susan Pearl's diary and open the
+  Warrens: three caves join the heath and a card lies facedown beneath every location (the count shows on the tile).
+  Draw them once a location has no clues — the Lairs (Salt Chamber, Larval Tunnel, Crystal Nursery) come out with
+  their codex, each hiding one of the three Crystal Remains in a stack beneath it. Carry the remains (they hurt you
+  every turn) to Crystal Grove, or out of the heath at the Ruins. Insects are aloof until the agenda turns; Brood
+  Soldiers patrol the caves; each doom on the agenda may wake the Brood Queen (codex Σ), and every Insect you killed
+  comes back to her. Every encounter card (Commanding Resonance, Defend the Nest, Otherworldly Visions, Chroma Blight,
+  Captivating Gleam, Fungal Rot…), the scenario's chaos tokens, Dr. Marquez's codex Θ if she's in a deck, and
+  Resolutions 1/2 → 3 → 4 with Pearl Ridge surveyed (next: The Final Evening, still being built). Its own sounds: wind
+  over the ash heath, the dread silence, skittering in the caves, a hundred beating wings, the nursery's subsonic hum.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

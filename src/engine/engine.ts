@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { DawnState, Difficulty, Dir, Enemy, Game, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { DawnState, Difficulty, Dir, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -120,6 +120,7 @@ export function connected(g: Game, id: string): string[] {
 	if (isVale(g)) return valeConnected(g, l)
 	if (isRock(g) && g.act.stage === 2) return railConnected(g, l)
 	if (g.house) return houseConnected(g, l)
+	if (g.heath) return heathConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -148,12 +149,14 @@ export function shroud(g: Game, l: Location): number {
 	if (g.hollow) s = hollowShroud(g, l, s)
 	if (g.house) s = houseShroud(g, l, s)
 	if (g.night) s = nightShroud(g, l, s)
+	if (g.heath) s = heathShroud(g, l, s)
 	return Math.max(0, s)
 }
 export function enemyHp(g: Game, e: Enemy) {
 	if (g.hollow && e.code === HOLLOW.stalking) return Math.max(1, g.hollow.dark)
 	if (g.hollow && e.code === HOLLOW.ursine) return 5 + 2 * players(g)
 	if (g.house) return houseHp(g, e)
+	if (g.heath) return heathHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	const c = card(e.code) as { hp?: number; hpPer?: boolean }
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
@@ -162,6 +165,8 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	// Frenzied Miner: X is its column number
 	if (e.code === ROCK.miner) return loc(g, e.loc)?.x ?? 0
 	const v = (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
+	// Brood Queen: +1 fight for each other Insect enemy in play
+	if (g.heath && e.code === HEATH.queen && s === 'fight') return v + Math.max(0, insectsInPlay(g) - 1)
 	// Poisonblossom (Night): +1 fight for each overgrowth on it
 	if (g.hollow && e.code === HOLLOW.poison && s === 'fight' && g.vale?.time === 'night') return v + (g.hollow.growth[e.uid] ?? 0)
 	// Coop: each enemy at Coop gets +1 fight and +1 evade
@@ -199,7 +204,7 @@ const key = (k: string) => k[0].toUpperCase() + k.slice(1)
 function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 	if (n < 1 || isOut(i)) return
 	const steps: Step[] = []
-	if (!cont && g.rock) chromaBlight(g, i)
+	if (!cont && (g.rock || g.heath)) chromaBlight(g, i)
 	if (!cont && g.hollow) spores(g, i)
 	if (!i.deck.length) {
 		if (!i.discard.length) return
@@ -224,7 +229,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -338,6 +343,11 @@ export function newGame(s: Setup): Game {
 		run(g)
 		return g
 	}
+	if (g.scenario === 'the_silent_heath') {
+		setupHeath(g, s)
+		run(g)
+		return g
+	}
 
 	// Locations: Unfamiliar Chamber plus three random Tidal Tunnels below, left and right of it.
 	const tunnels = shuffle(
@@ -444,7 +454,7 @@ function run(g: Game) {
 			g.prompt = g.notices.shift()!
 			break
 		}
-		if (g.rock && gleamCheck(g)) continue
+		if ((g.rock || g.heath) && gleamCheck(g)) continue
 		const s = g.steps.shift()
 		if (!s) {
 			// nothing to do: give the active investigator their turn back
@@ -653,6 +663,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('hollow')) return hollowStep(g, s)
 			if (s.k.startsWith('house')) return houseStep(g, s)
 			if (s.k.startsWith('night')) return nightStep(g, s)
+			if (s.k.startsWith('heath')) return heathStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -670,6 +681,8 @@ function phase(g: Game, p: Game['phase']) {
 		say(g, `1 doom is placed on the agenda (${g.agenda.doom}).`)
 		// The Onslaught: after doom is placed on it, each investigator draws the top card of the Enemy deck
 		if (g.night) for (const i of rotate(g)) later(g, { k: 'nightEnemyDraw', inv: i.idx })
+		// The Silent Heath: when doom is placed on the agenda, while the Brood Queen is set aside
+		if (g.heath) later(g, { k: 'heathSilence' })
 		later(g, { k: 'checkDoom' })
 		for (const i of rotate(g)) later(g, { k: 'mythosDraw', inv: i.idx })
 		// Hemlock House, agendas 2 and 3: when the mythos phase ends, make a predation test
@@ -690,6 +703,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.rock ? [{ k: 'rockEnemyPhaseEnds' }] : []),
 			...(g.hollow ? [{ k: 'hollowEnemyEnds' }] : []),
 			...(g.house ? [{ k: 'houseEnemyEnds' }] : []),
+			...(g.heath ? [{ k: 'heathEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
 	} else if (p === 'upkeep') {
@@ -716,6 +730,7 @@ function turnStart(g: Game, i: Investigator) {
 	if (g.final) g.final.extra[i.idx] = []
 	if (g.house) houseTurnStart(g, i)
 	if (g.night) nightTurnStart(g, i)
+	if (g.heath) heathTurnStart(g, i)
 	const l = loc(g, i.loc)
 	i.gasping = !!l && l.flood === 2
 	i.breathed = false
@@ -745,6 +760,8 @@ function endTurn(g: Game, i: Investigator) {
 		// Frozen in Fear: at the end of your turn, test Willpower (3); if you succeed, discard it
 		const fz = i.threat.find((t) => t.code === NIGHT.frozen)
 		if (fz) later(g, testStep(g, i, 'w', 3, 'treachery', 'Frozen in Fear', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: fz.uid }] }))
+		// Crystal Nursery: after you end your turn in it, you may take 1 direct horror to draw the card beneath it
+		if (g.heath && l?.code === HEATH.nursery) later(g, { k: 'heathNurseryAsk', inv: i.idx })
 	}
 	later(g, { k: 'nextTurn' })
 }
@@ -771,6 +788,7 @@ function upkeep(g: Game) {
 		...(g.hollow ? [{ k: 'hollowRoundEnds' }] : []),
 		...(g.house ? [{ k: 'houseRoundEnds' }] : []),
 		...(g.night ? [{ k: 'nightRoundEnds' }] : []),
+		...(g.heath ? [{ k: 'heathRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -783,18 +801,20 @@ export function totalDoom(g: Game) {
 		g.agenda.doom +
 		g.enemies.reduce((n, e) => n + e.doom, 0) +
 		g.locs.reduce((n, l) => n + l.doom, 0) +
-		g.invs.reduce((n, i) => n + [...i.play, ...i.threat].reduce((m, c) => m + c.doom, 0), 0)
+		g.invs.reduce((n, i) => n + (i.doom ?? 0) + [...i.play, ...i.threat].reduce((m, c) => m + c.doom, 0), 0)
 	)
 }
 export function agendaCard(g: Game) {
 	if (isNight(g)) return ENC[NIGHT.agenda]
 	if (isFinal(g)) return ENC[FINAL.agenda]
+	if (isHeath(g)) return ENC[HEATH.agendas[g.agenda.stage - 1]]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
 	if (isHouse(g)) return ENC[g.act.stage === 1 ? HOUSE.acts[0] : g.house?.act2 === 'against' ? HOUSE.against : HOUSE.heart]
 	if (isNight(g)) return ENC[NIGHT.act]
 	if (isFinal(g)) return ENC[FINAL.act]
+	if (isHeath(g)) return ENC[HEATH.acts[g.act.stage - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
@@ -805,7 +825,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -816,6 +836,7 @@ function advanceAgenda(g: Game) {
 	if (isHollow(g)) return hollowAgenda(g)
 	if (isHouse(g)) return houseAgenda(g)
 	if (isNight(g)) return nightAgenda(g)
+	if (isHeath(g)) return heathAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -846,6 +867,7 @@ function advanceAct(g: Game) {
 	if (isHollow(g)) return hollowAct(g)
 	if (isHouse(g)) return houseAct(g)
 	if (isNight(g)) return nightAct(g)
+	if (isHeath(g)) return heathAct(g)
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -910,6 +932,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isRock(g)) return rockRevealed(g, l)
 	if (isHollow(g)) return hollowRevealed(g, l, !!s.ignore, s.inv, s.from)
 	if (isNight(g)) return nightRevealed(g, l, s.inv)
+	if (isHeath(g)) return heathRevealed(g, l, s.inv)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -975,6 +998,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isHollow(g)) return hollowLocAbilities(g, i, l)
 	if (isHouse(g)) return houseLocAbilities(g, i, l)
 	if (isNight(g)) return nightLocAbilities(g, i, l)
+	if (isHeath(g)) return heathLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -1050,7 +1074,7 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 }
 
 export function fightTargets(g: Game, i: Investigator) {
-	return g.enemies.filter((e) => e.loc === i.loc && (e.engaged != null || !/\bAloof\b/.test(keyText(g, e.code))))
+	return g.enemies.filter((e) => e.loc === i.loc && (e.engaged != null || !isAloof(g, e)))
 }
 /** Card text with the other time of day's keywords left out ((Day) Aloof. (Night) Massive.). */
 export function keyText(g: Game, code: string) {
@@ -1060,7 +1084,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night || !!g.heath) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1097,8 +1121,11 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				later(g, { k: 'moveTo', inv: i.idx, loc: it.loc })
 				return
 			}
+			// The Silent Heath: Overgrown Tunnel costs 1 more action to leave while it has clues
+			const og = g.heath ? rockMoveCost(g, i) : 0
+			if (og && !needAction(1 + og + frozen(g, i))) return false
 			g.prompt = null
-			spendAction(g, i, 1 + frozenPay(g, i))
+			spendAction(g, i, 1 + og + frozenPay(g, i))
 			later(g, { k: 'moveTo', inv: i.idx, loc: it.loc })
 			return
 		}
@@ -1148,7 +1175,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			g.prompt = null
 			i.resources -= PCARDS[c.code].cost ?? 0
 			// Desiccation: as an additional cost to play a card, take 1 damage (each copy)
-			const desic = (g.house ?? g.night)?.desiccation ?? 0
+			const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
 			if (desic) later(g, { k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' })
 			const combat = PCARDS[c.code].type === 'event' && eventEffects(c.code).effects.some((e) => e.k === 'fight' || e.k === 'evade')
 			if (!pl.fast) spendAction(g, i, 1, !combat)
@@ -1398,6 +1425,8 @@ function choice(g: Game, s: Step) {
 					options: [...new Set(e.keys)].map((k) => ({ id: k, label: `Take the ${k} key` })),
 					then: 'amalgamEvadeKey', data: e.uid, optional: true }
 			}
+			// Larval Tunnel: after you successfully evade an enemy here, you may draw the card beneath it
+			if (g.heath && loc(g, i!.loc)?.code === HEATH.larval) now(g, { k: 'heathLarvalAsk', inv: i!.idx })
 			return
 		}
 		case 'amalgamEvadeKey': {
@@ -1499,6 +1528,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isHollow(g)) return hollowLocAbility(g, i, l, what)
 	if (isHouse(g)) return houseLocAbility(g, i, l, what)
 	if (isNight(g)) return nightLocAbility(g, i, l, what)
+	if (isHeath(g)) return heathLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1545,6 +1575,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
 	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
+	if (g.heath && from !== id) heathMoved(g, i)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
@@ -1558,7 +1589,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 
 function engageAll(g: Game) {
 	for (const e of g.enemies) {
-		if (e.engaged != null || e.exhausted || !e.loc || /\bAloof\b/.test(keyText(g, e.code))) continue
+		if (e.engaged != null || e.exhausted || !e.loc || isAloof(g, e)) continue
 		if (massive(g, e)) continue
 		let here = active(g).filter((i) => i.loc === e.loc)
 		// Stalking Hybrid — Prey: the investigator with the Vale Lantern only
@@ -1607,6 +1638,7 @@ function hunters(g: Game) {
 	if (isRock(g)) return rockHunters(g)
 	if (isHollow(g)) return hollowHunters(g)
 	if (isNight(g)) return nightMoves(g)
+	if (isHeath(g)) return heathMoves(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
 		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
@@ -1651,6 +1683,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isHouse(g) && houseTreachery(g, i, code, surge)) return
 	if (isNight(g) && c.type === 'enemy') return nightSpawn(g, i, code)
 	if (isNight(g) && nightTreachery(g, i, code, surge)) return
+	if (isHeath(g) && c.type === 'enemy') return heathEnemyDrawn(g, i, code)
+	if (isHeath(g) && heathTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -1856,7 +1890,8 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	// a Massive enemy attacks everyone it is engaged with, then exhausts at the end of the enemy phase
 	if (g.house && e.site) now(g, { k: 'houseAfterAttack', enemy: uid, inv: idx })
 	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night)!.massive.push(uid)
+	if (g.heath) heathAfterAttack(g, e)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -1873,8 +1908,8 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 // ---------------------------------------------------------------- damage and horror
 export function soakers(i: Investigator) {
 	return i.play.filter((c) => {
-		const p = PCARDS[c.code]
-		return p && ((p.hp ?? 0) > c.damage || (p.san ?? 0) > c.horror)
+		const p = soakOf(c.code)
+		return (p.hp ?? 0) > c.damage || (p.san ?? 0) > c.horror
 	})
 }
 function damage(g: Game, s: Step) {
@@ -1884,8 +1919,8 @@ function damage(g: Game, s: Step) {
 	const hor = s.hor as number
 	if (!dmg && !hor) return
 	if (isVale(g) && !isFinal(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
-	const canSoakD = dmg > 0 && i.play.some((c) => (PCARDS[c.code]?.hp ?? 0) > c.damage)
-	const canSoakH = hor > 0 && i.play.some((c) => (PCARDS[c.code]?.san ?? 0) > c.horror)
+	const canSoakD = dmg > 0 && i.play.some((c) => (soakOf(c.code).hp ?? 0) > c.damage)
+	const canSoakH = hor > 0 && i.play.some((c) => (soakOf(c.code).san ?? 0) > c.horror)
 	if (s.direct || (!canSoakD && !canSoakH)) {
 		i.damage += dmg
 		i.horror += hor
@@ -1917,7 +1952,7 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 		else p.assignedHorror = true
 	} else {
 		const c = i.play.find((x) => x.uid === it.target)
-		const pc = c && PCARDS[c.code]
+		const pc = c && soakOf(c.code)
 		if (!c || !pc) return false
 		if (it.kind === 'damage') {
 			if ((pc.hp ?? 0) <= c.damage) return false
@@ -1932,10 +1967,12 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 	if (p.damage <= 0 && p.horror <= 0) {
 		g.prompt = null
 		for (const c of i.play) {
-			const pc = PCARDS[c.code]
+			const pc = soakOf(c.code)
 			if ((pc.hp && c.damage >= pc.hp) || (pc.san && c.horror >= pc.san)) {
 				say(g, `${pc.name} is defeated.`)
-				discardInPlay(g, i, c)
+				// The Silent Heath: a defeated Crystal Remains goes beneath the nearest Lair
+				if (g.heath && isRemains(c.code)) remainsLost(g, i, c)
+				else discardInPlay(g, i, c)
 			}
 		}
 		weaknessDamage(g, i, Number(!!p.assignedDamage), Number(!!p.assignedHorror))
@@ -1967,11 +2004,12 @@ function checkDefeat(g: Game) {
 		if (g.hollow) hollowGone(g, i)
 		if (g.house) houseGone(g, i)
 		if (g.night) nightGone(g, i)
+		if (g.heath) heathGone(g, i)
 	}
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isRock(g) || isHouse(g) || isNight(g) || isFinal(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -1982,6 +2020,7 @@ function endScenario(g: Game, res: string) {
 	if (isFinal(g)) res = finalEnding(g, res)
 	if (isHouse(g)) res = houseEnding(g, res)
 	if (isNight(g)) res = nightEnding(g, res)
+	if (isHeath(g)) res = heathEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -1989,7 +2028,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2007,18 +2046,19 @@ function discover(g: Game, i: Investigator, n: number) {
 	if (g.hollow) hollowDiscovered(g, i, l)
 	if (g.house) houseDiscovered(g, i, l)
 	if (g.night) nightDiscovered(g, i, l)
+	if (g.heath) heathDiscovered(g, i, l)
 }
 
 // ---------------------------------------------------------------- playing cards
 function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 	i.hand = i.hand.filter((x) => x.uid !== c.uid)
 	i.discard.push({ uid: c.uid, code: c.code })
-	if (g.house || g.final) shadowWakes(g, i)
+	if (g.house || g.final || g.heath) shadowWakes(g, i)
 }
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
 	i.discard.push({ uid: c.uid, code: c.code })
-	if (g.house || g.night) rotFalls(g, i, c.uid)
+	if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
 }
 
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
@@ -2254,6 +2294,7 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 	if (isHollow(g)) return hollowToken(g, tok, i, hard)
 	if (isHouse(g)) return houseToken(g, tok, i, hard)
 	if (isNight(g)) return nightToken(g, tok, i, hard)
+	if (isHeath(g)) return heathToken(g, tok, i, hard)
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2311,6 +2352,7 @@ function revealToken(g: Game) {
 	else if (isHollow(g)) t.after.push(...hollowTokenAfter(g, tok, t.success!, hard, i))
 	else if (isHouse(g)) t.after.push(...houseTokenAfter(g, tok, t.success!, hard, i))
 	else if (isNight(g)) t.after.push(...nightTokenAfter(g, tok, t.success!, hard, i))
+	else if (isHeath(g)) t.after.push(...heathTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
@@ -2348,6 +2390,7 @@ function testDone(g: Game) {
 		steps.push(...t.onFail)
 		if (isRock(g)) steps.push(...rockFailed(g, t))
 		if (isHouse(g)) steps.push(...houseFailed(g, t))
+		if (isHeath(g)) steps.push(...heathFailed(g, t))
 		// The Hemlock Curse: if this skill test fails, discard each card in your hand
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
@@ -2363,7 +2406,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	const e = enemy(g, uid)
 	if (!e) return
 	// Miasmatic Shadow: cannot be damaged except by Spell, Relic, Science or encounter cards
-	if ((g.house || g.final) && e.code === HOUSE.shadow && src !== 'enc' && !(src && ['spell', 'relic', 'science'].some((t) => hasTrait(src, t)))) {
+	if ((g.house || g.final || g.heath) && e.code === HOUSE.shadow && src !== 'enc' && !(src && ['spell', 'relic', 'science'].some((t) => hasTrait(src, t)))) {
 		return say(g, `${nameOf(e.code)} cannot be damaged except by Spell, Relic, Science or encounter cards.`)
 	}
 	// Molting / Equine Hybrid: when it would take any amount of damage, reduce that amount to 1
@@ -2381,7 +2424,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (pc) {
 		const owner = g.invs.find((x) => x.idx === i.idx)!
 		owner.discard.push({ uid: e.uid, code: e.code })
-	} else if (ENC[e.code]?.victory) g.victory.push(e.code)
+	} else if (ENC[e.code]?.victory || (g.heath && ENC[e.code]?.victory === 0)) g.victory.push(e.code)
 	// The Longest Night: enemies go to the Enemy deck's own discard pile
 	else if (g.night && NIGHT.deck.includes(e.code)) g.night.enemyDiscard.push(e.code)
 	else g.encDiscard.push(e.code)
@@ -2622,7 +2665,7 @@ export function parleyOptions(g: Game, i: Investigator): { code: string; label: 
 	const mine = (g.rock?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
 	return [...residentAt(g, i.loc), ...mine].flatMap((r) => {
 		const p = PARLEY[r.code]
-		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.house ? !houseParleyOpen(g, r.code) : g.night ? g.night.codex.includes('c' + p.n) : g.vale!.codex.includes(String(p.n)))) return []
+		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.heath ? g.heath.codex.includes('c' + p.n) : g.house ? !houseParleyOpen(g, r.code) : g.night ? g.night.codex.includes('c' + p.n) : g.vale!.codex.includes(String(p.n)))) return []
 		const cost = '➤'.repeat(p.actions) + (p.pay === 'resources' ? ` spend ${day} resource${day > 1 ? 's' : ''}` : p.pay === 'discard' ? ` discard ${day} card${day > 1 ? 's' : ''}` : '')
 		const test = p.skill ? ` · test ${p.skill === 'wi' ? 'Willpower or Intellect' : SKILL_NAME[p.skill]} (${p.diff})` : ''
 		let why = ''
@@ -2829,6 +2872,7 @@ function readCodex(g: Game, i: Investigator, n: number) {
 	if (isRock(g)) return rockCodex(g, i, n)
 	if (isHouse(g)) return houseCodex(g, i, n)
 	if (isNight(g)) return nightCodex(g, i, n)
+	if (isHeath(g)) return heathCodex(g, i, n)
 	if (isDawn(g)) return dawnCodex(g, i, n)
 	if (isFinal(g)) return finalCodex(g, i, n)
 	const v = g.vale!
@@ -3887,6 +3931,7 @@ function hurtResident(g: Game, code: string, d: number, h: number) {
 }
 type ECardLike = { hp?: number; san?: number }
 function allyCheck(g: Game) {
+	if (g.heath) remainsCheck(g)
 	for (const i of g.invs)
 		for (const c of [...i.play]) {
 			const pc = PCARDS[c.code]
@@ -3998,7 +4043,7 @@ function rockTreachery(g: Game, i: Investigator, code: string, surge: () => void
 
 /** Chroma Blight: each time you draw from your deck, 1 brilliance; at 6 a Crystal Parasite hatches. */
 function chromaBlight(g: Game, i: Investigator) {
-	const r = g.rock!
+	const r = (g.rock ?? g.heath)!
 	const t = i.threat.find((x) => x.code === ROCK.chroma)
 	if (!t) return
 	r.brilliance[t.uid] = (r.brilliance[t.uid] ?? 0) + 1
@@ -6482,7 +6527,7 @@ export function canInvestigate(g: Game, l: Location) {
 }
 /** Is Fungal Rot blanking this asset's text box? */
 export function blanked(g: Game, uid: number) {
-	return !!(g.house ?? g.night)?.rot.some((r) => r.asset === uid)
+	return !!(g.house ?? g.night ?? g.heath)?.rot.some((r) => r.asset === uid)
 }
 
 function houseConnected(g: Game, l: Location): string[] {
@@ -7193,7 +7238,7 @@ function shadowWakes(g: Game, i: Investigator) {
 	now(g, { k: 'houseShadow', inv: i.idx, enemy: e.uid })
 }
 function rotFalls(g: Game, i: Investigator, asset: number) {
-	const h = (g.house ?? g.night)!
+	const h = (g.house ?? g.night ?? g.heath)!
 	for (const r of h.rot.filter((r) => r.asset === asset)) {
 		const t = g.invs.flatMap((x) => x.threat).find((x) => x.uid === r.uid)
 		for (const x of g.invs) x.threat = x.threat.filter((y) => y.uid !== r.uid)
@@ -7419,7 +7464,7 @@ function houseStep(g: Game, s: Step) {
 		case 'houseHit':
 			return hitEnemy(g, i!, s.enemy, s.n, 'enc')
 		case 'houseUnattach': {
-			const sa = (g.house ?? g.night)!
+			const sa = (g.house ?? g.night ?? g.heath)!
 			const a = sa.attached.find((x) => x.uid === s.uid)
 			if (!a) return
 			sa.attached = sa.attached.filter((x) => x !== a)
@@ -7496,7 +7541,7 @@ function houseStep(g: Game, s: Step) {
 			if (!i || isOut(i) || s.n < 1) return
 			const opts: Option[] = []
 			for (const c of i.play) {
-				const pc = PCARDS[c.code]
+				const pc = soakOf(c.code)
 				if ((pc?.hp ?? 0) > c.damage) opts.push({ id: `d:${c.uid}`, label: `1 damage on ${pc.name}`, code: c.code })
 				if ((pc?.san ?? 0) > c.horror) opts.push({ id: `h:${c.uid}`, label: `1 horror on ${pc.name}`, code: c.code })
 			}
@@ -7586,14 +7631,14 @@ function houseStep(g: Game, s: Step) {
 			if (!a) return
 			const t = threatCard(g, HOUSE.rot, i!.idx)
 			i!.threat.push(t)
-			;(g.house ?? g.night)!.rot.push({ uid: t.uid, asset: a.uid })
+			;(g.house ?? g.night ?? g.heath)!.rot.push({ uid: t.uid, asset: a.uid })
 			return say(g, `Fungal Rot spreads over ${nameOf(a.code)}: its text box is blank.`)
 		}
 		case 'houseRotGone': {
 			const t = i!.threat.find((x) => x.uid === s.uid)
 			if (!t) return
 			i!.threat = i!.threat.filter((x) => x !== t)
-			const sr = (g.house ?? g.night)!
+			const sr = (g.house ?? g.night ?? g.heath)!
 			sr.rot = sr.rot.filter((r) => r.uid !== s.uid)
 			g.encDiscard.push(t.code)
 			return say(g, 'The Fungal Rot is scraped away.')
@@ -9019,5 +9064,986 @@ function nightStep(g: Game, s: Step) {
 			}
 			return later(g, { k: 'advanceAct' })
 		}
+	}
+}
+
+// ================================================================ The Silent Heath (The Feast of Hemlock Vale, Day 3 survey)
+// Pearl Ridge: the ash-white heath, the ruined Pearl Estate and the crystal orchard; under them, the Warrens. Act 1: find
+// Susan Pearl's diary (spend clues at the Ruins at the end of a round). Act 2: the Horrors in the Rock caves open next to
+// the starting locations, a card lies facedown beneath each location; draw them to find the Lairs (Salt Chamber, Larval
+// Tunnel, Crystal Nursery), whose stacks hide the three Crystal Remains. Bring them out (Crystal Grove or resigning at the
+// Ruins puts them in the victory display). Insects are aloof until the agenda turns, or while the Brood Queen is near.
+export const HEATH = {
+	scenario: '10549',
+	agendas: ['10550', '10551'],
+	agendaV2: '10552',
+	acts: ['10553', '10554'],
+	grove: '10555',
+	ruins: '10556',
+	slope: '10557',
+	salt: '10558',
+	larval: '10559',
+	nursery: '10560',
+	resonance: '10561',
+	defend: '10562',
+	larva: '10563',
+	soldier: '10564',
+	queen: '10565',
+	/** Crystal Remains: The Child, The Father, The Mother */
+	remains: ['10566', '10567', '10568'],
+	dayThree: '10679',
+	visions: '10680',
+	rosa: '10702',
+	parasite: '10721',
+	shadow: '10724',
+	whispers: '10725',
+	mutations: '10726',
+	rot: '10727',
+	enervation: '10728',
+	desiccation: '10729',
+	rotting: '01163',
+	frozen: '01164',
+	voices: '01165',
+}
+const LAIRS = [HEATH.salt, HEATH.larval, HEATH.nursery]
+/** The campaign guide's Location Placement: the Pearl Estate Ruins top left, Ashen Slope top right, Crystal Grove below
+ * between them. Their connection icons (▲ ∥ ○) link all three; every other location connects to its grid neighbours. */
+const HEATH_AT: [string, number, number][] = [
+	[HEATH.ruins, 2, 0],
+	[HEATH.grove, 3, 1],
+	[HEATH.slope, 4, 0],
+]
+/** Act 1b: one Horrors in the Rock cave next to each starting location. */
+const HEATH_CAVES_AT: Record<string, [number, number]> = { [HEATH.ruins]: [1, 0], [HEATH.grove]: [3, 2], [HEATH.slope]: [5, 0] }
+const HEATH_CODEX: Record<string, string> = { [HEATH.larval]: 'psi', [HEATH.salt]: 'omega', [HEATH.nursery]: 'phi' }
+const HEATH_CODEX_NAME: Record<string, string> = { psi: 'Ψ', omega: 'Ω', phi: 'Φ', sigma: 'Σ', theta: 'Θ' }
+export const isHeath = (g: Game) => g.scenario === 'the_silent_heath'
+const isInsect = (code: string) => hasTrait(code, 'insect')
+export const isRemains = (code: string) => HEATH.remains.includes(code)
+/** Insect enemies in play, and in the victory display. */
+export const insectsInPlay = (g: Game) => g.enemies.filter((e) => isInsect(e.code)).length
+export const insectsInVictory = (g: Game) => g.victory.filter((c) => ENC[c]?.type === 'enemy' && isInsect(c)).length
+/** Crystal Remains in the victory display. */
+export const remainsInVictory = (g: Game) => g.victory.filter(isRemains).length
+/** Health and sanity of a card that can take damage (player assets, and story assets such as the Crystal Remains). */
+export function soakOf(code: string): { hp?: number; san?: number; name: string } {
+	const c = PCARDS[code] ?? ENC[code]
+	return { hp: c?.hp, san: (c as { san?: number } | undefined)?.san, name: c?.name ?? code }
+}
+/** Aloof — except Insects once the agenda has turned (Desolation), or while the Brood Queen is at their location. */
+export function isAloof(g: Game, e: Enemy) {
+	if (!/\bAloof\b/.test(keyText(g, e.code))) return false
+	if (g.heath && isInsect(e.code) && (g.agenda.stage >= 2 || g.enemies.some((q) => q.code === HEATH.queen && q.uid !== e.uid && !!q.loc && q.loc === e.loc))) return false
+	return true
+}
+/** How many cards lie facedown beneath a location. */
+export const beneathCount = (g: Game, id: string) => g.heath?.beneath[id]?.length ?? 0
+
+function heathConnected(g: Game, l: Location): string[] {
+	const out = [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([dx, dy]) => locAt(g, l.x + dx, l.y + dy)?.id).filter((x): x is string => !!x)
+	const start = [HEATH.ruins, HEATH.grove, HEATH.slope]
+	if (start.includes(l.code)) for (const o of g.locs) if (o.id !== l.id && start.includes(o.code)) out.push(o.id)
+	return [...new Set(out)]
+}
+function heathShroud(g: Game, l: Location, s: number) {
+	// Mineral Tunnel: +1 shroud for each card in your hand (max +6 on Easy/Standard)
+	if (l.code === ROCK.mineral) {
+		const i = g.test?.kind === 'investigate' ? g.invs[g.test.inv] : g.active != null ? g.invs[g.active] : null
+		if (i && i.loc === l.id) s += hardMode(g) ? i.hand.length : Math.min(6, i.hand.length)
+	}
+	// Brood Soldier: while it is ready, its location gets +2 shroud
+	s += 2 * g.enemies.filter((e) => e.code === HEATH.soldier && !e.exhausted && e.loc === l.id).length
+	return s
+}
+function heathHp(g: Game, e: Enemy) {
+	// Brood Queen: +X [per_investigator] health, X is the current day number
+	if (e.code === HEATH.queen) return 5 + (g.vale?.day ?? 3) * players(g)
+	const c = card(e.code) as { hp?: number; hpPer?: boolean }
+	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
+}
+
+function setupHeath(g: Game, s: Setup) {
+	const sv = s.vale
+	const flags = sv?.flags ?? []
+	g.vale = { day: 3, time: 'day', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	for (const t of g.vale.added) g.bag.push(t)
+	const marquez = s.investigators.some((p) => p.deck.includes(HEATH.rosa))
+	const h: HeathState = {
+		beneath: {}, seen: {}, remainsAside: shuffle(HEATH.remains, rng(g)), horrors: shuffle(CAVES, rng(g)).slice(0, 3),
+		// Day 3: Leah isn't here (codex 2 closed); codex Θ only if someone has Dr. Marquez in their deck
+		codex: ['c2', ...(marquez ? [] : ['theta1', 'theta2'])],
+		used: [], moved: [], brilliance: {}, rot: [], desiccation: 0, attached: [], lose: {}, massive: [], extra: {}, allies: [], hurt: {}, aside: [], notes: [], xp: 0,
+	}
+	g.heath = h
+	for (const [code, x, y] of HEATH_AT) addLoc(g, code, x, y)
+	const ruins = g.locs.find((l) => l.code === HEATH.ruins)!
+	for (const i of g.invs) i.loc = ruins.id
+	// Mother Rachel waits on the Ashen Slope (codex 1)
+	g.vale.residents.push({ code: VALE.rachel, loc: g.locs.find((l) => l.code === HEATH.slope)!.id })
+	g.setAside = [HEATH.queen, HEATH.parasite, HEATH.parasite, ...LAIRS]
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!['the_silent_heath', 'agents_of_the_colour', 'blight', 'horrors_in_the_rock', 'refractions', 'transfiguration', 'striking_fear', 'the_final_day'].includes(c.set)) continue
+		if (!['enemy', 'treachery'].includes(c.type) || c.code === HEATH.queen || c.code === HEATH.parasite) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	// what each investigator kept from the prelude (their opening hand), and trauma
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		const c = s.carry?.[k]
+		if (!c) return drawOpening(g, i)
+		for (const code of c.hand) {
+			const at = i.deck.findIndex((x) => x.code === code)
+			if (at >= 0) i.hand.push(...i.deck.splice(at, 1))
+		}
+		if (c.asset) {
+			const at = i.deck.findIndex((x) => x.code === c.asset)
+			if (at >= 0) i.play.push(inPlay(g, i.deck.splice(at, 1)[0], i.idx))
+		}
+		i.resources = Math.min(5, c.resources)
+		i.clues = c.clues
+	})
+	// Dawn of the Final Day ended without a resolution: 1 doom on the lead investigator's card
+	if (flags.includes('doom_on_lead')) {
+		g.invs[g.lead].doom = 1
+		say(g, `1 doom is placed on ${g.invs[g.lead].name}'s investigator card (Dawn of the Final Day).`)
+	}
+	say(g, 'Day Three. The Silent Heath: the survey of Pearl Ridge begins.')
+	notice(g, { kind: 'notice', style: 'card', title: 'Day Three', code: HEATH.dayThree })
+	notice(g, { kind: 'notice', style: 'story', title: 'Residents', code: VALE.rachel, text: strip(GUIDE.the_silent_heath?.story.setup_rachel?.text) })
+	g.steps = [{ k: 'revealLoc', loc: ruins.id }]
+	g.invs.forEach((i, k) => {
+		if (!s.carry?.[k]) later(g, { k: 'mulligan', inv: i.idx })
+	})
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+function heathTurnStart(g: Game, i: Investigator) {
+	const h = g.heath!
+	h.extra[i.idx] = []
+	// Crystal Remains — Forced: when your turn begins, take 1 damage or horror (the Child), 1 horror (the Father),
+	// 1 damage (the Mother)
+	const steps: Step[] = []
+	for (const c of i.play.filter((c) => isRemains(c.code))) {
+		if (c.code === HEATH.remains[0]) steps.push({ k: 'heathChildAsk', inv: i.idx })
+		else steps.push({ k: 'damage', inv: i.idx, dmg: c.code === HEATH.remains[2] ? 1 : 0, hor: c.code === HEATH.remains[1] ? 1 : 0, direct: false, src: `Crystal Remains (${card(c.code).sub})` })
+	}
+	if (steps.length) now(g, ...steps)
+}
+
+// ---------------------------------------------------------------- locations, the cards beneath them
+/** The nearest of these locations to a starting point. */
+function heathNearest(g: Game, from: string | null, ids: string[]) {
+	if (!from) return ids[0]
+	const d = distances(g, from)
+	return [...ids].sort((a, b) => (d[a] ?? 99) - (d[b] ?? 99))[0]
+}
+/** An empty grid space next to a location (below, left, right, above), else the nearest empty one. */
+function emptyNextTo(g: Game, l: Location): [number, number] {
+	for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1]]) if (!locAt(g, l.x + dx, l.y + dy) && l.y + dy >= 0) return [l.x + dx, l.y + dy]
+	for (let r = 2; r < 8; r++)
+		for (let dy = -r; dy <= r; dy++)
+			for (let dx = -r; dx <= r; dx++) if (Math.abs(dx) + Math.abs(dy) === r && l.y + dy >= 0 && !locAt(g, l.x + dx, l.y + dy)) return [l.x + dx, l.y + dy]
+	return [l.x, l.y + 8]
+}
+function topEncounter(g: Game, n: number): string[] {
+	const out: string[] = []
+	for (let k = 0; k < n; k++) {
+		if (!g.encDeck.length) {
+			g.encDeck = shuffle(g.encDiscard, rng(g))
+			g.encDiscard = []
+		}
+		const c = g.encDeck.shift()
+		if (c) out.push(c)
+	}
+	return out
+}
+/** Place cards facedown on top of the stack beneath a location (shuffled together, so you don't know which is which). */
+function putBeneath(g: Game, id: string, cards: string[]) {
+	const h = g.heath!
+	h.beneath[id] = [...shuffle(cards, rng(g)), ...(h.beneath[id] ?? [])]
+	delete h.seen[id]
+}
+/** Draw the top card beneath a location: a Lair comes out, a Crystal Remains joins you, an encounter card resolves. */
+function drawBeneath(g: Game, i: Investigator, id: string) {
+	const h = g.heath!
+	const stack = h.beneath[id] ?? []
+	const code = stack.shift()
+	delete h.seen[id]
+	if (!code) return
+	const from = loc(g, id)
+	say(g, `${i.name} draws the card beneath ${from ? nameOf(from.code) : 'the location'}…`)
+	if (isRemains(code)) {
+		i.play.push({ uid: g.uid++, code, owner: i.idx, exhausted: false, damage: 0, horror: 0, uses: 0, useKind: '', doom: 0, clues: 0 })
+		say(g, `${i.name} recovers a Crystal Remains (${card(code).sub}).`)
+		return notice(g, { kind: 'notice', style: 'card', title: `Crystal Remains: ${card(code).sub}`, code, text: card(code).text })
+	}
+	if (LAIRS.includes(code)) return lairOut(g, code, id, i)
+	now(g, { k: 'revealEnc', inv: i.idx, code })
+}
+/** A Lair's Revelation: into play next to the location it was drawn from, then its codex entry. */
+function lairOut(g: Game, code: string, fromId: string, i: Investigator) {
+	const h = g.heath!
+	const from = loc(g, fromId) ?? loc(g, i.loc)!
+	const [x, y] = emptyNextTo(g, from)
+	const l = addLoc(g, code, x, y)
+	l.revealed = true
+	l.clues = clueValue(g, code)
+	take(g.setAside, code)
+	say(g, `${nameOf(code)} opens up next to ${nameOf(from.code)}.`)
+	notice(g, { kind: 'notice', style: 'location', title: nameOf(code), code })
+	const cx = HEATH_CODEX[code]
+	h.codex.push(cx)
+	const S = GUIDE.the_silent_heath?.story ?? {}
+	notice(g, { kind: 'notice', style: 'story', title: `Codex ${HEATH_CODEX_NAME[cx]}: ${nameOf(code)}`, story: `codex_${cx}_story`, code, text: strip(S[`codex_${cx}_effects`]?.text) })
+	// gather 1 set-aside Crystal Remains and the top 2 encounter cards: shuffled, a stack of 3 beneath this Lair
+	const rem = h.remainsAside.shift()
+	putBeneath(g, l.id, [...(rem ? [rem] : []), ...topEncounter(g, 2)])
+	// Larval Tunnel: a Colorless Larva spawns here
+	if (code === HEATH.larval) {
+		const inDeck = g.encDeck.indexOf(HEATH.larva)
+		const inDiscard = g.encDiscard.indexOf(HEATH.larva)
+		if (inDeck >= 0 || inDiscard >= 0) {
+			if (inDeck >= 0) g.encDeck.splice(inDeck, 1)
+			else g.encDiscard.splice(inDiscard, 1)
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			heathSpawn(g, HEATH.larva, l.id)
+		}
+	}
+}
+/** An enemy spawns at a location (aloof ones stay unengaged). */
+function heathSpawn(g: Game, code: string, at: string | null) {
+	const e: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] }
+	g.enemies.push(e)
+	say(g, `${nameOf(code)} ${isAloof(g, e) ? 'skitters out of the dark' : 'spawns'}${at && loc(g, at) ? ` at ${nameOf(loc(g, at)!.code)}` : ''}.`)
+	engageAll(g)
+	return e
+}
+function heathEnemyDrawn(g: Game, i: Investigator, code: string) {
+	const probe: Enemy = { uid: -1, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [] }
+	if (isAloof(g, probe)) return void heathSpawn(g, code, i.loc)
+	spawnEngaged(g, code, i)
+}
+function heathRevealed(g: Game, l: Location, inv?: number) {
+	const i = inv != null ? g.invs[inv] : g.invs.find((x) => x.loc === l.id && !isOut(x))
+	if (!i || isOut(i)) return
+	// Ashen Slope — Forced: when you reveal it, test Agility (4); if you fail, take 2 damage
+	if (l.code === HEATH.slope) now(g, testStep(g, i, 'a', 4, 'treachery', 'Ashen Slope', { onFail: [{ k: 'damage', inv: i.idx, dmg: 2, hor: 0, direct: false, src: 'Ashen Slope' }] }))
+	// Alkaline Forest — Forced: after you reveal it, take 1 direct horror or discard 2 cards at random
+	if (l.code === ROCK.alkalineForest) later(g, { k: 'heathForest', inv: i.idx })
+}
+export function heathLocAbilities(g: Game, i: Investigator, l: Location) {
+	const h = g.heath!
+	const pi = players(g)
+	const out: { what: string; label: string; action: boolean; code?: string }[] = []
+	const here = active(g).filter((x) => x.loc === l.id)
+	const clues = here.reduce((n, x) => n + x.clues, 0)
+	const stack = h.beneath[l.id]?.length ?? 0
+	const mine = i.play.filter((c) => isRemains(c.code))
+	if (g.act.stage === 2) {
+		if (l.clues === 0 && stack) out.push({ what: 'search', label: `Draw the top card beneath ${nameOf(l.code)} (${stack} there)`, action: true, code: HEATH.acts[1] })
+		if (stack && clues >= pi) out.push({ what: 'peek', label: `Spend ${pi} clue${pi > 1 ? 's' : ''} as a group: look at the top card beneath ${nameOf(l.code)}`, action: false, code: HEATH.acts[1] })
+	}
+	if (l.code === HEATH.grove && mine.length && clues >= pi) out.push({ what: 'grove', label: `Spend ${pi} clue${pi > 1 ? 's' : ''} as a group: add a Crystal Remains you control to the victory display`, action: true })
+	if (l.code === HEATH.ruins) out.push({ what: 'resign', label: `Resign: leave the heath behind${mine.length ? ` (your ${mine.length} Crystal Remains go to the victory display)` : ''}`, action: true })
+	if (l.code === HEATH.salt && stack && clues >= pi && !h.used.includes('salt@round')) out.push({ what: 'salt', label: `Spend ${pi} clue${pi > 1 ? 's' : ''} as a group: draw the top card beneath Salt Chamber (once per round)`, action: true })
+	if (l.code === ROCK.dryBurrow && !h.used.includes('burrow@round') && connected(g, l.id).length) out.push({ what: 'burrow', label: 'Move to a connecting location (Dry Burrow, once per round)', action: false })
+	return out
+}
+/** Spend clues as a group at a location, starting with you. */
+function groupClues(g: Game, i: Investigator, n: number) {
+	let need = n
+	for (const x of [i, ...active(g).filter((x) => x.loc === i.loc && x !== i)]) {
+		const k = Math.min(need, x.clues)
+		x.clues -= k
+		need -= k
+	}
+}
+function heathLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const h = g.heath!
+	const pi = players(g)
+	switch (what) {
+		case 'search':
+			return drawBeneath(g, i, l.id)
+		case 'peek': {
+			groupClues(g, i, pi)
+			const top = h.beneath[l.id]?.[0]
+			if (!top) return
+			h.seen[l.id] = top
+			say(g, `${i.name} carefully lifts the top card beneath ${nameOf(l.code)}.`)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `The top card beneath ${nameOf(l.code)} is ${isRemains(top) ? `a Crystal Remains (${card(top).sub})` : nameOf(top)}. Leave it there, or put it at the bottom of the stack?`,
+				options: [
+					{ id: 'top', label: 'Leave it on top', code: top },
+					{ id: 'bottom', label: `Put it at the bottom (${h.beneath[l.id].length} card${h.beneath[l.id].length > 1 ? 's' : ''} there)`, disabled: h.beneath[l.id].length < 2 },
+				],
+				then: 'heathPeek', data: l.id,
+			}
+			return
+		}
+		case 'grove': {
+			const mine = i.play.filter((c) => isRemains(c.code))
+			groupClues(g, i, pi)
+			if (mine.length === 1) return toVictory(g, i, mine[0].uid)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Crystal Grove: which Crystal Remains goes to the victory display?', options: mine.map((c) => ({ id: String(c.uid), label: `Crystal Remains: ${card(c.code).sub}`, code: c.code })), then: 'heathGrove' }
+			return
+		}
+		case 'salt':
+			h.used.push('salt@round')
+			groupClues(g, i, pi)
+			return drawBeneath(g, i, l.id)
+		case 'burrow':
+			h.used.push('burrow@round')
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Dry Burrow: move to a connecting location',
+				options: connected(g, l.id).map((id) => ({ id, label: loc(g, id)!.revealed ? nameOf(loc(g, id)!.code) : 'Cavern', code: loc(g, id)!.revealed ? loc(g, id)!.code : undefined })),
+				then: 'pickMove', optional: true,
+			}
+			return
+		case 'resign': {
+			const mine = i.play.filter((c) => isRemains(c.code))
+			for (const c of mine) toVictory(g, i, c.uid)
+			i.resigned = true
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			say(g, `${i.name} leaves the heath behind (resigned).`)
+			if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
+			if (!active(g).length) {
+				g.steps = []
+				return later(g, { k: 'end', res: heathOutcome(g) })
+			}
+			return now(g, { k: 'endTurn', inv: i.idx })
+		}
+	}
+}
+function toVictory(g: Game, i: Investigator, uid: number) {
+	const c = i.play.find((x) => x.uid === uid)
+	if (!c) return
+	i.play = i.play.filter((x) => x !== c)
+	g.victory.push(c.code)
+	say(g, `Crystal Remains (${card(c.code).sub}) is laid in the victory display (${remainsInVictory(g)} of 3).`)
+}
+/** A Crystal Remains is defeated (or its investigator leaves the heath unwillingly): shuffled with the top 2 encounter
+ * cards and placed beneath the nearest Lair. */
+function remainsLost(g: Game, i: Investigator, c: InPlay) {
+	i.play = i.play.filter((x) => x.uid !== c.uid)
+	const lairs = g.locs.filter((l) => LAIRS.includes(l.code)).map((l) => l.id)
+	if (!lairs.length) {
+		g.heath!.remainsAside.push(c.code)
+		return say(g, `Crystal Remains (${card(c.code).sub}) is lost in the ash.`)
+	}
+	const at = heathNearest(g, i.loc, lairs)
+	putBeneath(g, at, [c.code, ...topEncounter(g, 2)])
+	say(g, `Crystal Remains (${card(c.code).sub}) crumbles away and is lost beneath ${nameOf(loc(g, at)!.code)}.`)
+}
+function heathGone(g: Game, i: Investigator) {
+	for (const c of i.play.filter((c) => isRemains(c.code))) remainsLost(g, i, c)
+}
+/** Crystal Remains with as much damage or horror on them as their health or sanity. */
+function remainsCheck(g: Game) {
+	for (const i of g.invs)
+		for (const c of i.play.filter((c) => isRemains(c.code))) {
+			const s = soakOf(c.code)
+			if ((s.hp && c.damage >= s.hp) || (s.san && c.horror >= s.san)) remainsLost(g, i, c)
+		}
+}
+function heathDiscovered(g: Game, i: Investigator, l: Location) {
+	// Dr. Rosa Marquez: after you discover the last clue at your location, (codex Θ)
+	if (l.clues === 0 && i.play.some((c) => c.code === HEATH.rosa) && thetaOpen(g)) later(g, { k: 'heathTheta', inv: i.idx })
+}
+const thetaOpen = (g: Game) => !g.heath!.codex.includes('theta2') && !(g.act.stage === 1 && g.heath!.codex.includes('theta1'))
+function heathMoved(g: Game, i: Investigator) {
+	const h = g.heath!
+	if (h.moved.includes(i.idx)) return
+	h.moved.push(i.idx)
+	if (i.threat.some((t) => t.code === ROCK.calcification)) {
+		say(g, `Calcification: ${i.name}'s joints crack as they move.`)
+		later(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: true, src: 'Calcification' })
+	}
+}
+
+// ---------------------------------------------------------------- the Brood Queen and the codex
+/** Codex Σ: the Brood Queen spawns at the location nearest to the most investigators (a Cave, if able); each Insect in the
+ * victory display comes back to her. */
+function broodQueen(g: Game) {
+	const h = g.heath!
+	if (!g.setAside.includes(HEATH.queen)) return
+	take(g.setAside, HEATH.queen)
+	h.codex.push('sigma')
+	const caves = g.locs.filter((l) => hasTrait(l.code, 'cave')).map((l) => l.id)
+	const cand = caves.length ? caves : g.locs.map((l) => l.id)
+	const count: Record<string, number> = {}
+	for (const i of active(g)) if (i.loc) count[i.loc] = (count[i.loc] ?? 0) + 1
+	const most = Math.max(0, ...Object.values(count))
+	const crowd = Object.keys(count).filter((id) => count[id] === most)
+	let best = cand[0]
+	let bd = 99
+	for (const c of crowd) {
+		const d = distances(g, c)
+		for (const id of cand) if ((d[id] ?? 50) < bd) (bd = d[id] ?? 50), (best = id)
+	}
+	const S = GUIDE.the_silent_heath?.story ?? {}
+	notice(g, { kind: 'notice', style: 'story', title: 'Codex Σ: Brood Queen', story: 'codex_sigma_story', code: HEATH.queen, text: strip(S.codex_sigma_effects?.text) })
+	heathSpawn(g, HEATH.queen, best)
+	const back = g.victory.filter((c) => ENC[c]?.type === 'enemy' && isInsect(c))
+	g.victory = g.victory.filter((c) => !back.includes(c))
+	for (const c of back) heathSpawn(g, c, best)
+	if (back.length) say(g, `The brood returns to their queen: ${back.length} Insect${back.length > 1 ? 's' : ''} from the victory display.`)
+	engageAll(g)
+}
+/** Unsettling Silence / Desolation — Forced: when doom is placed on the agenda, while the Brood Queen is set aside, reveal
+ * a token for each Insect in the victory display; a skull or auto-fail (Desolation: any symbol) brings her out. */
+function silence(g: Game) {
+	if (!g.setAside.includes(HEATH.queen)) return
+	const n = insectsInVictory(g)
+	if (!n) return
+	const toks = Array.from({ length: n }, () => g.bag[pick(g.bag.length, rng(g))])
+	const hit = toks.some((t) => (g.agenda.stage === 1 ? t === 'skull' || t === 'auto_fail' : isNaN(Number(t))))
+	say(g, `${agendaCard(g).name}: ${n} token${n > 1 ? 's' : ''} for the Insects in the victory display — ${toks.map((t) => t.replace('_', ' ')).join(', ')}.`)
+	notice(g, {
+		kind: 'notice', style: 'card', title: `${agendaCard(g).name}: the silence breaks?`, code: agendaCard(g).code,
+		text: `Revealed: ${toks.map((t) => t.replace('_', ' ')).join(', ')}. ${hit ? 'The ground trembles — the Brood Queen comes!' : 'Nothing stirs… yet.'}`,
+	})
+	if (hit) broodQueen(g)
+}
+function heathCodex(g: Game, i: Investigator, n: number) {
+	const h = g.heath!
+	const S = GUIDE.the_silent_heath?.story ?? {}
+	if (n !== 1 || h.codex.includes('c1')) return
+	h.codex.push('c1')
+	notice(g, { kind: 'notice', style: 'story', title: 'Codex 1: Mother Rachel', story: 'codex_1_story', code: VALE.rachel, text: strip(S.codex_1_effects?.text) })
+	relChange(g, 'rachel', 1)
+	h.notes.push('Codex 1: increase Mother Rachel’s Relationship Level.')
+	h.xp += 1
+	say(g, `Each investigator earns 1 bonus experience (${i.name} spoke with Mother Rachel).`)
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function heathToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean; again?: boolean } {
+	const lair = LAIRS.includes(loc(g, i.loc)?.code ?? '')
+	switch (tok) {
+		case 'skull': {
+			const n = insectsInPlay(g) + insectsInVictory(g)
+			const x = hard ? n : Math.ceil(n / 2)
+			return { v: -x, note: `-X: X is ${hard ? 'the number of' : 'half the'} Insect enemies in play and in the victory display${hard ? '' : ', rounded up'} (${n}).` }
+		}
+		case 'cultist':
+			return { v: hard ? -3 : -1, note: `${hard ? 'If you succeed, you' : 'You'} may shuffle a non-Elite enemy in the victory display into the encounter deck.` }
+		case 'tablet':
+			return { v: hard ? -5 : -3, note: hard ? 'Ready the nearest Insect enemy: it moves and attacks as if it were the enemy phase.' : 'If you fail, an Insect enemy at your location engages you and makes an immediate attack.' }
+		case 'elder_thing':
+			if (hard) return { v: -4, note: lair ? 'You are at a Lair: you automatically fail.' : 'If you are at a Lair location, you automatically fail.', auto: lair }
+			return { v: -2, note: lair ? 'You are at a Lair: reveal another token.' : 'If you are at a Lair location, reveal another token.', again: lair }
+		case 'auto_fail':
+			return { v: 0, note: 'Auto-fail token: skill counts as 0.', auto: true }
+		case 'elder_sign': {
+			const es = elderSign(i.code)
+			return { v: es.n, note: `Elder sign: ${es.text}` }
+		}
+	}
+	return { v: Number(tok), note: '' }
+}
+function heathTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'cultist' && (!hard || success) && g.victory.some((c) => ENC[c]?.type === 'enemy' && !hasTrait(c, 'elite'))) return [{ k: 'heathCultist', inv: i.idx }]
+	if (tok === 'tablet' && hard) return [{ k: 'heathTabletHard', inv: i.idx }]
+	if (tok === 'tablet' && !success) return [{ k: 'heathTablet', inv: i.idx }]
+	return []
+}
+/** After a failed test: Retaliate, Alert (the Brood Queen), Iridescent Passage. */
+function heathFailed(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	const e = typeof t.target === 'number' ? enemy(g, t.target) : undefined
+	if (e && t.kind === 'fight' && !e.exhausted && /\bRetaliate\b/.test(keyText(g, e.code))) {
+		say(g, `${nameOf(e.code)} retaliates!`)
+		out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	if (e && t.kind === 'evade' && /\bAlert\b/.test(keyText(g, e.code))) {
+		say(g, `${nameOf(e.code)} is alert to the attempt!`)
+		out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	const l = loc(g, g.invs[t.inv].loc)
+	if (t.kind === 'investigate' && l?.code === ROCK.iridescent) out.push({ k: 'rockDiscard', inv: t.inv, n: 1, random: false, src: 'Iridescent Passage' })
+	return out
+}
+function heathAfterAttack(g: Game, e: Enemy) {
+	// Colorless Larva — Forced: after it attacks, defeat it
+	if (e.code === HEATH.larva) later(g, { k: 'heathLarvaDies', enemy: e.uid })
+	// Crystal Parasite (Day) — Forced: after it attacks, heal 2 damage from it
+	if (e.code === HEATH.parasite && e.damage > 0) {
+		e.damage = Math.max(0, e.damage - 2)
+		say(g, 'The Crystal Parasite feeds and heals.')
+	}
+}
+/** An enemy defeated by a card effect (not by damage). */
+function heathDefeat(g: Game, e: Enemy) {
+	g.enemies = g.enemies.filter((x) => x !== e)
+	if (ENC[e.code]?.victory != null) g.victory.push(e.code)
+	else g.encDiscard.push(e.code)
+	say(g, `${nameOf(e.code)} is defeated.`)
+}
+
+// ---------------------------------------------------------------- the enemy phase
+/** Hunters move toward the nearest investigator; the Brood Soldiers patrol toward the nearest Cave with clues. */
+function heathMoves(g: Game) {
+	for (const e of g.enemies) {
+		if (e.engaged != null || e.exhausted || !e.loc || massive(g, e)) continue
+		const kt = keyText(g, e.code)
+		let goals: string[] = []
+		if (/\bHunter\b/.test(kt)) goals = active(g).map((i) => i.loc!).filter(Boolean)
+		else if (/\bPatrol\b/.test(kt)) goals = g.locs.filter((l) => hasTrait(l.code, 'cave') && l.revealed && l.clues > 0).map((l) => l.id)
+		if (!goals.length || goals.includes(e.loc)) continue
+		const d = distances(g, e.loc)
+		const reach = goals.filter((id) => d[id] != null).sort((a, b) => d[a] - d[b])
+		if (!reach.length) continue
+		const back = distances(g, reach[0])
+		const step = connected(g, e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (!step) continue
+		e.loc = step
+		say(g, `${nameOf(e.code)} ${/\bHunter\b/.test(kt) ? 'hunts' : 'patrols'} to ${loc(g, step)!.revealed ? nameOf(loc(g, step)!.code) : 'a dark cavern'}.`)
+	}
+	engageAll(g)
+}
+/** Move an enemy (one location at a time) until it reaches this investigator, then engage and attack. */
+function rushTo(g: Game, e: Enemy, i: Investigator) {
+	e.exhausted = false
+	if (e.loc !== i.loc && e.loc) {
+		const path = pathTo(g, e.loc, i.loc!)
+		if (path.length) e.loc = path[path.length - 1]
+	}
+	if (e.loc !== i.loc) return say(g, `${nameOf(e.code)} cannot reach ${i.name}.`)
+	e.engaged = i.idx
+	say(g, `${nameOf(e.code)} rushes at ${i.name}!`)
+	now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+}
+const nearestInsect = (g: Game, i: Investigator) => {
+	const ins = g.enemies.filter((e) => isInsect(e.code) && e.loc)
+	if (!ins.length) return undefined
+	const d = distances(g, i.loc!)
+	return [...ins].sort((a, b) => (d[a.loc!] ?? 99) - (d[b.loc!] ?? 99))[0]
+}
+
+// ---------------------------------------------------------------- encounter cards
+function heathTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const h = g.heath!
+	const name = nameOf(code)
+	const limitOne = () => {
+		if (i.threat.some((t) => t.code === code)) {
+			g.encDiscard.push(code)
+			say(g, `${name}: limit 1 per investigator — it is discarded.`)
+			return true
+		}
+		i.threat.push(threatCard(g, code, i.idx))
+		return false
+	}
+	switch (code) {
+		case HEATH.resonance:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'heathResonance', inv: i.idx }] }))
+			return true
+		case HEATH.defend: {
+			g.encDiscard.push(code)
+			const lairs = g.locs.filter((l) => hasTrait(l.code, 'lair')).length
+			now(g, testStep(g, i, 'i', 2 + lairs, 'treachery', name, { onFail: [{ k: 'heathDefend', inv: i.idx }] }))
+			return true
+		}
+		case HEATH.visions: {
+			g.encDiscard.push(code)
+			const colour = g.enemies.some((e) => e.loc === i.loc && hasTrait(e.code, 'colour'))
+			now(g, testStep(g, i, 'w', 3 + (colour ? 2 : 0), 'treachery', name, { onFail: [{ k: 'heathVisions', inv: i.idx }] }))
+			return true
+		}
+		case HEATH.whispers:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'houseWhispers', inv: i.idx }] }))
+			return true
+		case HEATH.mutations:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', Math.max(0, 5 - i.horror), 'treachery', name, { onFail: [{ k: 'houseMutations', inv: i.idx }] }))
+			return true
+		case HEATH.enervation:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'c', Math.max(0, 5 - i.damage), 'treachery', name, { onFail: [{ k: 'houseEnervation', inv: i.idx }] }))
+			return true
+		case HEATH.desiccation:
+			h.desiccation++
+			say(g, `Desiccation: as an additional cost to play a card, an investigator must take ${h.desiccation} damage.`)
+			return true
+		case HEATH.rot: {
+			const items = i.play.filter((c) => hasTrait(c.code, 'item') && PCARDS[c.code]?.type === 'asset' && !blanked(g, c.uid))
+			if (!items.length) {
+				g.encDiscard.push(code)
+				surge()
+				return true
+			}
+			if (items.length === 1) {
+				now(g, { k: 'houseRotPick', inv: i.idx, choice: String(items[0].uid) })
+				return true
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Fungal Rot: attach it to an Item asset you control', options: items.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'houseRotPick' }
+			return true
+		}
+		case ROCK.chroma: {
+			if (limitOne()) return true
+			h.brilliance[i.threat[i.threat.length - 1].uid] = 0
+			return true
+		}
+		case ROCK.calcification:
+			limitOne()
+			return true
+		case ROCK.gleam:
+			limitOne()
+			surge()
+			return true
+		case ROCK.empyrean:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 2 + (i.hand.length >= 5 ? 2 : 0), 'treachery', name, { onFail: [{ k: 'rockDiscard', inv: i.idx, n: 2, random: false, src: name }] }))
+			return true
+		case HEATH.rotting:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'heathByHorror', inv: i.idx, src: name }] }))
+			return true
+		case HEATH.frozen:
+		case HEATH.voices:
+			i.threat.push(threatCard(g, code, i.idx))
+			say(g, `${name} takes hold of ${i.name}.`)
+			return true
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- agenda, act, the end of the round
+function heathAgenda(g: Game) {
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) i.doom = 0
+	if (g.agenda.stage === 1) {
+		// Strange Creatures: discard from the top until an Insect enemy; the lead investigator draws it; reshuffle
+		g.agenda.stage = 2
+		let found: string | undefined
+		for (let k = 0; k < 80 && !found; k++) {
+			if (!g.encDeck.length) {
+				if (!g.encDiscard.length) break
+				g.encDeck = shuffle(g.encDiscard, rng(g))
+				g.encDiscard = []
+			}
+			const c = g.encDeck.shift()!
+			if (ENC[c]?.type === 'enemy' && isInsect(c)) found = c
+			else g.encDiscard.push(c)
+		}
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard], rng(g))
+		g.encDiscard = []
+		say(g, 'Desolation: the Insects lose aloof.')
+		engageAll(g)
+		const lead = g.invs[g.lead]
+		if (found && lead && !isOut(lead)) now(g, { k: 'revealEnc', inv: lead.idx, code: found })
+		return
+	}
+	// Swarmed!: each investigator who has not been eliminated is defeated and suffers 1 physical trauma
+	for (const i of active(g)) {
+		i.defeated = true
+		i.physical++
+		heathGone(g, i)
+		say(g, `${i.name} is swarmed, defeated, and suffers 1 physical trauma.`)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: heathOutcome(g) })
+}
+function heathAct(g: Game) {
+	const h = g.heath!
+	const a = actCard(g)
+	say(g, `The act advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	if (g.act.stage === 2) {
+		g.steps = []
+		return later(g, { k: 'end', res: heathOutcome(g) })
+	}
+	// "The Warrens": the three Horrors in the Rock caves next to the starting locations, unrevealed; the Lairs and the top
+	// 3 encounter cards shuffled, one facedown beneath each location
+	g.act.stage = 2
+	for (const l of [...g.locs]) {
+		const spot = HEATH_CAVES_AT[l.code]
+		const code = spot && h.horrors.shift()
+		if (spot && code && !locAt(g, spot[0], spot[1])) addLoc(g, code, spot[0], spot[1])
+	}
+	const deal = shuffle([...LAIRS, ...topEncounter(g, 3)], rng(g))
+	for (const code of LAIRS) take(g.setAside, code)
+	g.locs.forEach((l, k) => {
+		if (deal[k]) h.beneath[l.id] = [deal[k]]
+	})
+	say(g, 'Susan Pearl’s diary tells of the Warrens: caves open beneath the heath, and something lies beneath each location.')
+}
+/** How it ends: Crystal Remains in the victory display (act 2) → Laid to Rest; otherwise no resolution. */
+export function heathOutcome(g: Game) {
+	const n = remainsInVictory(g)
+	return g.act.stage === 2 && n >= 1 ? (n >= 3 ? 'R1' : 'R2') : 'no_resolution'
+}
+function heathRoundEnds(g: Game) {
+	const h = g.heath!
+	h.used = h.used.filter((u) => !u.endsWith('@round'))
+	h.moved = []
+	for (const i of g.invs)
+		for (const t of i.threat.filter((t) => t.code === HEATH.voices)) {
+			i.threat = i.threat.filter((x) => x !== t)
+			g.encDiscard.push(t.code)
+			say(g, `The dissonant voices fade from ${i.name}'s mind.`)
+		}
+	if (h.desiccation > 0) {
+		h.desiccation--
+		g.encDiscard.push(HEATH.desiccation)
+		say(g, 'One Desiccation dries up and is discarded.')
+	}
+	// A Lost Legacy — Objective: when the round ends, investigators at the Ruins may spend the clues to advance
+	if (g.act.stage === 1 && !g.over) {
+		const ruins = g.locs.find((l) => l.code === HEATH.ruins)
+		const here = active(g).filter((i) => i.loc === ruins?.id)
+		const need = actClues(g)
+		if (here.length && here.reduce((n, i) => n + i.clues, 0) >= need)
+			now(g, {
+				k: 'heathAsk',
+				p: {
+					kind: 'choose', inv: here.find((i) => i.idx === g.lead)?.idx ?? here[0].idx, title: `A Lost Legacy: spend ${need} clues at the Pearl Estate Ruins to advance?`,
+					text: 'Advancing opens the Warrens: three caves join the heath and a card lies facedown beneath each location.',
+					options: [{ id: 'yes', label: 'Advance', code: HEATH.acts[0] }, { id: 'no', label: 'Not yet' }],
+					then: 'heathActAnswer',
+				},
+			})
+	}
+}
+/** The Silent Heath is over: Resolutions (R1/R2 → R3 → R4), the campaign log, Pearl Ridge surveyed. */
+function heathEnding(g: Game, res: string) {
+	const h = g.heath!
+	const n = remainsInVictory(g)
+	const log: string[] = [...h.notes]
+	const chain: string[] = []
+	if (res === 'no_resolution') {
+		chain.push('no_resolution')
+		res = n >= 3 ? 'R1' : n >= 1 ? 'R2' : 'R4'
+	}
+	log.push(`Crystal Remains in the victory display: ${n}.`)
+	if (res === 'R1') chain.push('R1'), log.push('#laid_the_pearl_family_to_rest', 'The investigators laid the Pearl Family to rest.')
+	if (res === 'R2') chain.push('R2'), log.push('#remains_were_partially_recovered', 'The remains were partially recovered.')
+	if (res === 'R1' || res === 'R2') chain.push('R3'), log.push('#madame_pearls_diary_was_recovered', 'Madame Pearl’s diary was recovered.')
+	chain.push('R4')
+	if (h.xp) log.push(`The codex earned each investigator ${h.xp} bonus experience.`)
+	log.push('Areas surveyed: Pearl Ridge.')
+	g.over = { resolution: chain[0] === 'no_resolution' ? chain[1] : res, xp: 0, trauma: {}, bonusXp: h.xp, log, chain }
+	g.prompt = null
+	g.steps = []
+	return g.over.resolution
+}
+
+// ---------------------------------------------------------------- the scenario's steps
+function heathStep(g: Game, s: Step) {
+	const h = g.heath!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'heathAsk':
+			if (s.p.kind === 'choose' && !s.p.options.length) return
+			g.prompt = s.p
+			return
+		case 'heathSilence':
+			return silence(g)
+		case 'heathRoundEnds':
+			return heathRoundEnds(g)
+		case 'heathEnemyEnds':
+			for (const uid of h.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			h.massive = []
+			return
+		case 'heathActAnswer':
+			if (s.choice !== 'yes') return say(g, 'The investigators keep searching the ruins.')
+			groupClues(g, i!, actClues(g))
+			return now(g, { k: 'advanceAct' })
+		case 'heathPeek': {
+			const stack = h.beneath[s.data] ?? []
+			if (s.choice === 'bottom' && stack.length > 1) {
+				stack.push(stack.shift()!)
+				delete h.seen[s.data]
+				return say(g, 'The card is slid to the bottom of the stack.')
+			}
+			return
+		}
+		case 'heathGrove':
+			return toVictory(g, i!, Number(s.choice))
+		case 'heathChildAsk':
+			if (!i || isOut(i) || !i.play.some((c) => c.code === HEATH.remains[0])) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Crystal Remains (The Child): take 1 damage or 1 horror',
+				options: [{ id: 'dmg', label: 'Take 1 damage', code: HEATH.remains[0] }, { id: 'hor', label: 'Take 1 horror', code: HEATH.remains[0] }],
+				then: 'heathChild',
+			}
+			return
+		case 'heathChild':
+			return now(g, { k: 'damage', inv: i!.idx, dmg: s.choice === 'dmg' ? 1 : 0, hor: s.choice === 'hor' ? 1 : 0, direct: false, src: 'Crystal Remains (The Child)' })
+		case 'heathTheta': {
+			if (!thetaOpen(g) || !i) return
+			const S = GUIDE.the_silent_heath?.story ?? {}
+			if (g.act.stage === 1) {
+				h.codex.push('theta1')
+				notice(g, { kind: 'notice', style: 'story', title: 'Codex Θ: Dr. Rosa Marquez', story: 'codex_theta_act_1_story', code: HEATH.rosa, text: strip(S.codex_theta_act_1_effects?.text) })
+				drawPlayer(g, i, 3)
+				return say(g, `${i.name} draws 3 cards.`)
+			}
+			h.codex.push('theta2')
+			notice(g, { kind: 'notice', style: 'story', title: 'Codex Θ: Dr. Rosa Marquez', story: 'codex_theta_act_2_story', code: HEATH.rosa, text: strip(S.codex_theta_act_2_effects?.text) })
+			const opts = g.locs.filter((l) => h.beneath[l.id]?.length)
+			if (!opts.length) return
+			later(g, { k: 'heathAsk', p: { kind: 'choose', inv: i.idx, title: 'Codex Θ: reveal all the cards beneath which location?', options: opts.map((l) => ({ id: l.id, label: `${l.revealed ? nameOf(l.code) : 'Cavern'} (${h.beneath[l.id].length})`, code: l.revealed ? l.code : undefined })), then: 'heathThetaPick' } })
+			return
+		}
+		case 'heathThetaPick': {
+			const stack = h.beneath[s.choice] ?? []
+			const gone = stack.filter((c) => ENC[c]?.type === 'treachery')
+			h.beneath[s.choice] = stack.filter((c) => ENC[c]?.type !== 'treachery')
+			g.encDiscard.push(...gone)
+			const names = stack.map((c) => (isRemains(c) ? `Crystal Remains (${card(c).sub})` : nameOf(c)))
+			h.seen[s.choice] = h.beneath[s.choice][0]
+			if (!h.beneath[s.choice][0]) delete h.seen[s.choice]
+			say(g, `Codex Θ: beneath ${nameOf(loc(g, s.choice)!.code)} — ${names.join(', ')}. ${gone.length ? `${gone.length} treacher${gone.length > 1 ? 'ies are' : 'y is'} discarded.` : ''}`)
+			notice(g, { kind: 'notice', style: 'card', title: `Beneath ${nameOf(loc(g, s.choice)!.code)}`, code: h.beneath[s.choice][0] ?? stack[0], text: `${names.join(' · ')}${gone.length ? ` — the treacher${gone.length > 1 ? 'ies are' : 'y is'} discarded; the rest go back.` : ' — they go back in the same order.'}` })
+			return
+		}
+		case 'heathForest':
+			if (!i || isOut(i)) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Alkaline Forest: the red gas burns your lungs',
+				options: [
+					{ id: 'horror', label: 'Take 1 direct horror' },
+					{ id: 'discard', label: 'Discard 2 cards at random from your hand', disabled: !i.hand.length },
+				],
+				then: 'heathForestPick',
+			}
+			return
+		case 'heathForestPick':
+			if (s.choice === 'horror') return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 1, direct: true, src: 'Alkaline Forest' })
+			return discardNow(g, i!, 2, true, 'Alkaline Forest')
+		case 'heathByHorror':
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: g.test?.by ?? 1, direct: false, src: s.src })
+		case 'heathLarvaDies': {
+			const e = enemy(g, s.enemy)
+			if (e) heathDefeat(g, e)
+			return
+		}
+		case 'heathCultist': {
+			const opts = [...new Set(g.victory.filter((c) => ENC[c]?.type === 'enemy' && !hasTrait(c, 'elite')))]
+			if (!opts.length || !i) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The cultist token: shuffle a non-Elite enemy from the victory display into the encounter deck?', options: opts.map((c) => ({ id: c, label: nameOf(c), code: c })), then: 'heathCultistPick', optional: true }
+			return
+		}
+		case 'heathCultistPick':
+			if (s.choice === 'skip') return
+			take(g.victory, s.choice)
+			g.encDeck = shuffle([...g.encDeck, s.choice], rng(g))
+			return say(g, `${nameOf(s.choice)} is shuffled back into the encounter deck.`)
+		case 'heathTablet': {
+			if (!i || isOut(i)) return
+			const ins = g.enemies.filter((e) => isInsect(e.code) && e.loc === i.loc)
+			if (!ins.length) return
+			if (ins.length === 1) return now(g, { k: 'heathTabletPick', inv: i.idx, choice: String(ins[0].uid) })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The tablet token: which Insect engages you and attacks?', options: ins.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), then: 'heathTabletPick' }
+			return
+		}
+		case 'heathTabletPick': {
+			const e = enemy(g, Number(s.choice))
+			if (e && i) rushTo(g, e, i)
+			return
+		}
+		case 'heathTabletHard': {
+			if (!i || isOut(i)) return
+			const e = nearestInsect(g, i)
+			if (!e) return
+			e.exhausted = false
+			say(g, `The tablet token: ${nameOf(e.code)} stirs.`)
+			if (e.engaged == null && e.loc !== i.loc && e.loc) {
+				const path = pathTo(g, e.loc, i.loc!)
+				if (path.length) e.loc = path[0]
+			}
+			engageAll(g)
+			const target = e.engaged != null ? g.invs[e.engaged] : massive(g, e) && e.loc === i.loc ? i : undefined
+			if (target) now(g, { k: 'attack', enemy: e.uid, inv: target.idx, exhaust: false, force: true })
+			return
+		}
+		case 'heathResonance':
+			return now(g, { k: 'heathResonanceAsk', inv: i!.idx, n: g.test?.by ?? 1, data: [] })
+		case 'heathResonanceAsk': {
+			if (!i || isOut(i) || s.n < 1) return
+			const done = s.data as string[]
+			const opts: Option[] = [
+				{ id: 'damage', label: 'Take 1 damage' },
+				{ id: 'discard', label: 'Discard 1 card at random from your hand', disabled: !i.hand.length },
+				{ id: 'insect', label: 'The nearest Insect readies, comes to you, engages you and attacks', code: nearestInsect(g, i)?.code, disabled: !nearestInsect(g, i) },
+			].filter((o) => !done.includes(o.id))
+			if (!opts.some((o) => !o.disabled)) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Commanding Resonance: ${s.n} to go — choose a different option each time`, options: opts, then: 'heathResonancePick', data: { n: s.n, done } }
+			return
+		}
+		case 'heathResonancePick': {
+			const d = s.data as { n: number; done: string[] }
+			const next: Step = { k: 'heathResonanceAsk', inv: i!.idx, n: d.n - 1, data: [...d.done, s.choice] }
+			if (s.choice === 'damage') return now(g, { k: 'damage', inv: i!.idx, dmg: 1, hor: 0, direct: false, src: 'Commanding Resonance' }, next)
+			if (s.choice === 'discard') {
+				discardNow(g, i!, 1, true, 'Commanding Resonance')
+				return now(g, next)
+			}
+			const e = nearestInsect(g, i!)
+			now(g, next)
+			if (e) rushTo(g, e, i!)
+			return
+		}
+		case 'heathDefend': {
+			const e = i && nearestInsect(g, i)
+			if (!e) return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 2, direct: false, src: 'Defend the Nest' })
+			e.doom++
+			say(g, `Defend the Nest: 1 doom is placed on ${nameOf(e.code)}.`)
+			return now(g, { k: 'checkDoom' })
+		}
+		case 'heathVisions':
+			return now(g, { k: 'heathVisionsAsk', inv: i!.idx, n: g.test?.by ?? 1 })
+		case 'heathVisionsAsk':
+			if (!i || isOut(i) || s.n < 1) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Otherworldly Visions: ${s.n} to go — choose one`,
+				options: [{ id: 'horror', label: 'Take 1 horror' }, { id: 'discard', label: 'Discard 1 card at random from your hand', disabled: !i.hand.length }],
+				then: 'heathVisionsPick', data: s.n,
+			}
+			return
+		case 'heathVisionsPick': {
+			const next: Step = { k: 'heathVisionsAsk', inv: i!.idx, n: s.data - 1 }
+			if (s.choice === 'discard') {
+				discardNow(g, i!, 1, true, 'Otherworldly Visions')
+				return now(g, next)
+			}
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 1, direct: false, src: 'Otherworldly Visions' }, next)
+		}
+		case 'heathLarvalAsk':
+			if (!i || isOut(i) || h.used.includes('larval@round') || !h.beneath[i.loc!]?.length) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Larval Tunnel: you slipped past — draw the top card of the stack beneath it?', options: [{ id: 'yes', label: 'Draw it', code: HEATH.larval }], then: 'heathLarvalDraw', optional: true }
+			return
+		case 'heathLarvalDraw':
+			if (s.choice !== 'yes') return
+			h.used.push('larval@round')
+			return drawBeneath(g, i!, i!.loc!)
+		case 'heathNurseryAsk':
+			if (!i || isOut(i) || h.used.includes('nursery@round') || !h.beneath[i.loc!]?.length) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Crystal Nursery: take 1 direct horror to draw the top card of the stack beneath it?', options: [{ id: 'yes', label: 'Take 1 direct horror and draw', code: HEATH.nursery }], then: 'heathNurseryDraw', optional: true }
+			return
+		case 'heathNurseryDraw':
+			if (s.choice !== 'yes') return
+			h.used.push('nursery@round')
+			now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 1, direct: true, src: 'Crystal Nursery' }, { k: 'heathNurseryPull', inv: i!.idx })
+			return
+		case 'heathNurseryPull':
+			if (i && !isOut(i)) drawBeneath(g, i, i.loc!)
+			return
 	}
 }

@@ -61,6 +61,14 @@ import {
 	siteEnemy,
 	NIGHT,
 	spotName,
+	HEATH,
+	beneathCount,
+	insectsInPlay,
+	insectsInVictory,
+	isAloof,
+	isRemains,
+	remainsInVictory,
+	soakOf,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -72,7 +80,7 @@ import { addTrauma, loadValeLog, saveValeLog } from '../store'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -150,6 +158,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.final && <Morning />}
 			{g.house && <Storm />}
 			{g.night && <Chaff />}
+			{g.heath && <Ash />}
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => setPop({ kind: g.house ? 'predation' : 'pursuit' })} />
 			<PhaseDots g={g} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
@@ -165,7 +174,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -257,6 +266,19 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									<span className="muted">Destroy the Shapeless Cellar</span>
 								) : (
 									<span className="muted">Bring it down · {g.locs.length} room{g.locs.length === 1 ? '' : 's'} left</span>
+								)}
+							</span>
+						) : g.heath ? (
+							<span style={{ fontSize: 13 }}>
+								{g.act.stage === 1 ? (
+									<>
+										<span style={{ color: '#8c8' }}>◉</span> {have} / {actClues(g)}
+										<span className="muted"> · at the Ruins</span>
+									</>
+								) : (
+									<span title="Crystal Remains in the victory display">
+										<span style={{ color: '#bfe6ff' }}>✧</span> Remains laid {remainsInVictory(g)}/3
+									</span>
 								)}
 							</span>
 						) : g.hollow ? (
@@ -353,8 +375,13 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 					))}
 			</div>
 			<div className="frame" style={{ left: 4, top: 64, width: 196, height: 170, padding: 4, display: 'flex', gap: 4 }}>
-				<div {...press} style={{ flex: 1, cursor: 'pointer' }}>
+				<div {...press} style={{ flex: 1, cursor: 'pointer', position: 'relative' }}>
 					<Art code={me.code} crop={CROP.portrait} style={{ width: '100%', height: '100%', borderRadius: 2 }} />
+					{(me.doom ?? 0) > 0 && (
+						<div className="inv-doom" title={`${me.doom} doom on ${me.name}'s investigator card (it counts toward the agenda)`}>
+							◉ {me.doom}
+						</div>
+					)}
 				</div>
 				<div style={{ display: 'flex', flexDirection: 'column', gap: 3, width: 36 }}>
 					{slotCards.map((x, k) =>
@@ -504,7 +531,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night
+	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const W = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
 	const H = W * ratio
@@ -803,6 +830,17 @@ function LocTile({
 					</div>
 				)}
 			</div>
+			{g.heath && beneathCount(g, l.id) > 0 && (
+				<div className="beneath" title={`${beneathCount(g, l.id)} card${beneathCount(g, l.id) > 1 ? 's' : ''} facedown beneath this location`}>
+					<span className="back" />
+					{beneathCount(g, l.id)}
+				</div>
+			)}
+			{g.heath?.seen[l.id] && (
+				<div className="peek-tag" title="The top card beneath it, which you have looked at">
+					👁 {isRemains(g.heath.seen[l.id]) ? 'Remains' : card(g.heath.seen[l.id]).name}
+				</div>
+			)}
 			{peeked && (
 				<div className="peek-tag" title="You have looked at its revealed side">
 					👁 {card(l.code).name}
@@ -890,8 +928,8 @@ const hardRef = (g: Game) => g.difficulty === 'hard' || g.difficulty === 'expert
 /** Hemlock Vale's Time Marker: Day One. */
 function DayMarker({ g, left, onPursuit }: { g: Game; left: number; onPursuit: () => void }) {
 	// hold: the Time Marker (or, in a survey, the scenario reference card with its chaos tokens)
-	const press = usePress(g.night ? () => openZoom(NIGHT.ref) : g.hollow || g.house ? onPursuit : undefined, () =>
-		g.night ? openZoom(NIGHT.scenario, hardRef(g)) : g.house ? openZoom(HOUSE.scenario, hardRef(g)) : g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(g.final ? FINAL.dayThree : g.dawn ? DAWN.dayTwo : VALE.dayOne),
+	const press = usePress(g.night ? () => openZoom(NIGHT.ref) : g.hollow || g.house ? onPursuit : g.heath ? () => openZoom(HEATH.dayThree) : undefined, () =>
+		g.heath ? openZoom(HEATH.scenario, hardRef(g)) : g.night ? openZoom(NIGHT.scenario, hardRef(g)) : g.house ? openZoom(HOUSE.scenario, hardRef(g)) : g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(g.final ? FINAL.dayThree : g.dawn ? DAWN.dayTwo : VALE.dayOne),
 	)
 	if (g.night) {
 		const n = g.night
@@ -908,6 +946,19 @@ function DayMarker({ g, left, onPursuit }: { g: Game; left: number; onPursuit: (
 			</div>
 		)
 	}
+	if (g.heath)
+		return (
+			<div className="frame heath-marker" style={{ left, top: 6, width: 168, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Tap: Day Three · hold: the scenario reference card">
+				<div className="title" style={{ color: '#eef3f6', fontSize: 15 }}>
+					☼ Day Three
+				</div>
+				<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }} title="Insect enemies in play / in the victory display (the skull token, the agenda)">
+					Pearl Ridge · <span style={{ color: '#d8e8c8' }}>✲</span> {insectsInPlay(g)} · {insectsInVictory(g)} down
+					{g.setAside.includes(HEATH.queen) ? '' : <span style={{ color: '#ffb0a0' }}> · Queen!</span>}
+					{g.heath.desiccation ? <span style={{ color: '#e0a070' }}> · Desic. ×{g.heath.desiccation}</span> : null}
+				</div>
+			</div>
+		)
 	if (g.house)
 		return (
 			<div className="frame house-marker" style={{ left, top: 6, width: 168, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Tap: the predation bag · hold: the scenario reference card">
@@ -967,6 +1018,16 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 			<div style={{ position: 'absolute', left: 2, bottom: 1, fontSize: 11, background: '#000b', padding: '0 3px', borderRadius: 2 }}>
 				{enemyHp(g, e) - e.damage}♥
 			</div>
+			{e.doom > 0 && (
+				<div className="enemy-doom" title={`${e.doom} doom on it`}>
+					◉{e.doom}
+				</div>
+			)}
+			{g.heath && isAloof(g, e) && e.engaged == null && (
+				<div className="aloof-tag" title="Aloof: it does not engage you; engage it first to fight it">
+					aloof
+				</div>
+			)}
 			{e.keys.length > 0 && (
 				<div style={{ position: 'absolute', right: 1, top: 1 }}>
 					{e.keys.map((k) => (
@@ -1021,16 +1082,16 @@ function PlayRow({ g, me, setPop }: { g: Game; me: Investigator; setPop: (p: Pop
 			{me.threat.map((t) => (
 				<div key={t.uid} onClick={() => setPop({ kind: 'threat', uid: t.uid })} style={{ cursor: 'pointer', position: 'relative' }} title="Threat area">
 					<Art code={t.code} style={{ width: 66, height: 52, border: '2px solid #a5f', borderRadius: 4 }} />
-					{g.rock?.brilliance[t.uid] != null && (
-						<div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', padding: '0 3px', borderRadius: 2 }}>{g.rock.brilliance[t.uid]}/6 ✦</div>
+					{(g.rock ?? g.heath)?.brilliance[t.uid] != null && (
+						<div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', padding: '0 3px', borderRadius: 2 }}>{(g.rock ?? g.heath)!.brilliance[t.uid]}/6 ✦</div>
 					)}
 				</div>
 			))}
 			{me.play.map((c) => (
-				<div key={c.uid} onClick={() => setPop({ kind: 'asset', uid: c.uid })} style={{ position: 'relative', cursor: 'pointer' }} title={card(c.code).name}>
+				<div key={c.uid} className={isRemains(c.code) ? 'remains-chip' : undefined} onClick={() => setPop({ kind: 'asset', uid: c.uid })} style={{ position: 'relative', cursor: 'pointer' }} title={isRemains(c.code) ? `Crystal Remains (${card(c.code).sub}): bring it to Crystal Grove or out of the heath at the Ruins` : card(c.code).name}>
 					<Art
 						code={c.code}
-						style={{ width: 66, height: 52, border: '2px solid var(--gold-dim)', borderRadius: 4, filter: c.exhausted ? 'grayscale(1) brightness(.6)' : undefined, transform: c.exhausted ? 'rotate(8deg)' : undefined }}
+						style={{ width: 66, height: 52, border: isRemains(c.code) ? '2px solid #bfe6ff' : '2px solid var(--gold-dim)', borderRadius: 4, filter: c.exhausted ? 'grayscale(1) brightness(.6)' : undefined, transform: c.exhausted ? 'rotate(8deg)' : undefined }}
 					/>
 					{(c.uses > 0 || c.damage > 0 || c.horror > 0) && (
 						<div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', padding: '0 3px', borderRadius: 2 }}>
@@ -1474,8 +1535,8 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 							Left to assign: <b style={{ color: '#8b1e1e' }}>{p.damage} damage</b> · <b style={{ color: '#1e4a8b' }}>{p.horror} horror</b>
 						</div>
 						<div style={{ display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap' }}>
-							{[{ uid: 'inv' as const, code: i.code, info: `${i.hp - i.damage}♥ ${maxSan(g, i) - i.horror}☁` }, ...sk.map((c) => ({ uid: c.uid, code: c.code, info: `${(PCARDS[c.code].hp ?? 0) - c.damage}♥ ${(PCARDS[c.code].san ?? 0) - c.horror}☁` }))].map((x) => {
-								const pc = PCARDS[x.code]
+							{[{ uid: 'inv' as const, code: i.code, info: `${i.hp - i.damage}♥ ${maxSan(g, i) - i.horror}☁` }, ...sk.map((c) => ({ uid: c.uid, code: c.code, info: `${(soakOf(c.code).hp ?? 0) - c.damage}♥ ${(soakOf(c.code).san ?? 0) - c.horror}☁` }))].map((x) => {
+								const pc = soakOf(x.code)
 								const asset = x.uid !== 'inv' ? i.play.find((c) => c.uid === x.uid)! : null
 								const canD = p.damage > 0 && (!asset || (pc.hp ?? 0) > asset.damage)
 								const canH = p.horror > 0 && (!asset || (pc.san ?? 0) > asset.horror)
@@ -1532,6 +1593,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{g.night?.decoys.includes(l.id) ? ' · a decoy' : ''}
 				{g.night?.traps.includes(l.id) ? ' · a trap' : ''}
 				{g.night && l.code === NIGHT.farmhouse ? ` · The Captives: ${g.night.captives}/10 damage` : ''}
+				{g.heath && beneathCount(g, l.id) ? ` · ${beneathCount(g, l.id)} card${beneathCount(g, l.id) > 1 ? 's' : ''} facedown beneath it${g.heath.seen[l.id] ? ` (on top: ${isRemains(g.heath.seen[l.id]) ? 'a Crystal Remains' : card(g.heath.seen[l.id]).name})` : ''}` : ''}
 				{g.rock?.cart?.loc === l.id ? ` · the Mine Cart faces ${DIR_NAME[g.rock.cart.dir]} (${g.rock.ref} switch${g.rock.ref === 1 ? '' : 'es'})` : ''}
 			</div>
 		)
@@ -1570,12 +1632,12 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		code = pop.code
 		const rel = g.vale?.rel[RESIDENT_KEY[code]] ?? 0
 		const here = residentsAt(g, me.loc).some((r) => r.code === code)
-		const owner = (g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies)?.find((a) => a.code === code)?.owner
+		const owner = (g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies ?? g.heath?.allies)?.find((a) => a.code === code)?.owner
 		info = (
 			<div>
-				{owner != null ? `Under ${g.invs[owner].name}'s control.` : here ? 'Here with you.' : g.rock ? 'Somewhere in the mine.' : g.hollow ? 'Somewhere in the woods.' : g.house ? 'Somewhere in the house.' : g.night ? 'Somewhere on the farm.' : 'Elsewhere in the Vale.'}
+				{owner != null ? `Under ${g.invs[owner].name}'s control.` : here ? 'Here with you.' : g.rock ? 'Somewhere in the mine.' : g.hollow ? 'Somewhere in the woods.' : g.house ? 'Somewhere in the house.' : g.night ? 'Somewhere on the farm.' : g.heath ? 'Somewhere on the heath.' : 'Elsewhere in the Vale.'}
 				{g.night && code === NIGHT.rosa ? (g.night.codex.includes('theta') ? ' Codex Θ has been read.' : ' Codex Θ: after you discover the last clue at your location, she places 2 barriers there.') : ''}
-				{rel ? (g.rock || g.house ? ` Relationship Level ${rel}.` : ` Relationship Level +${rel} this prelude.`) : ''}
+				{rel ? (g.rock || g.house || g.heath ? ` Relationship Level ${rel}.` : ` Relationship Level +${rel} this prelude.`) : ''}
 				{g.house && (code === VALE.william || code === VALE.judith) && g.house.codex.includes(code === VALE.william ? 'c4asked' : 'c7asked') && !g.house.codex.includes(code === VALE.william ? 'c4' : 'c7')
 					? ' Bring William and Judith to the same room to parley again (codex Σ).'
 					: ''}
@@ -1607,6 +1669,8 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{g.hollow && e.code === HOLLOW.poison ? ` · ${enemyDmg(g, e)} damage (${g.hollow.growth[e.uid] ?? 0} overgrowth)` : ''}
 				{e.engaged != null ? ` · engaged with ${g.invs[e.engaged].name}` : ''}
 				{e.exhausted ? ' · exhausted' : ''}
+				{e.doom ? ` · ${e.doom} doom` : ''}
+				{g.heath && isAloof(g, e) && e.engaged == null ? ' · aloof (engage it to fight it)' : ''}
 			</div>
 		)
 		const fightable = fightTargets(g, me).includes(e)
@@ -1653,8 +1717,8 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		info = (
 			<div>
 				{c.uses > 0 && `${c.uses} ${c.useKind} · `}
-				{PCARDS[c.code]?.hp != null && `${(PCARDS[c.code].hp ?? 0) - c.damage} health · `}
-				{PCARDS[c.code]?.san != null && `${(PCARDS[c.code].san ?? 0) - c.horror} sanity · `}
+				{soakOf(c.code).hp != null && `${(soakOf(c.code).hp ?? 0) - c.damage} health · `}
+				{soakOf(c.code).san != null && `${(soakOf(c.code).san ?? 0) - c.horror} sanity · `}
 				{c.exhausted ? 'exhausted' : 'ready'}
 			</div>
 		)
@@ -2405,7 +2469,7 @@ function Morning() {
 
 /** Dawn of the Final Day is over: the resolution (and Resolution 2), the campaign log, bonus experience (the
  * investigator counter, at most 2 each), preparations for the final survey, and the Day 3 survey. */
-function FinalEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function FinalEnd({ g, onHome, onNew, onHeath }: { g: Game; onHome: () => void; onNew: () => void; onHeath?: () => void }) {
 	const o = g.over!
 	const v = g.vale!
 	const d = g.dawn!
@@ -2530,18 +2594,24 @@ function FinalEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: ()
 						</div>
 						{pick && (
 							<div style={{ marginTop: 8, textAlign: 'center' }}>
-								Recorded: you will survey <b>{GUIDE[pick]?.name}</b> on Day Three. That scenario is still being built — your relationships, chaos bag, decks and supplies are saved for it.
+								Recorded: you will survey <b>{GUIDE[pick]?.name}</b> on Day Three.{' '}
+								{pick === 'the_silent_heath' ? 'Your relationships, chaos bag, decks and supplies go with you.' : 'That scenario is still being built — your relationships, chaos bag, decks and supplies are saved for it.'}
 							</div>
 						)}
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn glow" onClick={onHome}>
+					<button className={'btn' + (pick === 'the_silent_heath' && onHeath ? '' : ' glow')} onClick={onHome}>
 						Title screen
 					</button>
 					<button className="btn" onClick={onNew}>
 						Play again
 					</button>
+					{pick === 'the_silent_heath' && onHeath && (
+						<button className="btn glow" onClick={onHeath}>
+							The Silent Heath →
+						</button>
+					)}
 				</div>
 			</Parch>
 		</div>
@@ -2740,6 +2810,104 @@ function NightEnd({ g, onHome, onNew, onFinal }: { g: Game; onHome: () => void; 
 	)
 }
 
+/** Pearl Ridge on Day Three: white ash blowing over the heath under a pale, prismatic sky. */
+function Ash() {
+	const flakes = useMemo(() => Array.from({ length: 26 }, (_, k) => ({ k, top: 4 + ((k * 37) % 90), d: 9 + (k % 6) * 2.1, delay: -(k * 1.1), s: 1.5 + (k % 4) })), [])
+	return (
+		<div className="ash" aria-hidden>
+			<div className="prism" />
+			{flakes.map((f) => (
+				<span key={f.k} style={{ top: `${f.top}%`, width: f.s, height: f.s, animationDuration: `${f.d}s`, animationDelay: `${f.delay}s` }} />
+			))}
+		</div>
+	)
+}
+
+/** The Silent Heath is over: the resolutions in order (no resolution / R1 / R2 → R3 → R4), the Crystal Remains and the
+ * victory display, the campaign log — saved once, with Dawn of the Final Day's locked experience made spendable. */
+function HeathEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const guide = GUIDE[g.scenario]
+	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const [saved, setSaved] = useState(false)
+	useEffect(() => {
+		const log = loadValeLog()
+		setSaved(!!log?.decks)
+		if (!log || log.flags?.includes('the_silent_heath')) return
+		saveValeLog({
+			...log,
+			updated: Date.now(),
+			rel: g.vale!.rel,
+			added: g.vale!.added,
+			removed: [...g.removedTokens],
+			decks: g.invs.map(wholeDeck),
+			areas: [...new Set([...(log.areas ?? []), 'pearl_ridge'])],
+			// transfer_xp: Dawn of the Final Day's bonus experience can be spent now that this scenario is over
+			xp: g.invs.map((_, k) => (log.xp?.[k] ?? 0) + o.xp + (log.xpLocked?.[k] ?? 0)),
+			xpLocked: g.invs.map(() => 0),
+			notes: [...(log.notes ?? []), ...lines],
+			flags: [...new Set([...(log.flags ?? []).filter((f) => f !== 'doom_on_lead'), ...flags, 'the_silent_heath'])],
+			trauma: addTrauma(log, g.invs.length, o.trauma),
+			carry: undefined,
+			nextSurvey: undefined,
+			step: 'the_final_evening',
+		})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [])
+	const remains = g.victory.filter(isRemains)
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={chain[0]?.title ?? 'The End'} sub={guide.name} w={920}>
+				<div className="scroll" style={{ maxHeight: 440, overflowY: 'auto', textAlign: 'left' }}>
+					{chain.map((r, k) => (
+						<div key={r.id} className="story" style={{ marginTop: k ? 10 : 0, fontStyle: k ? 'italic' : undefined }}>
+							{k > 0 && <b style={{ fontStyle: 'normal' }}>{r.title}. </b>}
+							{strip(r.text)}
+						</div>
+					))}
+					<div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0', alignItems: 'flex-end' }}>
+						{[0, 1, 2].map((k) => (
+							<div key={k} style={{ opacity: remains[k] ? 1 : 0.3, filter: remains[k] ? 'drop-shadow(0 0 8px #bfe6ff)' : 'grayscale(1)' }}>
+								<CardView code={remains[k] ?? HEATH.remains[k]} w={72} />
+							</div>
+						))}
+						{g.victory.filter((c) => !isRemains(c)).map((c, k) => (
+							<CardView key={k} code={c} w={60} />
+						))}
+					</div>
+					<div style={{ marginTop: 6, fontSize: 16 }}>
+						<b>Campaign log</b>
+						{lines.map((l) => (
+							<div key={l}>• {l}</div>
+						))}
+						<div>• Experience: {o.xp} each (victory display{o.bonusXp ? `, ${o.bonusXp} of it bonus` : ''}). Dawn of the Final Day’s bonus experience can be spent now too.</div>
+						{g.invs.map((i) => (
+							<div key={i.idx}>
+								{i.name}: {i.defeated ? 'defeated on the heath' : 'left the heath behind'}
+								{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+								{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+							</div>
+						))}
+						<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: the prelude, The Final Evening — still being built.
+						</div>
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn glow" onClick={onHome}>
+						Title screen
+					</button>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
 /** Fireflies (or something like them) drifting over the Western Woods. */
 function Fireflies() {
 	const flies = useMemo(() => Array.from({ length: 14 }, (_, k) => ({ k, left: (k * 83) % 100, top: 12 + ((k * 47) % 76), d: 7 + (k % 5) * 2.3, delay: -(k * 1.7) })), [])
@@ -2760,10 +2928,11 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void }) {
+	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
 	if (g.house) return <HouseEnd g={g} onHome={onHome} onNew={onNew} onSecond={onSecond} />
-	if (g.final) return <FinalEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.final) return <FinalEnd g={g} onHome={onHome} onNew={onNew} onHeath={onHeath} />
 	if (g.dawn) return <DawnEnd g={g} onHome={onHome} onNew={onNew} onHouse={onHouse} />
 	if (g.hollow) return <HollowEnd g={g} onHome={onHome} onNew={onNew} onDawn={onDawn} />
 	if (g.rock) return <RockEnd g={g} onHome={onHome} onNew={onNew} onEvening={onEvening} />

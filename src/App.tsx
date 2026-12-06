@@ -50,9 +50,10 @@ export default function App() {
 	const house = game?.scenario === 'hemlock_house'
 	const farm = game?.scenario === 'the_longest_night'
 	const morning = game?.scenario === 'dawn_of_the_final_day'
+	const heath = game?.scenario === 'the_silent_heath'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath],
 	)
 
 	const setParty = (p: Party) => {
@@ -117,6 +118,26 @@ export default function App() {
 	const secondReady = !!log?.decks && log.step === 'the_second_evening'
 	const nightReady = !!log?.decks && log.step === 'the_longest_night'
 	const finalReady = !!log?.decks && log.step === 'dawn_of_the_final_day' && !log.flags?.includes('lost_the_campaign')
+	const heathReady = !!log?.decks && log.step === 'the_silent_heath' && !log.areas?.includes('pearl_ridge')
+	/** Day 3, The Silent Heath: what Dawn of the Final Day kept (opening hand, an asset, resources, clues), the whole
+	 * decks, the log's flags (doom_on_lead…), trauma and the bag (fatigue); the prelude's XP unlocks at the end. */
+	const startHeath = () => {
+		const l = loadValeLog()
+		if (!l?.decks) return
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: l.decks![k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'the_silent_heath',
+			carry: l.carry,
+			vale: { rel: l.rel, added: l.added, why: l.why, day: 3, flags: l.flags },
+			trauma: l.trauma,
+			removedTokens: l.removed,
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	/** Day 3, Dawn of the Final Day: reinforcements first (a new investigator for each one killed in The Longest
 	 * Night), then the whole decks, the campaign log (flags + areas surveyed for the codex), trauma and the bag. */
 	const startFinal = () => {
@@ -257,6 +278,7 @@ export default function App() {
 				onSecond={secondReady ? () => setScreen('second') : undefined}
 				onNight={nightReady ? startNight : undefined}
 				onFinal={finalReady ? startFinal : undefined}
+				onHeath={heathReady ? startHeath : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -306,6 +328,7 @@ export default function App() {
 				onHouse={startHouse}
 				onSecond={() => setScreen('second')}
 				onFinal={startFinal}
+				onHeath={startHeath}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />

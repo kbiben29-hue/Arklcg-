@@ -24,6 +24,9 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (name.includes('lupine')) return ['howl']
 		if (name.includes('capra') || name.includes('equine')) return ['bleat']
 		if (name.includes('slithering')) return ['slither']
+		// Pearl Ridge: the Brood Queen comes with a hundred beating wings; the larvae and soldiers skitter out of the dark
+		if (name === 'brood queen') return ['swarm', 0, 1.3]
+		if (name === 'colorless larva' || name === 'brood soldier') return ['skitter']
 		if (tr.includes('flora') && !tr.includes('monster')) return ['rustle']
 		if (tr.includes('insect') || tr.includes('mutated')) return ['chitter']
 		return ['growl', 0, tr.includes('elite') ? 1 : 0]
@@ -37,6 +40,9 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (name === 'out of the walls' || name === 'pulled in') return ['slither']
 		if (name === 'locked door') return ['thud']
 		if (name === 'wild ride') return ['cart']
+		if (name === 'commanding resonance') return ['hum']
+		if (name === 'defend the nest') return ['skitter']
+		if (name === 'otherworldly visions') return ['whispers', 0, 0.6, 2]
 		if (tr.includes('colour') || tr.includes('blight')) return ['crystal']
 		if (tr.includes('terror')) return ['horror']
 		if (tr.includes('hazard')) return ['water']
@@ -252,6 +258,20 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 		if (!g.dawn && g.log.length > a.log.length && g.log.slice(a.log.length).some((l) => l.startsWith('The Hemlock Curse'))) {
 			play('whispers', 0, 0.6, 1.5)
 			flash('ink', 900)
+		}
+
+		// The Silent Heath: a Lair opens (the nursery hums, the tunnel skitters, the salt chamber chimes); a card drawn
+		// from beneath a location; a Crystal Remains recovered (crystal) or laid to rest (a low bell)
+		if (g.heath && a.heath) {
+			const fresh = g.locs.filter((l) => !a.locs.some((x) => x.id === l.id))
+			for (const l of fresh) play(l.code === '10560' ? 'hum' : l.code === '10559' ? 'skitter' : l.code === '10558' ? 'crystal' : 'grind', 0.3)
+			const under = (x: Game) => Object.values(x.heath!.beneath).reduce((n, s) => n + s.length, 0)
+			if (under(g) < under(a)) play('slide')
+			const held = (x: Game) => x.invs.reduce((n, i) => n + i.play.filter((c) => ['10566', '10567', '10568'].includes(c.code)).length, 0)
+			const laid = (x: Game) => x.victory.filter((c) => ['10566', '10567', '10568'].includes(c)).length
+			if (held(g) > held(a)) play('crystal', 0.2)
+			if (laid(g) > laid(a)) play('bell', 0.2, 73.4, 1, 0.5)
+			if (g.agenda.stage > a.agenda.stage) play('swarm', 0.4, 0.8)
 		}
 
 		// Hemlock House: planks hammered over a room (a seal); a room crashing down; fire spreading

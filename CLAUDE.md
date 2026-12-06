@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, and the prelude Dawn of the Final Day, so far). The home screen
+of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -132,6 +132,27 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `finalAgendaEnds` → R2 if bertie_had_an_epiphany else R1; defeat → no_resolution. `finalEnding`: doom_on_lead,
   dr_marquez_has_a_hunch (+ dr_marquez_ready_for_fate_of_vale), the_vale_is_full_of_fireworks,
   `plan_is_underway_count:<n>`. `killedIn(flags)`; reinforced investigators carry `reinforced:<code>`.
+  The Silent Heath (Day 3 survey) is the very last section of engine.ts (`isHeath(g)`, `HEATH` codes, `g.heath`):
+  `HEATH_AT` (Ruins 2,0 · Grove 3,1 · Slope 4,0, linked by their icons; everything else by grid adjacency,
+  `heathConnected`), Mother Rachel at the Slope (codex 1: `heathCodex`), `codex` closed: c2 always, theta1/theta2
+  unless a deck holds Dr. Marquez (10702; `heathDiscovered` → `heathTheta`, act 1 draw 3 / act 2 clear treacheries
+  beneath a location). The cards beneath locations are `heath.beneath[locId]` (top first; `seen` = a top card looked
+  at): act 1b (`heathAct`) puts the 3 set-aside Horrors in the Rock caves (`heath.horrors`) at `HEATH_CAVES_AT` and
+  deals the 3 Lairs + top 3 encounter cards, one beneath each location. `drawBeneath` → Crystal Remains (into
+  `i.play` as an InPlay with an ENC code — `soakOf` gives health/sanity for soaking, assign and the UI) / `lairOut`
+  (`emptyNextTo`, codex Ψ Ω Φ: 1 remains + top 2 encounter cards shuffled beneath it; Larval Tunnel spawns a Colorless
+  Larva) / anything else `revealEnc`. `remainsLost` (defeated, or the investigator is) → beneath the nearest Lair;
+  `toVictory` (Crystal Grove, resigning at the Ruins). `isAloof` (Insects lose aloof in agenda 2 or with the Brood
+  Queen at their location; used by `engageAll`/`fightTargets`), `heathMoves` (Hunter; Patrol to the nearest Cave with
+  clues), `heathShroud` (Brood Soldier +2, Mineral Tunnel), `heathHp`/queen fight in `enemyStat`, `silence` (agenda
+  forced tokens → `broodQueen`, codex Σ), Larva dies after attacking (`heathAfterAttack`), Retaliate/Alert/Iridescent
+  in `heathFailed`, `heathToken`/`heathTokenAfter`, `heathTreachery` (shares the House's Whispers/Mutations/Enervation/
+  Fungal Rot steps and Rock's Chroma/Calcification/Gleam via `(g.rock ?? g.heath)` / `(g.house ?? g.night ?? g.heath)`),
+  `heathAgenda` (Strange Creatures, Swarmed!), `heathRoundEnds` (act 1 objective at the Ruins), `heathOutcome`
+  (remains in the victory display → R1 3 / R2 1–2 / no resolution), `heathEnding` (`over.chain` = the resolutions in
+  order: [no_resolution,] R1|R2 → R3 → R4, or no_resolution → R4; `#` log lines are flags). `Investigator.doom`
+  (doom_on_lead) counts in `totalDoom`. The Day Three set's Otherworldly Visions (10680) is in the encounter deck.
+  Steps named `heath*` go to `heathStep`. Day 3 only for now.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -173,7 +194,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   no trauma, half the old XP rounded up). Its end screen (`FinalEnd`) saves rel, the bag, decks, carry, `xpLocked`
   (codex XP + the ask_bonus_xp counter, 0–2 each, pre-filled with The Bliss), notes, flags (+
   'dawn_of_the_final_day'), trauma, `before`, and `nextSurvey`/`step` = the Day 3 survey (only The Silent Heath, The
-  Lost Sister, The Thing in the Depths; all "still being built"). The home screen offers whichever is next. `loadValeLog` fills in flags/step
+  Lost Sister, The Thing in the Depths); picking The Silent Heath offers "The Silent Heath →" (`startHeath` in
+  App.tsx: carry, decks, flags incl. doom_on_lead, trauma, removed). Its end screen (`HeathEnd`) saves rel, the bag,
+  decks, areas + pearl_ridge, xp (+ xpLocked unlocked: transfer_xp), notes, flags (`#` lines + 'the_silent_heath',
+  doom_on_lead dropped), trauma, and step `the_final_evening` ("still being built"). The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
@@ -194,6 +218,12 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   (`nightPick` → map banner, glowing tiles and ghost barricades); `Chaff` (blowing chaff, a pale moon); `farm`
   ambience (wind gusts, howls, `bleat`, `hammer`, `captives` behind the barn door, the bear's wheeze) and `snap`
   (trap), `gust`. Its locations, agenda and act use arkham.build only (ArkhamDB swaps the sides).
+  The Silent Heath: compact art tiles with a count of the cards beneath (`.beneath`) and 👁 the top card seen; `Ash`
+  (white ash blowing, a prismatic band in the sky); the ☼ Day Three marker counts Insects in play / in the victory
+  display; the act shows Crystal Remains laid; aloof enemies are tagged; remains glow in your play area; doom on an
+  investigator card / enemy shows as ◉. `heath` ambience (wind over the ash, long silences, `ashwind`, `skitter`,
+  `swarm` — a hundred beating wings —, the nursery's subsonic `hum`, crystals). the_silent_heath's non-enemy cards use
+  arkham.build only.
 
 ## Hard rules
 
@@ -205,9 +235,9 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale, next: the Day 3 survey picked at the Final Day's end (`nextSurvey`: the_silent_heath,
-   the_lost_sister or the_thing_in_the_depths; the log has carry, `doom_on_lead`, fireworks flags), then The Final
-   Evening; spending the reinforcements' XP in the deck builder; The Longest Night by hand: Helen's evade reaction,
+0. Hemlock Vale, next: The Final Evening (step `the_final_evening`); the other Day 3 surveys picked at the Final
+   Day's end (`nextSurvey`: the_lost_sister or the_thing_in_the_depths; the log has carry, `doom_on_lead`, fireworks
+   flags); The Silent Heath by Day 1/2 (Leah / Dr. Marquez, agenda v.II) and by night; spending the reinforcements' XP in the deck builder; The Longest Night by hand: Helen's evade reaction,
    Gideon's accessory slot, residents soaking damage; the other Day 2 surveys chosen at
    Dawn's end (the_silent_heath, the_lost_sister, the_thing_in_the_depths — use `carry`, `removed`, `curse_opening:<code>`
    like `setupHouse`); Hemlock House by Day 1/3 and by night (Gideon, Little Sylvie, Theo, Judith remodeling, v.I

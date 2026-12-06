@@ -17,6 +17,8 @@ export function botMove(g: Game, r: () => number): Intent {
 			const o = p.options.filter((x) => !x.disabled)
 			// Written in Rock: keep the Mine Cart on the rails when it can
 			if (p.then === 'rockCartAnswer') return { t: 'choose', id: /OFF THE RAILS|Cave-In/.test(p.title) && o.some((x) => x.id === 'cancel') ? 'cancel' : 'go' }
+			// The Silent Heath: always open the Warrens when the clues are there
+			if (p.then === 'heathActAnswer') return { t: 'choose', id: 'yes' }
 			if (p.then === 'rockFaced') {
 				const safe = o.filter((x) => !x.label.includes('('))
 				if (safe.length) return { t: 'choose', id: safe[Math.floor(r() * safe.length)].id }
@@ -78,6 +80,30 @@ export function botMove(g: Game, r: () => number): Intent {
 				if (other.length && r() < 0.2) return { t: 'loc', loc: l.id, what: other[Math.floor(r() * other.length)].what }
 				if (r() < 0.01) return { t: 'loc', loc: l.id, what: 'resign' }
 			}
+			// The Silent Heath: search beneath the locations, lay the remains to rest, and leave the heath with them
+			if (g.heath) {
+				const use = (w: string, p: number) => la.some((x) => x.what === w && (!x.action || i.actions > 0)) && r() < p
+				const carrying = i.play.some((c) => ['10566', '10567', '10568'].includes(c.code))
+				if (use('resign', carrying ? 0.7 : g.agenda.stage === 2 ? 0.08 : 0.01)) return { t: 'loc', loc: l.id, what: 'resign' }
+				for (const [w, p] of [['grove', 0.8], ['search', 0.7], ['salt', 0.5], ['peek', 0.1], ['burrow', 0.2]] as const) if (use(w, p)) return { t: 'loc', loc: l.id, what: w }
+				// carrying remains: head for the Ruins
+				if (carrying && r() < 0.6) {
+					const ruins = g.locs.find((x) => x.code === '10556')
+					const nb = connected(g, l.id)
+					if (ruins && nb.includes(ruins.id)) return { t: 'move', loc: ruins.id }
+				}
+				// act 1: gather at the Ruins with the clues to open the Warrens
+				const need = 2 * g.invs.length
+				const have = g.invs.filter((x) => !x.defeated && !x.resigned).reduce((n, x) => n + x.clues, 0)
+				if (g.act.stage === 1 && have >= need && r() < 0.7) {
+					const ruins = g.locs.find((x) => x.code === '10556')
+					if (ruins && ruins.id !== l.id && connected(g, l.id).includes(ruins.id)) return { t: 'move', loc: ruins.id }
+					if (ruins?.id === l.id) return { t: 'endTurn' }
+				}
+				// engage an aloof Insect sometimes, so it can be fought
+				const aloof = g.enemies.find((e) => e.loc === i.loc && e.engaged == null && !fightTargets(g, i).includes(e))
+				if (aloof && r() < 0.15) return { t: 'engage', enemy: aloof.uid }
+			}
 			const vale = la.filter((x) => !x.action || i.actions >= (x.cost ?? 1))
 			if (g.rock && g.act.stage === 2) {
 				// ride the cart: investigate for clues, sometimes reshape the maze
@@ -86,7 +112,7 @@ export function botMove(g: Game, r: () => number): Intent {
 				if (r() < 0.5) return { t: 'investigate' }
 				return r() < 0.5 ? { t: 'draw' } : { t: 'endTurn' }
 			}
-			if (g.vale && !g.hollow && !g.house && !g.night && vale.length && r() < 0.6) return { t: 'loc', loc: l.id, what: vale[Math.floor(r() * vale.length)].what }
+			if (g.vale && !g.hollow && !g.house && !g.night && !g.heath && vale.length && r() < 0.6) return { t: 'loc', loc: l.id, what: vale[Math.floor(r() * vale.length)].what }
 			const engaged = g.enemies.filter((e) => e.engaged === i.idx)
 			if (engaged.length && r() < 0.8) return r() < 0.6 ? { t: 'fight', enemy: engaged[0].uid } : { t: 'evade', enemy: engaged[0].uid }
 			const ft = fightTargets(g, i)

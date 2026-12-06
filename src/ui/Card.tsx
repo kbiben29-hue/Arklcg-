@@ -13,6 +13,8 @@ const buildOnly = (code: string) => {
 	if (c?.set === 'hemlock_house' && c.type !== 'enemy' && c.type !== 'treachery') return true
 	// The Longest Night: the Farmhouse, the Atwood Farm and the Outer Fields, agenda and act (ArkhamDB swaps the sides)
 	if (c?.set === 'the_longest_night' && c.type !== 'enemy' && c.type !== 'treachery') return true
+	// The Silent Heath: the locations, agendas, acts and Crystal Remains (arkham.build has both sides right)
+	if (c?.set === 'the_silent_heath' && c.type !== 'enemy' && c.type !== 'treachery') return true
 	return !!c && c.type === 'location' && BUILD_ONLY_SETS.includes(c.set)
 }
 
