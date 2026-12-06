@@ -49,6 +49,9 @@ import {
 	engagedWith,
 	maxHp,
 	enemyDmg,
+	canFlipAct,
+	DAWN,
+	isDawn,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -60,7 +63,7 @@ import { addTrauma, loadValeLog, saveValeLog } from '../store'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -134,6 +137,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening }
 	return (
 		<div ref={root} style={{ position: 'absolute', inset: 0 }} onClick={tapOutside}>
 			{g.hollow && <Fireflies />}
+			{g.dawn && <Rain />}
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => setPop({ kind: 'pursuit' })} />
 			<PhaseDots g={g} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
@@ -149,7 +153,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening }
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -161,7 +165,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 	const a = agendaCard(g)
 	const ac = actCard(g)
 	const doom = totalDoom(g)
-	const canAct = myTurn && canAdvanceAct(g)
+	const canAct = myTurn && (canAdvanceAct(g) || canFlipAct(g))
 	const actPress = usePress(canAct ? () => act({ t: 'advanceAct' }) : undefined, () => openZoom(ac.code))
 	const agPress = usePress(undefined, () => openZoom(a.code))
 	const have = g.invs.filter((i) => !i.defeated && !i.resigned).reduce((n, i) => n + i.clues, 0)
@@ -203,7 +207,11 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 						{ac.name}
 					</div>
 					<div style={{ fontSize: 15 }}>
-						{isVale(g) && g.vale ? (
+						{isDawn(g) && g.dawn ? (
+							<span className="muted" style={{ fontSize: 13 }}>
+								{g.dawn.flipped ? 'A Mistake · ' : 'Talk to the locals · '}codex {g.vale!.codex.length}/16
+							</span>
+						) : isVale(g) && g.vale ? (
 							<span className="muted" style={{ fontSize: 13 }}>
 								Befriend the locals · codex {g.vale.codex.length}/16
 							</span>
@@ -745,7 +753,7 @@ const hardRef = (g: Game) => g.difficulty === 'hard' || g.difficulty === 'expert
 function DayMarker({ g, left, onPursuit }: { g: Game; left: number; onPursuit: () => void }) {
 	// hold: the Time Marker (or, in a survey, the scenario reference card with its chaos tokens)
 	const press = usePress(g.hollow ? onPursuit : undefined, () =>
-		g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(VALE.dayOne),
+		g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(g.dawn ? DAWN.dayTwo : VALE.dayOne),
 	)
 	if (g.hollow)
 		return (
@@ -765,11 +773,11 @@ function DayMarker({ g, left, onPursuit }: { g: Game; left: number; onPursuit: (
 		)
 	return (
 		<div className="frame" style={{ left, top: 6, width: 128, height: 50, padding: '4px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press}>
-			<div className="title" style={{ color: '#f5e2a8', fontSize: 16 }}>
-				☀ Day {['', 'One', 'Two', 'Three'][g.vale!.day]}
+			<div className="title" style={{ color: g.dawn ? '#cfe0ea' : '#f5e2a8', fontSize: 16 }}>
+				{g.dawn ? '☂' : '☀'} Day {['', 'One', 'Two', 'Three'][g.vale!.day]}
 			</div>
 			<div className="muted" style={{ fontSize: 12 }}>
-				{g.rock ? 'North Point Mine' : 'Hemlock Vale'} · {g.vale!.time}
+				{g.rock ? 'North Point Mine' : 'Hemlock Vale'} · {g.dawn ? 'rain' : g.vale!.time}
 			</div>
 		</div>
 	)
@@ -1921,15 +1929,17 @@ function RockEnd({ g, onHome, onNew, onEvening }: { g: Game; onHome: () => void;
 }
 
 /** The Twisted Hollow is over: the resolution, Resolution 3, and the campaign log (trauma, XP, Bertie's fate). */
-function HollowEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function HollowEnd({ g, onHome, onNew, onDawn }: { g: Game; onHome: () => void; onNew: () => void; onDawn?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const res = guide.resolutions.find((r) => r.id === o.resolution)
 	const r3 = guide.resolutions.find((r) => r.id === 'R3')
 	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
 	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const [saved, setSaved] = useState(false)
 	useEffect(() => {
 		const log = loadValeLog()
+		setSaved(!!log?.decks)
 		if (!log || log.areas?.includes('western_woods')) return
 		saveValeLog({
 			...log,
@@ -1967,8 +1977,152 @@ function HollowEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: (
 							</div>
 						))}
 						<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
-							Saved to your campaign log. Next in the campaign: Dawn of the Second Day (still being built).
+							Saved to your campaign log. Next in the campaign: the prelude, Dawn of the Second Day.
 						</div>
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className={'btn' + (onDawn && saved ? '' : ' glow')} onClick={onHome}>
+						Title screen
+					</button>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+					{onDawn && saved && (
+						<button className="btn glow" onClick={onDawn}>
+							Dawn of the Second Day →
+						</button>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+/** Day Two: a light rain over the Vale (streaks falling at a slant; still when reduced motion is on). */
+function Rain() {
+	const drops = useMemo(() => Array.from({ length: 70 }, (_, k) => ({ k, left: (k * 37) % 103 - 2, d: 0.55 + ((k * 13) % 7) * 0.07, delay: -((k * 0.173) % 1.2), h: 26 + ((k * 11) % 5) * 8, o: 0.18 + ((k * 7) % 5) * 0.05 })), [])
+	return (
+		<div className="rain" aria-hidden>
+			{drops.map((r) => (
+				<span key={r.k} style={{ left: `${r.left}%`, height: r.h, opacity: r.o, animationDuration: `${r.d}s`, animationDelay: `${r.delay}s` }} />
+			))}
+		</div>
+	)
+}
+
+/** Day survey areas not yet surveyed (by area key), for "choose the next scenario". */
+const DAY_AREAS: Record<string, string> = { written_in_rock: 'north_point_mine', hemlock_house: 'hemlock_house', the_silent_heath: 'pearl_ridge', the_lost_sister: 'akwan', the_thing_in_the_depths: 'eastwick_bog' }
+
+/** Dawn of the Second Day is over: Resolution 1 or 2, then 3; the campaign log; supplies; the next survey. */
+function DawnEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const v = g.vale!
+	const d = g.dawn!
+	const guide = GUIDE[g.scenario]
+	const res = guide.resolutions.find((r) => r.id === o.resolution)
+	const r3 = guide.resolutions.find((r) => r.id === 'R3')
+	// the campaign log as it was before this prelude (kept in the log, so a reload doesn't count the prelude twice)
+	const first = useMemo(() => {
+		const l = loadValeLog()
+		return l?.flags?.includes('dawn_of_the_second_day') && l.before ? l.before : l
+	}, [])
+	const surveyed = first?.areas ?? []
+	const open = SURVEYS.filter(([id]) => !surveyed.includes(DAY_AREAS[id]))
+	const [pick, setPick] = useState<string | null>(null)
+	const [kept, setKept] = useState<(string | undefined)[]>(() => g.invs.map(bestAsset))
+	const save = (next: string | null, keep = kept) => {
+		const log = first
+		if (!log) return
+		saveValeLog({
+			...log,
+			updated: Date.now(),
+			rel: v.rel,
+			added: v.added,
+			removed: [...g.removedTokens],
+			decks: g.invs.map(wholeDeck),
+			carry: g.invs.map((i, k) => ({ hand: i.hand.slice(0, 5).map((c) => c.code), asset: keep[k], resources: Math.min(5, i.resources), clues: i.clues })),
+			xpLocked: g.invs.map((_, k) => (log.xpLocked?.[k] ?? 0) + d.xp[k]),
+			notes: [...(log.notes ?? []), ...d.notes],
+			flags: [...new Set([...(log.flags ?? []), ...d.flags, 'dawn_of_the_second_day'])],
+			trauma: addTrauma(log, g.invs.length, o.trauma),
+			day: 2,
+			nextSurvey: next ?? undefined,
+			step: next ?? 'day_two_survey',
+			before: { ...log, before: undefined },
+		})
+	}
+	useEffect(() => {
+		save(pick)
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [])
+	const choose = (id: string) => {
+		setPick(id)
+		save(id)
+	}
+	const keep = (k: number, code: string) => {
+		const next = kept.map((x, n) => (n === k ? code : x))
+		setKept(next)
+		save(pick, next)
+	}
+	const friends = Object.entries(RESIDENT_KEY).filter(([, k]) => v.rel[k])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={res?.title ?? 'The End'} sub={guide.name} w={980}>
+				<div className="scroll" style={{ maxHeight: 430, overflowY: 'auto', textAlign: 'left' }}>
+					<div className="story">{strip(res?.text)}</div>
+					<div className="story" style={{ marginTop: 10, fontStyle: 'italic' }}>{strip(r3?.text)}</div>
+					<div style={{ marginTop: 12, fontSize: 16 }}>
+						<b>Campaign log</b>
+						<div>Relationship Levels: {friends.length ? friends.map(([code, k]) => `${card(code).name} ${v.rel[k]}`).join(', ') : 'none yet'}.</div>
+						<div>Codex entries read: {v.codex.length} of 16.</div>
+						{d.notes.map((l) => (
+							<div key={l}>• {l}</div>
+						))}
+						{d.ate.map((k) => (
+							<div key={'a' + k}>• {g.invs[k].name}: The Hemlock Curse is in their deck.</div>
+						))}
+						{d.hungry.map((k) => (
+							<div key={'h' + k}>• {g.invs[k].name}: Gnawing Hunger — 1 physical trauma.</div>
+						))}
+						{d.fatigue.length > 0 && <div>• Fatigue: {d.fatigue.map(([a, b]) => `${a} → ${b}`).join(', ')} in the chaos bag for the rest of the campaign.</div>}
+						<div>
+							• Bonus experience: {g.invs.map((i, k) => `${i.name} ${d.xp[k]}`).join(', ')}. {strip(guide.story.no_xp?.text).replace(/^.*?Record/, 'Record')}
+						</div>
+						<div style={{ marginTop: 8 }}>
+							<b>{strip(guide.story.survey_preparations?.text)}</b>
+							{g.invs.map((i, k) => (
+								<div key={i.idx} style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+									<div style={{ width: 210 }}>
+										<b>{i.name}</b> keeps {Math.min(5, i.hand.length)} card{Math.min(5, i.hand.length) === 1 ? '' : 's'} in hand, {Math.min(5, i.resources)} resource
+										{Math.min(5, i.resources) === 1 ? '' : 's'}, {i.clues} clue{i.clues === 1 ? '' : 's'}
+										{keepable(i).length ? ', and one asset (tap to choose):' : '.'}
+									</div>
+									{keepable(i).map((c) => (
+										<div key={c.uid} style={{ opacity: kept[k] === c.code ? 1 : 0.45, boxShadow: kept[k] === c.code ? '0 0 12px #e8cf8f' : undefined, borderRadius: 6 }}>
+											<CardView code={c.code} w={64} onClick={() => keep(k, c.code)} />
+										</div>
+									))}
+								</div>
+							))}
+						</div>
+					</div>
+					<div style={{ marginTop: 12 }}>
+						<b style={{ fontSize: 18 }}>Where will you survey today?</b>
+						<div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+							{open.map(([id, text]) => (
+								<div key={id} onClick={() => choose(id)} style={{ width: 170, cursor: 'pointer', textAlign: 'center', opacity: pick && pick !== id ? 0.5 : 1 }}>
+									<Art code={GUIDE[id]?.chaos ?? VALE.scenario} crop={CROP.scenario} style={{ width: 170, height: 96, borderRadius: 4, border: `2px solid ${pick === id ? '#e8cf8f' : '#8c7347'}`, boxShadow: pick === id ? '0 0 14px #e8cf8f' : undefined }} />
+									<div className="title" style={{ fontSize: 16 }}>{GUIDE[id]?.name}</div>
+									<div style={{ fontSize: 13, lineHeight: 1.2 }}>{text}</div>
+								</div>
+							))}
+						</div>
+						{pick && (
+							<div style={{ marginTop: 8, textAlign: 'center' }}>
+								Recorded: you will survey <b>{GUIDE[pick]?.name}</b> on Day Two. That scenario is still being built — your relationships, chaos bag, decks and supplies are saved for it.
+							</div>
+						)}
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
@@ -2004,8 +2158,9 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void }) {
-	if (g.hollow) return <HollowEnd g={g} onHome={onHome} onNew={onNew} />
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void }) {
+	if (g.dawn) return <DawnEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.hollow) return <HollowEnd g={g} onHome={onHome} onNew={onNew} onDawn={onDawn} />
 	if (g.rock) return <RockEnd g={g} onHome={onHome} onNew={onNew} onEvening={onEvening} />
 	if (g.vale) return <ValeEnd g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} />
 	const o = g.over!

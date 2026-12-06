@@ -145,6 +145,13 @@ for (const code of STORY_DECK) {
 	if (!e || PCARDS[code]) continue
 	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'fhvc', qty: 1, cost: e.cost ?? null, slot: e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
 }
+/** The Hemlock Curse (Day of Rain): a skill weakness the campaign adds to decks (Dawn of the Second Day). */
+export const HEMLOCK_CURSE = '10685'
+{
+	const e = F.cards[HEMLOCK_CURSE]
+	if (e && !PCARDS[HEMLOCK_CURSE])
+		PCARDS[HEMLOCK_CURSE] = { code: HEMLOCK_CURSE, name: e.name, sub: e.sub, type: 'skill', cls: 'neutral', pack: 'fhvc', qty: 1, cost: null, traits: e.traits, text: e.text, icons: e.icons, hidden: 1, subtype: 'weakness', story: 'deck' }
+}
 export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules
@@ -153,6 +160,7 @@ export const PROLOGUE = T.prologue
 /** The Feast of Hemlock Vale: chaos bags, campaign rules (codex, residents, day and night…) and prologue. */
 export const FHV = { bags: F.bags, rules: F.rules, prologue: F.prologue }
 
+const GUIDE_TEXT = (scenario: string, id: string) => F.scenarios[scenario]?.story[id]?.text
 /** The rules to show for a scenario (Intro and Menu → Scenario rules). */
 export function scenarioRules(scenario: string): Story[] {
 	const story = GUIDE[scenario]?.story ?? {}
@@ -164,6 +172,18 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$day_and_night_rule'],
 			{ title: 'Parley', text: 'Some residents and locations have Parley abilities. When you parley with a skill test, the cultist token makes you succeed automatically and the elder thing token reveals another token (see the scenario reference).' },
 			{ title: 'Supplies for your first survey', text: story.prelude_supplies?.text, bullets: story.prelude_supplies?.bullets },
+		].filter((x): x is Story => !!x)
+	if (scenario === 'dawn_of_the_second_day')
+		return [
+			{ title: 'Day Two', text: 'Played like Welcome to Hemlock Vale!, on Day 2: the skull token is -2, Judith’s Parley costs 2 resources and Theo’s asks you to discard 2 cards. There is no encounter deck, and investigators cannot take damage or horror. Each investigator begins at the Boarding House.' },
+			F.scenarios.fhv_prologue?.story.playing_preludes_rule,
+			{ title: 'The Prelude’s Codex', text: 'Residents come out through the codex: Ms. Olmstead at the Boarding House (codex 9 — you may read it again) knows where Simeon and Gideon are; the chapel brings out Mother Rachel, the schoolhouse Theo, and the Atwood House William or River (if you are good friends). Leah sends you on an errand to Tad’s. Judith waits at The Crossroads if she is in your campaign log.' },
+			{ title: 'The Act', text: 'Dawn of the Second Day has no objective to meet. You may flip it during your turn (tap the act): that reads codex 17 — 2 bonus experience for you, and The Hemlock Curse.' },
+			{ title: 'The Hemlock Curse', text: F.cards['10685']?.text },
+			F.rules['$codex_rule'],
+			F.rules['$residents_rule'],
+			{ title: 'Bonus experience', text: GUIDE_TEXT('dawn_of_the_second_day', 'no_xp') },
+			{ title: 'Supplies for your next survey', text: F.scenarios.fhv_prologue?.story.prelude_supplies?.text, bullets: F.scenarios.fhv_prologue?.story.prelude_supplies?.bullets },
 		].filter((x): x is Story => !!x)
 	if (scenario === 'written_in_rock')
 		return [

@@ -1046,3 +1046,35 @@ input.search:focus {
 		opacity: 0.4;
 	}
 }
+
+/* Day Two: rain over the Vale */
+.rain {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	z-index: 1;
+	background: linear-gradient(180deg, #8fa7b814, transparent 40%);
+}
+.rain span {
+	position: absolute;
+	top: -60px;
+	width: 1px;
+	background: linear-gradient(180deg, transparent, #c8dcea);
+	transform: rotate(12deg);
+	animation: rainfall linear infinite;
+}
+@keyframes rainfall {
+	from {
+		transform: translate(0, 0) rotate(12deg);
+	}
+	to {
+		transform: translate(-170px, 820px) rotate(12deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.rain span {
+		animation: none;
+		top: 30%;
+	}
+}

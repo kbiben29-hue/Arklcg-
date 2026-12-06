@@ -1,9 +1,9 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
-import { BAGS, ENC, FHV, GUIDE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
+import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Difficulty, Dir, Enemy, Game, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { DawnState, Difficulty, Dir, Enemy, Game, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -85,7 +85,7 @@ export interface Setup {
 	/** Hemlock Vale surveys: what each investigator kept from the prelude (their hand is their opening hand) */
 	carry?: { hand: string[]; asset?: string; resources: number; clues: number }[]
 	/** Hemlock Vale surveys: the campaign log so far */
-	vale?: { rel: Record<string, number>; added: string[]; why?: 'work' | 'feast'; day?: number }
+	vale?: { rel: Record<string, number>; added: string[]; why?: 'work' | 'feast'; day?: number; flags?: string[] }
 	/** Hemlock Vale: each investigator's trauma so far (they start with that much damage and horror) */
 	trauma?: { physical: number; mental: number }[]
 }
@@ -195,7 +195,7 @@ function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 	}
 	const c = i.deck.shift()!
 	const pc = PCARDS[c.code]
-	if (pc?.subtype && ['treachery', 'enemy'].includes(pc.type)) {
+	if (pc?.subtype && (['treachery', 'enemy'].includes(pc.type) || isVale(g))) {
 		say(g, `${i.name} draws ${pc.name}.`)
 		steps.push({ k: 'weakness', inv: i.idx, uid: c.uid, code: c.code })
 	} else i.hand.push(c)
@@ -210,7 +210,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -301,6 +301,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'the_twisted_hollow') {
 		setupHollow(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'dawn_of_the_second_day') {
+		setupDawn(g, s)
 		run(g)
 		return g
 	}
@@ -592,6 +597,19 @@ function exec(g: Game, s: Step) {
 		case 'say':
 			if (s.text) say(g, s.text)
 			return
+		case 'curseFailed':
+			if (!i) return
+			say(g, `The Hemlock Curse: ${i.name} discards each card in their hand.`)
+			for (const c of [...i.hand]) discardFromHand(g, i, c)
+			return
+		case 'curseTurnEnd': {
+			// The Hemlock Curse, Forced: at the end of your turn, if it is in your hand, discard 1 card at random from it
+			if (!i || isOut(i) || !i.hand.some((c) => c.code === HEMLOCK_CURSE)) return
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			say(g, `The Hemlock Curse: ${i.name} discards ${nameOf(c.code)} at random.`)
+			discardFromHand(g, i, c)
+			return
+		}
 		case 'clearTest':
 			g.test = null
 			return
@@ -600,6 +618,7 @@ function exec(g: Game, s: Step) {
 			return
 		default:
 			if (s.k.startsWith('vale')) return valeStep(g, s)
+			if (s.k.startsWith('dawn')) return dawnStep(g, s)
 			if (s.k.startsWith('rock')) return rockStep(g, s)
 			if (s.k.startsWith('hollow')) return hollowStep(g, s)
 			return choice(g, s)
@@ -679,6 +698,7 @@ function endTurn(g: Game, i: Investigator) {
 			later(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Fish Graveyard' })
 		}
 		if (canAdvanceAct(g)) later(g, { k: 'askAct', inv: i.idx })
+		if (i.hand.some((c) => c.code === HEMLOCK_CURSE)) later(g, { k: 'curseTurnEnd', inv: i.idx })
 	}
 	later(g, { k: 'nextTurn' })
 }
@@ -712,10 +732,10 @@ export function totalDoom(g: Game) {
 	)
 }
 export function agendaCard(g: Game) {
-	return ENC[(isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : PIT.agendas)[g.agenda.stage - 1]]
+	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
-	return ENC[(isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
+	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
 	if (totalDoom(g) >= (agendaCard(g).doom ?? 99)) now(g, { k: 'advanceAgenda' })
@@ -1123,6 +1143,15 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		case 'parley':
 			return parley(g, i, it.code)
 		case 'advanceAct':
+			if (canFlipAct(g)) {
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: 'Flip the act? (A Mistake)',
+					text: 'There is no objective to meet: flipping Dawn of the Second Day reads codex 17. You (and only you) earn 2 bonus experience, and The Hemlock Curse follows you.',
+					options: [{ id: 'yes', label: 'Flip the act and read codex 17', code: DAWN.act }],
+					then: 'dawnFlip', optional: true,
+				}
+				return
+			}
 			if (!canAdvanceAct(g)) return false
 			g.prompt = null
 			later(g, { k: 'advanceAct' })
@@ -1667,9 +1696,9 @@ function blindsense(g: Game, i: Investigator) {
 function weakness(g: Game, i: Investigator, uid: number, code: string) {
 	const c = PCARDS[code] as unknown as { name: string; type: string; text?: string }
 	if (isVale(g)) {
-		// Welcome to Hemlock Vale!: when you draw a weakness, cancel its revelation effect and discard it
+		// Welcome to Hemlock Vale! / Dark Clouds: when you draw a weakness, cancel its revelation effect and discard it
 		i.discard.push({ uid, code })
-		say(g, `Welcome to Hemlock Vale!: ${c.name} is cancelled and discarded.`)
+		say(g, `${agendaCard(g).name}: ${c.name} is cancelled and discarded.`)
 		return
 	}
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
@@ -1746,7 +1775,7 @@ function damage(g: Game, s: Step) {
 	const dmg = s.dmg as number
 	const hor = s.hor as number
 	if (!dmg && !hor) return
-	if (isVale(g)) return say(g, `(Dawn of the First Day: investigators cannot take damage or horror — ${i.name} takes none.)`)
+	if (isVale(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
 	const canSoakD = dmg > 0 && i.play.some((c) => (PCARDS[c.code]?.hp ?? 0) > c.damage)
 	const canSoakH = hor > 0 && i.play.some((c) => (PCARDS[c.code]?.san ?? 0) > c.horror)
 	if (s.direct || (!canSoakD && !canSoakH)) {
@@ -1839,6 +1868,7 @@ function checkDefeat(g: Game) {
 function endScenario(g: Game, res: string) {
 	if (isRock(g)) res = rockEnding(g, res)
 	if (isHollow(g)) res = hollowEnding(g, res)
+	if (isDawn(g)) res = dawnEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -1846,7 +1876,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2061,7 +2091,9 @@ function startTest(g: Game, s: Step) {
 
 export function iconsFor(code: string, s: Skill) {
 	const ic = PCARDS[code]?.icons
-	return (ic?.[s] ?? 0) + (ic?.x ?? 0)
+	const n = (ic?.[s] ?? 0) + (ic?.x ?? 0)
+	// The Hemlock Curse: this skill's icons subtract from your skill value instead of adding to it
+	return code === HEMLOCK_CURSE ? -n : n
 }
 export function testTotal(g: Game): number {
 	const t = g.test!
@@ -2194,6 +2226,8 @@ function testDone(g: Game) {
 		}
 		steps.push(...t.onFail)
 		if (isRock(g)) steps.push(...rockFailed(g, t))
+		// The Hemlock Curse: if this skill test fails, discard each card in your hand
+		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
 	if (g.hollow) steps.push(...hollowTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
@@ -2417,7 +2451,8 @@ const PARLEY: Record<string, { n: number; skill?: Skill | 'wi'; diff?: number; a
 	[VALE.theo]: { n: 8, actions: 1, pay: 'discard' },
 }
 
-export const isVale = (g: Game) => g.scenario === 'fhv_prologue'
+/** The Vale preludes played on the table: Welcome to Hemlock Vale! (Day 1) and Dawn of the Second Day (Day 2). */
+export const isVale = (g: Game) => g.scenario === 'fhv_prologue' || g.scenario === 'dawn_of_the_second_day'
 
 function valeConnected(g: Game, l: Location): string[] {
 	return VALE_LINKS.flatMap(([a, b]) => (a === l.code ? [b] : b === l.code ? [a] : []))
@@ -2502,7 +2537,7 @@ function valeLocAbilities(g: Game, i: Investigator, l: Location) {
 	const cx = LOC_CODEX[l.code]
 	if (cx) {
 		const [n, label] = cx
-		const open = n === 14 ? !v.store.includes(i.idx) : !v.codex.includes(String(n))
+		const open = isDawn(g) ? (n === 14 ? dawnStoreOpen(g) : n === 9 || !v.codex.includes(String(n))) : n === 14 ? !v.store.includes(i.idx) : !v.codex.includes(String(n))
 		if (open) out.push({ what: 'codex', label: `${label} (codex ${n})`, action: true })
 	}
 	if (l.code === VALE.boarding && (i.damage || i.horror) && !i.used.includes('boarding@game')) out.push({ what: 'heal', label: 'Heal 1 damage or 1 horror', action: true })
@@ -2651,6 +2686,7 @@ function valeStep(g: Game, s: Step) {
 
 function readCodex(g: Game, i: Investigator, n: number) {
 	if (isRock(g)) return rockCodex(g, i, n)
+	if (isDawn(g)) return dawnCodex(g, i, n)
 	const v = g.vale!
 	const id = String(n)
 	if (n === 14) {
@@ -2691,6 +2727,7 @@ function readCodex(g: Game, i: Investigator, n: number) {
 }
 
 function valeAgendaEnds(g: Game) {
+	if (isDawn(g)) return dawnAgendaEnds(g)
 	const a = agendaCard(g)
 	say(g, `The agenda advances: ${a.backName}.`)
 	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
@@ -5339,3 +5376,494 @@ function hollowStep(g: Game, s: Step) {
 }
 
 export { SKILLS }
+
+// ================================================================ Dawn of the Second Day (The Feast of Hemlock Vale, Day 2 prelude)
+// Played like Welcome to Hemlock Vale! on Day 2: the Vale on its Day side, no encounter deck, the Day Two Time Marker,
+// Dark Clouds / Dawn of the Second Day, and the prelude's own codex (1, 3–17). Residents come out through the codex;
+// Judith waits at The Crossroads if she's in the campaign log. Flipping the act (A Mistake) reads codex 17.
+export const DAWN = {
+	scenario: '10704',
+	agenda: '10683',
+	act: '10684',
+	dayTwo: '10677',
+	curse: '10685',
+	doll: '10714',
+}
+/** Item story assets that can be given as a gift at The Commons (codex 16). */
+const GIFTS = ['10713', '10714', '10715']
+const RESIDENTS = ['rachel', 'leah', 'simeon', 'william', 'river', 'gideon', 'judith', 'theo']
+const KEY_CODE: Record<string, string> = Object.fromEntries(Object.entries(RESIDENT_KEY).map(([c, k]) => [k, c]))
+export const isDawn = (g: Game) => g.scenario === 'dawn_of_the_second_day'
+
+/** A resident's name is crossed out in the campaign log (Simeon disappeared, …). */
+export function crossedOut(flags: string[], key: string) {
+	return flags.includes(`${key}_crossed_out`) || (key === 'simeon' && flags.includes('simeon_disappeared'))
+}
+/** A resident's section exists in the campaign log: a Relationship Level or Notes recorded for them. */
+export function inLog(rel: Record<string, number>, flags: string[], key: string) {
+	return key in rel || flags.some((f) => f.includes(key) && !f.startsWith('ate:'))
+}
+/** Fatigue: swap a non-symbol token for one a value lower (never below -8). Returns the new token or null. */
+export function fatigued(tok: string): string | null {
+	if (!/^[+-]?\d+$/.test(tok)) return null
+	const v = Number(tok) - 1
+	return v < -8 ? null : String(v)
+}
+
+function setupDawn(g: Game, s: Setup) {
+	const sv = s.vale
+	const flags = sv?.flags ?? []
+	const v: ValeState = { day: 2, time: 'day', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	g.vale = v
+	for (const t of v.added) g.bag.push(t)
+	const d: DawnState = { xp: g.invs.map(() => 0), notes: [], flags: [], log: [...flags], gone: RESIDENTS.filter((k) => crossedOut(flags, k)), errand: false, store: 'open', flipped: false, ate: [], hungry: [], fatigue: [] }
+	g.dawn = d
+	for (const [code, x, y] of VALE_LAYOUT) {
+		const l = addLoc(g, code, x, y)
+		l.revealed = true
+		l.clues = clueValue(g, code)
+	}
+	const boarding = g.locs.find((l) => l.code === VALE.boarding)!
+	for (const i of g.invs) i.loc = boarding.id
+	// Judith Park is at The Crossroads, if her section of the campaign log exists
+	if (!d.gone.includes('judith') && inLog(v.rel, flags, 'judith')) v.residents.push({ code: VALE.judith, loc: g.locs.find((l) => l.code === VALE.crossroads)!.id })
+	g.agenda.doom = players(g)
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		// The Hemlock Curse / Gnawing Hunger: who finished their meal at The First Evening
+		if (flags.includes(`ate:${i.code}`)) {
+			d.ate.push(i.idx)
+			i.deck.push({ uid: g.uid++, code: DAWN.curse })
+			i.deck = shuffle(i.deck, rng(g))
+		} else {
+			d.hungry.push(i.idx)
+			i.physical++
+			i.damage++
+		}
+		drawOpening(g, i)
+	})
+	say(g, 'Day Two. Dawn of the Second Day: a light rain falls on the Vale.')
+	g.steps = [{ k: 'dawnFatigue', n: 2 }, { k: 'dawnMeal' }, { k: 'dawnSetup' }]
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+const relName = (key: string) => nameOf(KEY_CODE[key])
+function relChange(g: Game, key: string, n: number) {
+	const v = g.vale!
+	const before = v.rel[key] ?? 0
+	v.rel[key] = Math.max(0, before + n)
+	say(g, `${relName(key)}'s Relationship Level ${n > 0 ? 'increases' : 'decreases'}${Math.abs(n) > 1 ? ` by ${Math.abs(n)}` : ''} (${v.rel[key]}).`)
+}
+function xpAll(g: Game, n: number) {
+	g.dawn!.xp = g.dawn!.xp.map((x) => x + n)
+	say(g, `Each investigator earns ${n} bonus experience.`)
+}
+function dawnNote(g: Game, flag: string, line: string) {
+	const d = g.dawn!
+	if (!d.flags.includes(flag)) d.flags.push(flag)
+	if (!d.notes.includes(line)) d.notes.push(line)
+	say(g, line)
+}
+const dawnAsk = (p: Prompt): Step => ({ k: 'dawnAsk', p })
+/** A story window from this prelude's guide (title, picture, the effects in bold below). */
+function dawnStory(g: Game, id: string, title: string, code?: string, text?: string) {
+	notice(g, { kind: 'notice', style: 'story', title, story: id, code, text: text?.trim() || undefined })
+}
+/** Is this resident in play at a location, or crossed out? */
+const residentOut = (g: Game, key: string) => g.dawn!.gone.includes(key)
+function placeResident(g: Game, key: string, at: string) {
+	const v = g.vale!
+	const code = KEY_CODE[key]
+	if (residentOut(g, key)) return say(g, `${relName(key)}'s name is crossed out: they cannot enter play.`)
+	if (v.residents.some((r) => r.code === code)) return
+	const l = g.locs.find((x) => x.code === at)!
+	v.residents.push({ code, loc: l.id })
+	say(g, `${relName(key)} is now at ${nameOf(at)}.`)
+}
+
+/** Codex 14 (Tad's General Store) is open for this investigator? */
+export function dawnStoreOpen(g: Game) {
+	const d = g.dawn!
+	return d.store === 'open' || (d.store === 'errand' && d.errand)
+}
+/** The act can be flipped (A Mistake, codex 17) during an investigator's turn, once. */
+export function canFlipAct(g: Game) {
+	return isDawn(g) && !!g.dawn && !g.dawn.flipped && g.prompt?.kind === 'turn'
+}
+
+function dawnCodex(g: Game, i: Investigator, n: number) {
+	const v = g.vale!
+	const d = g.dawn!
+	const id = String(n)
+	if (n === 14) {
+		if (!dawnStoreOpen(g)) return
+	} else if (n !== 9 && v.codex.includes(id)) return
+	if (!v.codex.includes(id)) v.codex.push(id)
+	const S = GUIDE.dawn_of_the_second_day?.story ?? {}
+	const fx = (k: string) => S[k]?.text
+	const P = VALE
+	const draw = (k: number): Step[] => [{ k: 'draw', inv: i.idx, n: k }, { k: 'say', text: `${i.name} draws ${k} card${k > 1 ? 's' : ''}.` }]
+	const free = (traits: string[], asset: boolean, title: string): Step => ({ k: 'valeFreePlay', inv: i.idx, traits, asset, title })
+	const top9 = (traits: string[], title: string): Step => ({ k: 'valeSearch', inv: i.idx, traits, top: 9, then: 'hand', title })
+	const steps: Step[] = []
+	say(g, `Codex ${n}.`)
+	switch (n) {
+		case 1: {
+			dawnStory(g, 'codex_1', 'Codex 1: Mother Rachel', P.rachel, '')
+			relChange(g, 'rachel', 1)
+			xpAll(g, 1)
+			if (hasFlag(g, 'mother_rachel_intervened')) {
+				dawnStory(g, 'mother_rachel_2_story', 'Mother Rachel', DAWN.doll, `${fx('rachel_relationship')} ${fx('corn_husk_doll_explain')}`)
+				i.deck = shuffle([...i.deck, { uid: g.uid++, code: DAWN.doll }], rng(g))
+				dawnNote(g, `doll:${i.code}`, `${i.name} adds the Corn Husk Doll to their deck.`)
+			} else {
+				dawnStory(g, 'mother_rachel_3_story', 'Mother Rachel', P.rachel, `${fx('rachel_relationship')} ${fx('charm_or_spell')}`)
+				steps.push(...draw(1), free(['charm', 'spell'], true, 'You may play a Charm or Spell asset from your hand, ignoring its cost'))
+			}
+			break
+		}
+		case 3:
+			if (hasFlag(g, 'simeon_hatched_a_plan')) {
+				dawnStory(g, 'simeon_plan_story', 'Codex 3: Simeon Atwood', P.simeon, `${fx('plan_is_underway')} (Tomorrow, you need to hide ${players(g)} firework${players(g) > 1 ? 's' : ''} around Hemlock Vale.)`)
+				dawnNote(g, 'plan_is_underway', 'In Simeon Atwood’s Notes: The plan is underway.')
+			} else {
+				dawnStory(g, 'simeon_no_plan_story', 'Codex 3: Simeon Atwood', P.simeon, fx('tactic_or_trick'))
+				steps.push(...draw(1), top9(['tactic', 'trick'], 'Take a Tactic or Trick card from the top 9 of your deck'))
+			}
+			break
+		case 4:
+			dawnStory(g, 'codex_4', 'Codex 4: William Hemlock', P.william, `${fx('codex_4_effects')} ${fx('codex_4_relationship')} ${fx('tome_or_talent')}`)
+			dawnNote(g, 'william_took_heart', 'In William Hemlock’s Notes: William took heart.')
+			relChange(g, 'william', 1)
+			relChange(g, 'river', -1)
+			xpAll(g, 1)
+			steps.push(top9(['tome', 'talent'], 'Take a Tome or Talent card from the top 9 of your deck'))
+			break
+		case 5:
+			dawnStory(g, 'codex_5', 'Codex 5: River Hawthorne', P.river, `${fx('codex_5_effects')} ${fx('codex_5_relationship')} ${fx('gain_4_resources')}`)
+			dawnNote(g, 'scheme_is_in_motion', 'In River Hawthorne’s Notes: The scheme is in motion.')
+			relChange(g, 'river', 2)
+			relChange(g, 'william', -1)
+			xpAll(g, 2)
+			steps.push({ k: 'gain', inv: i.idx, n: 4 }, { k: 'say', text: `${i.name} gains 4 resources.` })
+			break
+		case 6:
+			dawnStory(g, 'codex_6', 'Codex 6: Gideon Mizrah', P.gideon, '')
+			if (hasFlag(g, 'gideon_told_the_story_of_captain_hemlock')) {
+				dawnStory(g, 'captain_hemlock_story', 'Gideon Mizrah', P.gideon, `${fx('gideon_told_the_tale_of_the_annabelle_lee')} ${fx('gideon_relationship')}`)
+				dawnNote(g, 'gideon_told_the_tale_of_the_annabelle_lee', 'In Gideon Mizrah’s Notes: Gideon told the tale of the Annabelle Lee.')
+			} else dawnStory(g, 'no_hemlock_story', 'Gideon Mizrah', P.gideon, fx('gideon_relationship'))
+			relChange(g, 'gideon', 1)
+			xpAll(g, 1)
+			steps.push(...draw(3))
+			break
+		case 7:
+			if (hasFlag(g, 'judith_saved_your_ass')) {
+				dawnStory(g, 'codex_7', 'Codex 7: Judith Park', P.judith, '')
+				dawnStory(g, 'judith_saved_story', 'Judith Park', P.judith, fx('judith_saved_choice'))
+				steps.push(dawnAsk({
+					kind: 'choose', inv: i.idx, title: 'Judith Park: you must decide (choose one)',
+					options: [
+						{ id: 'alone', label: '“I can handle myself.”', code: P.judith },
+						{ id: 'thanks', label: '“Thanks for saving us.”', code: P.judith },
+					],
+					then: 'dawnJudith',
+				}))
+			} else {
+				dawnStory(g, 'codex_7', 'Codex 7: Judith Park', P.judith, fx('play_weapon'))
+				steps.push(...draw(1), free(['weapon'], false, 'You may play a Weapon card from your hand, ignoring its cost'))
+			}
+			break
+		case 8:
+			if (hasFlag(g, 'theo_distracted_the_bear')) {
+				dawnStory(g, 'theo_distracted_story', 'Codex 8: Theo Peters', P.theo, `${fx('move_to_any_location')} ${fx('theo_relationship')}`)
+				relChange(g, 'theo', 1)
+				xpAll(g, 1)
+			} else dawnStory(g, 'theo_other_story', 'Codex 8: Theo Peters', P.theo, fx('move_to_any_location'))
+			steps.push({ k: 'valeAnywhere', inv: i.idx })
+			break
+		case 9:
+			dawnStory(g, 'codex_9', 'Codex 9: Boarding House', P.boarding, '')
+			steps.push({ k: 'dawnBoarding', inv: i.idx, done: [] })
+			break
+		case 10:
+			dawnStory(g, 'codex_10', 'Codex 10: The Crossroads', P.crossroads, fx('codex_10_effects'))
+			d.errand = true
+			say(g, `${i.name} is running an errand for Leah.`)
+			steps.push(...draw(1))
+			break
+		case 11:
+			dawnStory(g, 'codex_11', 'Codex 11: Hemlock Chapel', P.chapel, fx('codex_11_effects'))
+			placeResident(g, 'rachel', P.chapel)
+			break
+		case 12:
+			dawnStory(g, 'codex_12', 'Codex 12: The Old Mill', P.mill, fx('codex_12_effects'))
+			steps.push(...draw(3))
+			break
+		case 13: {
+			dawnStory(g, 'codex_13', 'Codex 13: The Atwood House', P.atwood, fx('codex_13_choice'))
+			const can = (key: string) => (v.rel[key] ?? 0) >= 2 && !residentOut(g, key)
+			steps.push(dawnAsk({
+				kind: 'choose', inv: i.idx, title: 'William and River are arguing: you must decide (choose one)',
+				options: [
+					{ id: 'william', label: '“William has a point.”', sub: can('william') ? 'William Hemlock comes to The Atwood House' : 'Needs William’s Relationship Level 2+', code: P.william, disabled: !can('william') },
+					{ id: 'river', label: '“River has a point.”', sub: can('river') ? 'River Hawthorne comes to The Atwood House' : 'Needs River’s Relationship Level 2+', code: P.river, disabled: !can('river') },
+					{ id: 'fight', label: 'Let them fight it out.', sub: 'Both Relationship Levels decrease' },
+				],
+				then: 'dawnAtwood',
+			}))
+			break
+		}
+		case 14:
+			if (d.store === 'errand' || d.errand) {
+				dawnStory(g, 'running_errand_story', "Codex 14: Tad's General Store", P.store, fx('leah_relationship'))
+				relChange(g, 'leah', 1)
+				xpAll(g, 1)
+				d.store = 'done'
+			} else {
+				dawnStory(g, 'no_errand_story', "Codex 14: Tad's General Store", P.store, fx('no_errand_effects'))
+				d.store = 'errand'
+				steps.push({ k: 'dawnStoreAsk', inv: i.idx })
+			}
+			break
+		case 15:
+			dawnStory(g, 'codex_15', 'Codex 15: Vale Schoolhouse', P.school, fx('codex_15_effects'))
+			placeResident(g, 'theo', P.school)
+			break
+		case 16:
+			dawnStory(g, 'codex_16', 'Codex 16: The Commons', P.commons, `${FHV.rules['$ask_give_gift']?.text ?? ''}`)
+			steps.push({ k: 'dawnGift', inv: i.idx })
+			break
+		case 17: {
+			dawnStory(g, 'codex_17', 'Codex 17: The Curse', DAWN.act, fx('you_bonus_xp'))
+			d.xp[i.idx] += 2
+			say(g, `${i.name} (and only ${i.name}) earns 2 bonus experience.`)
+			const has = d.ate.includes(i.idx) || [...i.deck, ...i.hand, ...i.discard].some((c) => c.code === DAWN.curse)
+			if (has) {
+				dawnStory(g, 'start_with_hemlock_curse', 'The Hemlock Curse', DAWN.curse, '')
+				dawnNote(g, `curse_opening:${i.code}`, `${i.name} starts the next scenario with The Hemlock Curse in their opening hand.`)
+			} else {
+				dawnStory(g, 'explain_reader_gets_hemlock_curse', 'The Hemlock Curse', DAWN.curse, '')
+				i.deck = shuffle([...i.deck, { uid: g.uid++, code: DAWN.curse }], rng(g))
+				dawnNote(g, `curse:${i.code}`, `${i.name} adds The Hemlock Curse to their deck.`)
+			}
+			break
+		}
+		default:
+			return
+	}
+	now(g, ...steps)
+}
+/** A note in the campaign log so far (from earlier scenarios) or recorded this prelude. */
+function hasFlag(g: Game, f: string) {
+	return !!g.dawn && (g.dawn.flags.includes(f) || g.dawn.log.includes(f))
+}
+
+function dawnStep(g: Game, s: Step) {
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const v = g.vale!
+	const d = g.dawn!
+	switch (s.k) {
+		case 'dawnAsk':
+			g.prompt = s.p
+			return
+		case 'dawnFatigue': {
+			// The fatigue from the long night: 2 non-symbol tokens become a value lower for the rest of the campaign
+			let left = s.n as number
+			for (let tries = 0; left > 0 && tries < 60; tries++) {
+				const nums = g.bag.filter((t) => /^[+-]?\d+$/.test(t))
+				if (!nums.length) break
+				const tok = nums[pick(nums.length, rng(g))]
+				const to = fatigued(tok)
+				if (!to) continue
+				g.bag.splice(g.bag.indexOf(tok), 1)
+				g.bag.push(to)
+				const ai = v.added.indexOf(tok)
+				if (ai >= 0) v.added.splice(ai, 1)
+				else g.removedTokens.push(tok)
+				v.added.push(to)
+				d.fatigue.push([tok, to])
+				say(g, `Fatigue: a ${tok} token becomes a ${to} for the rest of the campaign.`)
+				left--
+			}
+			if (d.fatigue.length)
+				notice(g, { kind: 'notice', style: 'story', title: 'Fatigue', text: `${FHV.rules['$fatigue_tokens']?.text ?? ''} Drawn: ${d.fatigue.map(([a, b]) => `${a} → ${b}`).join(', ')}.` })
+			return
+		}
+		case 'dawnMeal':
+			notice(g, { kind: 'notice', style: 'story', title: 'Check your Campaign Log', story: 'explain_hemlock_curse' })
+			for (const k of d.ate) {
+				const x = g.invs[k]
+				notice(g, { kind: 'notice', style: 'story', title: `The Hemlock Curse — ${x.name}`, story: 'hemlock_curse_story', code: DAWN.curse, text: GUIDE.dawn_of_the_second_day?.story.hemlock_curse_effects?.text })
+				say(g, `${x.name} finished their meal: The Hemlock Curse is shuffled into their deck.`)
+			}
+			for (const k of d.hungry) {
+				const x = g.invs[k]
+				notice(g, { kind: 'notice', style: 'story', title: `Gnawing Hunger — ${x.name}`, story: 'gnawing_hunger_story', code: VALE.boarding, text: GUIDE.dawn_of_the_second_day?.story.gnawing_hunger_effects?.text })
+				say(g, `${x.name} didn't finish their meal: 1 physical trauma.`)
+			}
+			return
+		case 'dawnSetup': {
+			notice(g, { kind: 'notice', style: 'card', title: 'Day Two', code: DAWN.dayTwo })
+			const S = GUIDE.dawn_of_the_second_day?.story ?? {}
+			const gone = d.gone.map((k) => S[`remove_${k}`]?.text).filter(Boolean)
+			const judith = v.residents.some((r) => r.code === VALE.judith)
+			notice(g, {
+				kind: 'notice', style: 'story', title: 'Residents', story: 'gather_residents',
+				text: [...gone, judith ? S.setup_judith?.text : S.remove_judith?.text, S.set_aside_residents?.text, S.place_doom?.text].filter(Boolean).join(' '),
+			})
+			for (const k of d.gone) say(g, `${relName(k)} is removed from the game.`)
+			if (judith) say(g, 'Judith Park is at The Crossroads.')
+			return
+		}
+		case 'dawnJudith':
+			if (s.choice === 'alone') {
+				notice(g, { kind: 'notice', style: 'story', title: 'Judith Park', story: 'judith_3', code: VALE.judith, text: GUIDE.dawn_of_the_second_day?.story.judith_relationship?.text })
+				relChange(g, 'judith', 1)
+			} else {
+				notice(g, { kind: 'notice', style: 'story', title: 'Judith Park', story: 'judith_4', code: VALE.judith, text: GUIDE.dawn_of_the_second_day?.story.decrease_judith?.text })
+				relChange(g, 'judith', -1)
+			}
+			xpAll(g, 1)
+			return
+		case 'dawnAtwood':
+			if (s.choice === 'william') placeResident(g, 'william', VALE.atwood)
+			else if (s.choice === 'river') placeResident(g, 'river', VALE.atwood)
+			else {
+				notice(g, { kind: 'notice', style: 'story', title: 'Codex 13: The Atwood House', story: 'fight_story', code: VALE.atwood, text: GUIDE.dawn_of_the_second_day?.story.fight_effects?.text })
+				relChange(g, 'william', -1)
+				relChange(g, 'river', -1)
+			}
+			return
+		case 'dawnBoarding': {
+			// choose one option; investigators at the Boarding House may spend actions, as a group, for more
+			const done = s.done as string[]
+			const boarding = g.locs.find((l) => l.code === VALE.boarding)!
+			const here = active(g).filter((x) => x.loc === boarding.id)
+			const inPlay = (code: string) => v.residents.some((r) => r.code === code)
+			const opts: Option[] = [
+				...here.map((x) => ({ id: `move:${x.idx}`, label: `“Leah would appreciate your help.” ${x.name} moves to The Crossroads`, code: VALE.crossroads, disabled: done.includes('move') })),
+				{ id: 'simeon', label: '“Simeon’s probably hiding in the field.” Simeon Atwood comes to The Old Mill', code: VALE.simeon, disabled: done.includes('simeon') || inPlay(VALE.simeon) || residentOut(g, 'simeon'), sub: residentOut(g, 'simeon') ? 'His name is crossed out' : inPlay(VALE.simeon) ? 'Already in play' : undefined },
+				{ id: 'gideon', label: '“Gideon is probably at The Commons like always.” Gideon Mizrah comes to The Commons', code: VALE.gideon, disabled: done.includes('gideon') || inPlay(VALE.gideon) || residentOut(g, 'gideon'), sub: residentOut(g, 'gideon') ? 'His name is crossed out' : inPlay(VALE.gideon) ? 'Already in play' : undefined },
+			]
+			if (!done.length || s.again) {
+				if (!opts.some((o) => !o.disabled)) return say(g, 'Ms. Olmstead has nothing more to tell you.')
+				g.prompt = { kind: 'choose', inv: i!.idx, title: done.length ? 'Ms. Olmstead: choose another option' : 'Ms. Olmstead: choose one option to resolve', options: opts, then: 'dawnBoardingPick', data: done }
+				return
+			}
+			// more options: an investigator at the Boarding House spends 1 action for each
+			const payers = here.filter((x) => x.actions > 0)
+			const left = opts.filter((o) => !o.disabled)
+			if (!payers.length || !left.length) return
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Spend 1 action to choose another option?',
+				text: 'Investigators at the Boarding House may spend any number of actions, as a group, to choose that many additional options.',
+				options: payers.map((x) => ({ id: String(x.idx), label: `${x.name} spends 1 action (${x.actions} left)`, code: x.code })),
+				then: 'dawnBoardingPay', data: done, optional: true,
+			}
+			return
+		}
+		case 'dawnBoardingPay': {
+			if (s.choice === 'skip') return
+			const x = g.invs[Number(s.choice)]
+			if (!x || x.actions < 1) return
+			x.actions--
+			say(g, `${x.name} spends 1 action for another of Ms. Olmstead's leads.`)
+			now(g, { k: 'dawnBoarding', inv: i!.idx, done: s.data, again: true })
+			return
+		}
+		case 'dawnBoardingPick': {
+			const done = [...(s.data as string[])]
+			const c = String(s.choice)
+			if (c.startsWith('move:')) {
+				const x = g.invs[Number(c.slice(5))]
+				done.push('move')
+				const cross = g.locs.find((l) => l.code === VALE.crossroads)!
+				moveTo(g, x, cross.id, true)
+				say(g, `${x.name} hurries to The Crossroads.`)
+			} else {
+				done.push(c)
+				placeResident(g, c, c === 'simeon' ? VALE.mill : VALE.commons)
+			}
+			now(g, { k: 'dawnBoarding', inv: i!.idx, done })
+			return
+		}
+		case 'dawnStoreAsk':
+			if (i!.resources < 3) return say(g, `${i!.name} doesn't have 3 resources to spend at Tad's.`)
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: "Tad's General Store: spend 3 resources to search your deck for an Item asset and play it, ignoring its cost?",
+				options: [{ id: 'yes', label: 'Spend 3 resources and search' }], then: 'dawnStorePay', optional: true,
+			}
+			return
+		case 'dawnStorePay':
+			if (s.choice !== 'yes') return
+			i!.resources -= 3
+			return now(g, { k: 'valeSearch', inv: i!.idx, traits: ['item'], type: 'asset', top: 0, then: 'play', title: "Tad's General Store: play an Item asset, ignoring its cost" })
+		case 'dawnGift': {
+			// an investigator may give an Item story asset from their deck, discard pile or hand as a gift
+			const opts: Option[] = []
+			for (const x of g.invs)
+				for (const c of [...x.hand, ...x.deck, ...x.discard])
+					if (GIFTS.includes(c.code)) opts.push({ id: `${x.idx}:${c.uid}`, label: `${x.name}: give ${nameOf(c.code)}`, code: c.code })
+			if (!opts.length) return say(g, 'Nobody has an Item story asset to send as a gift.')
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Send a gift? (the story asset is permanently removed from the deck)', options: opts, then: 'dawnGiftPick', optional: true }
+			return
+		}
+		case 'dawnGiftPick': {
+			if (s.choice === 'skip') return
+			const [xi, uid] = String(s.choice).split(':').map(Number)
+			const x = g.invs[xi]
+			const c = [...x.hand, ...x.deck, ...x.discard].find((y) => y.uid === uid)
+			if (!c) return
+			x.hand = x.hand.filter((y) => y !== c)
+			x.deck = x.deck.filter((y) => y !== c)
+			x.discard = x.discard.filter((y) => y !== c)
+			dawnNote(g, `gift:${c.code}`, `${x.name} sent ${nameOf(c.code)} as a gift (removed from their deck).`)
+			const who = RESIDENTS.filter((k) => !residentOut(g, k) && (v.rel[k] ?? 0) <= 2)
+			if (!who.length) return
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Who is the gift for? (a resident with a Relationship Level of 2 or lower)',
+				options: who.map((k) => ({ id: k, label: `${relName(k)} (♥${v.rel[k] ?? 0})`, code: KEY_CODE[k] })),
+				then: 'dawnGiftTo',
+			}
+			return
+		}
+		case 'dawnGiftTo':
+			relChange(g, String(s.choice), 1)
+			xpAll(g, 1)
+			return
+		case 'dawnFlip':
+			if (s.choice !== 'yes' || d.flipped) return
+			d.flipped = true
+			say(g, `${i!.name} flips the act: A Mistake.`)
+			notice(g, { kind: 'notice', style: 'act', title: 'A Mistake', code: DAWN.act, text: ENC[DAWN.act]?.back })
+			v.codex.push('17')
+			now(g, { k: 'dawnCodex17', inv: i!.idx })
+			return
+		case 'dawnCodex17':
+			v.codex = v.codex.filter((c) => c !== '17')
+			return dawnCodex(g, i!, 17)
+	}
+}
+
+function dawnAgendaEnds(g: Game) {
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	const rescued = hasFlag(g, 'bertie_was_rescued')
+	g.steps = []
+	later(g, { k: 'end', res: rescued ? 'R1' : 'R2' })
+}
+
+/** Dawn of the Second Day ends: the campaign log (bonus XP stays locked until after the next scenario; Gnawing
+ * Hunger's physical trauma comes through the investigators' trauma). */
+function dawnEnding(g: Game, res: string) {
+	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: 0, log: [...g.dawn!.notes] }
+	g.steps = []
+	return res
+}

@@ -19,13 +19,22 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	// North Point Mine: crystal light, and something burrowing toward you
 	// the Western Woods by night: fungus-light, and something huge glowing between the trees
 	const woods = game.scenario === 'the_twisted_hollow'
+	// Day Two: the Vale under a grey sky, rain coming down
+	const rain = game.scenario === 'dawn_of_the_second_day'
 	const glow = woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
 	const bg = woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
 	const face = woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
+			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
+			{rain && (
+				<div className="rain" aria-hidden>
+					{Array.from({ length: 60 }, (_, k) => (
+						<span key={k} style={{ left: `${(k * 37) % 103 - 2}%`, height: 26 + ((k * 11) % 5) * 8, opacity: 0.2 + ((k * 7) % 5) * 0.05, animationDuration: `${0.55 + ((k * 13) % 7) * 0.07}s`, animationDelay: `${-((k * 0.173) % 1.2)}s` }} />
+					))}
+				</div>
+			)}
 			{/* glowing lines from the enemy to each investigator */}
 			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: step === 0 ? 1 : 0.35, transition: 'opacity .5s' }}>
 				<defs>

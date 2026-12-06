@@ -85,6 +85,12 @@ export interface ValeLog {
 	step?: string
 	/** each investigator's trauma so far (they start each scenario with that much damage / horror) */
 	trauma?: { physical: number; mental: number }[]
+	/** chaos tokens taken out of the bag for the rest of the campaign (fatigue) */
+	removed?: string[]
+	/** the current day (1–3) */
+	day?: number
+	/** the log as it was before the last prelude's end screen saved it (so saving again doesn't count it twice) */
+	before?: ValeLog
 }
 /** Add a scenario's new trauma to the campaign log's. */
 export function addTrauma(log: ValeLog, n: number, t: Record<number, { physical: number; mental: number }>) {

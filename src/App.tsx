@@ -44,9 +44,10 @@ export default function App() {
 	const vale = game?.campaign === 'fhv'
 	const mine = game?.scenario === 'written_in_rock'
 	const woods = game?.scenario === 'the_twisted_hollow'
+	const rain = game?.scenario === 'dawn_of_the_second_day'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : vale ? 'vale' : 'caves') : 'menu'),
-		[screen, vale, mine, woods],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : vale ? 'vale' : 'caves') : 'menu'),
+		[screen, vale, mine, woods, rain],
 	)
 
 	const setParty = (p: Party) => {
@@ -106,6 +107,24 @@ export default function App() {
 	const surveyReady = !!log?.carry && !!log.decks && log.nextSurvey === 'written_in_rock' && !log.areas?.includes('north_point_mine')
 	const eveningReady = !!log?.decks && log.step === 'the_first_evening'
 	const hollowReady = !!log?.decks && log.step === 'the_twisted_hollow'
+	const dawnReady = !!log?.decks && log.step === 'dawn_of_the_second_day'
+	/** Day 2, Dawn of the Second Day: the whole decks, the campaign log (flags for the codex), trauma and the bag. */
+	const startDawn = () => {
+		const l = loadValeLog()
+		if (!l?.decks) return
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: l.decks![k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'dawn_of_the_second_day',
+			vale: { rel: l.rel, added: l.added, why: l.why, day: 2, flags: l.flags },
+			trauma: l.trauma,
+			removedTokens: l.removed,
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	/** Night 1, The Twisted Hollow: the whole decks, the campaign log, and each investigator's trauma. */
 	const startHollow = () => {
 		const l = loadValeLog()
@@ -117,6 +136,7 @@ export default function App() {
 			scenario: 'the_twisted_hollow',
 			vale: { rel: l.rel, added: l.added, why: l.why, day: 1 },
 			trauma: l.trauma,
+			removedTokens: l.removed,
 		})
 		setGame(g)
 		setHistory([])
@@ -165,6 +185,7 @@ export default function App() {
 				onSurvey={surveyReady ? startSurvey : undefined}
 				onEvening={eveningReady ? () => setScreen('evening') : undefined}
 				onHollow={hollowReady ? startHollow : undefined}
+				onDawn={dawnReady ? startDawn : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -210,6 +231,7 @@ export default function App() {
 				}}
 				onSurvey={startSurvey}
 				onEvening={() => setScreen('evening')}
+				onDawn={startDawn}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />

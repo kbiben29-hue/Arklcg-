@@ -35,6 +35,17 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   darkness reaches 6. Peek at locations' hidden sides (marked with an eye), Dr. Marquez and Bertie as allies, every
   encounter card (Massive, Elusive, Alert, Retaliate), the campaign log with trauma and XP. Night-forest sounds:
   crickets, an owl, snapping twigs, wolves far off, and the bear's wheezing cough.
+- **The Feast of Hemlock Vale — Prelude: Dawn of the Second Day**, played like Welcome to Hemlock Vale! but on Day 2,
+  in the rain: start it from The Twisted Hollow's end screen (or the home screen). The night's fatigue turns 2 chaos
+  tokens a value lower; whoever finished their meal at The First Evening gets The Hemlock Curse, the others suffer
+  Gnawing Hunger (1 physical trauma). Everyone starts at the Boarding House, Judith waits at The Crossroads if she's in
+  your log, residents crossed out stay gone. The prelude's own codex (1, 3–17) reads what earlier scenarios saved
+  (Mother Rachel intervened → Corn Husk Doll, Judith saved your ass, Theo distracted the bear, Simeon's plan, Gideon's
+  story): Ms. Olmstead's leads (read again, spend actions for more), Leah's errand to Tad's, William and River's
+  quarrel, a gift at The Commons. Tap the act to flip it (A Mistake, codex 17). The Hemlock Curse plays as a skill
+  weakness everywhere (its icons subtract; a failed test eats your hand; it eats a card at the end of your turn).
+  Bonus XP stays locked until after the next scenario; the end screen keeps your supplies and records the next survey.
+  Rainy-day Vale sounds: rain on the roofs, drips off the eaves, far thunder, the children's song, chiming mirrors.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

@@ -228,11 +228,38 @@ export interface HollowState {
 	bertieOut?: boolean
 }
 
+/** Dawn of the Second Day: what the prelude's codex entries have done so far. */
+export interface DawnState {
+	/** bonus experience earned this prelude, by investigator (not spendable until after the next scenario) */
+	xp: number[]
+	/** campaign log lines for the end screen */
+	notes: string[]
+	/** campaign log keys recorded this prelude (william_took_heart, plan_is_underway, curse_opening:<code>…) */
+	flags: string[]
+	/** the campaign log keys from earlier scenarios (mother_rachel_intervened, ate:<code>…) */
+	log: string[]
+	/** residents whose names are crossed out (removed from the game), by key */
+	gone: string[]
+	/** codex 10: an investigator is "running an errand" */
+	errand: boolean
+	/** codex 14 (Tad's): open, read without an errand (open again once running one), or done */
+	store: 'open' | 'errand' | 'done'
+	/** the act was flipped (A Mistake → codex 17) */
+	flipped: boolean
+	/** investigators who finished their meal (The Hemlock Curse) and who didn't (Gnawing Hunger) */
+	ate: number[]
+	hungry: number[]
+	/** fatigue: the chaos tokens swapped for one a value lower, [old, new] */
+	fatigue: [string, string][]
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day'
+	/** Dawn of the Second Day (the Day 2 prelude) */
+	dawn?: DawnState
 	/** Written in Rock */
 	rock?: RockState
 	/** The Twisted Hollow */

@@ -207,7 +207,19 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			if (g.vale.codex.length > a.vale.codex.length || g.vale.store.length > a.vale.store.length) play('paper')
 			const rel = (v: typeof g.vale) => Object.values(v!.rel).reduce((n, x) => n + x, 0)
 			if (rel(g.vale) > rel(a.vale)) play('chime', 0.3)
-			if (g.vale.residents.length > a.vale.residents.length) play('bird', 0.6)
+			if (g.vale.residents.length > a.vale.residents.length) play(g.dawn ? 'mirrors' : 'bird', 0.6)
+		}
+		// Dawn of the Second Day: A Mistake (thunder, and the ink of something wrong); the Hemlock Curse eating a hand
+		if (g.dawn && a.dawn) {
+			if (g.dawn.flipped && !a.dawn.flipped) {
+				play('thunder')
+				flash('ink', 1400)
+			}
+			if (g.log.length > a.log.length && g.log.slice(a.log.length).some((l) => l.startsWith('The Hemlock Curse'))) play('whispers', 0, 0.5, 1.5)
+		}
+		if (!g.dawn && g.log.length > a.log.length && g.log.slice(a.log.length).some((l) => l.startsWith('The Hemlock Curse'))) {
+			play('whispers', 0, 0.6, 1.5)
+			flash('ink', 900)
 		}
 
 		// Written in Rock: the cart rolls, crashes; tunnels grind into new places; rocks come down

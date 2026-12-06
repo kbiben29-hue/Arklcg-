@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { connected, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { canFlipAct, connected, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -47,6 +47,8 @@ export function botMove(g: Game, r: () => number): Intent {
 			if (i.actions === 0) return { t: 'endTurn' }
 			const l = loc(g, i.loc)!
 			if (canAdvanceAct(g) && r() < 0.8) return { t: 'advanceAct' }
+			// Dawn of the Second Day: now and then, flip the act (A Mistake, codex 17)
+			if (canFlipAct(g) && r() < 0.04) return { t: 'advanceAct' }
 			const la = locAbilities(g, i)
 			const exit = la.find((x) => x.what === 'exit' || x.what === 'keys' || x.what === 'flashback' || x.what === 'altar')
 			if (exit) return { t: 'loc', loc: l.id, what: exit.what }

@@ -13,6 +13,7 @@ export function Home({
 	onSurvey,
 	onEvening,
 	onHollow,
+	onDawn,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -24,6 +25,8 @@ export function Home({
 	onEvening?: () => void
 	/** The Feast of Hemlock Vale: Night 1, The Twisted Hollow (after The First Evening) */
 	onHollow?: () => void
+	/** The Feast of Hemlock Vale: Day 2 prelude, Dawn of the Second Day (after The Twisted Hollow) */
+	onDawn?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -52,6 +55,11 @@ export function Home({
 				{onHollow && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onHollow}>
 						Hemlock Vale · Night One: The Twisted Hollow
+					</button>
+				)}
+				{onDawn && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onDawn}>
+						Hemlock Vale · Prelude: Dawn of the Second Day
 					</button>
 				)}
 				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
