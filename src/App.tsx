@@ -45,9 +45,10 @@ export default function App() {
 	const mine = game?.scenario === 'written_in_rock'
 	const woods = game?.scenario === 'the_twisted_hollow'
 	const rain = game?.scenario === 'dawn_of_the_second_day'
+	const house = game?.scenario === 'hemlock_house'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : vale ? 'vale' : 'caves') : 'menu'),
-		[screen, vale, mine, woods, rain],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : vale ? 'vale' : 'caves') : 'menu'),
+		[screen, vale, mine, woods, rain, house],
 	)
 
 	const setParty = (p: Party) => {
@@ -108,6 +109,26 @@ export default function App() {
 	const eveningReady = !!log?.decks && log.step === 'the_first_evening'
 	const hollowReady = !!log?.decks && log.step === 'the_twisted_hollow'
 	const dawnReady = !!log?.decks && log.step === 'dawn_of_the_second_day'
+	const houseReady = !!log?.decks && log.step === 'hemlock_house'
+	/** Day 2, Hemlock House: what Dawn kept (opening hand, an asset, resources, clues), the whole decks, the log's flags,
+	 * trauma and the bag (fatigue) */
+	const startHouse = () => {
+		const l = loadValeLog()
+		if (!l?.decks) return
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: l.decks![k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'hemlock_house',
+			carry: l.carry,
+			vale: { rel: l.rel, added: l.added, why: l.why, day: 2, flags: l.flags },
+			trauma: l.trauma,
+			removedTokens: l.removed,
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	/** Day 2, Dawn of the Second Day: the whole decks, the campaign log (flags for the codex), trauma and the bag. */
 	const startDawn = () => {
 		const l = loadValeLog()
@@ -186,6 +207,7 @@ export default function App() {
 				onEvening={eveningReady ? () => setScreen('evening') : undefined}
 				onHollow={hollowReady ? startHollow : undefined}
 				onDawn={dawnReady ? startDawn : undefined}
+				onHouse={houseReady ? startHouse : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -232,6 +254,7 @@ export default function App() {
 				onSurvey={startSurvey}
 				onEvening={() => setScreen('evening')}
 				onDawn={startDawn}
+				onHouse={startHouse}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />

@@ -12,6 +12,8 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 	const c = card(code)
 	const tr = (c.traits ?? '').toLowerCase()
 	const name = c.name.toLowerCase()
+	// Hemlock House: a room comes alive
+	if (c.type === 'enemy_location') return ['groan']
 	if (c.type === 'enemy') {
 		if (name.includes('rat')) return ['rats']
 		if (tr.includes('nightgaunt')) return ['wings']
@@ -24,6 +26,10 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 	}
 	if (c.type === 'treachery') {
 		if (name === 'cave-in') return ['rumble']
+		if (name === 'fire!') return ['crackle', 0, 1.4]
+		if (name === 'downpour') return ['patter']
+		if (name === 'out of the walls' || name === 'pulled in') return ['slither']
+		if (name === 'locked door') return ['thud']
 		if (name === 'wild ride') return ['cart']
 		if (tr.includes('colour') || tr.includes('blight')) return ['crystal']
 		if (tr.includes('terror')) return ['horror']
@@ -88,7 +94,7 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 					cardFx = true
 				}
 				const c = card(p.code)
-				if (c.type === 'enemy') {
+				if (c.type === 'enemy' || c.type === 'enemy_location') {
 					flash('dread', 2600)
 					shake(c.traits?.includes('Elite') ? 9 : 4)
 				} else if (c.type === 'treachery') flash('dread', 1800)
@@ -96,7 +102,13 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				play('bell', 0, 73.4, 3)
 				flash('dread', 2400)
 			} else if (p.style === 'act') play('swell')
-			else if (p.style === 'story') play('swell')
+			else if (p.style === 'story' && p.code === '10524b') {
+				// Hemlock House: a predation test — the house's heartbeat, then whatever the token brings
+				play('heartbeat')
+				play('heartbeat', 0.9)
+				play(/tablet|elder/.test(p.title) ? 'groan' : 'creak', 1.6)
+				flash('dread', 2000)
+			} else if (p.style === 'story') play('swell')
 		}
 
 		// The Twisted Hollow: the lantern gutters out or flares up again
@@ -220,6 +232,28 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 		if (!g.dawn && g.log.length > a.log.length && g.log.slice(a.log.length).some((l) => l.startsWith('The Hemlock Curse'))) {
 			play('whispers', 0, 0.6, 1.5)
 			flash('ink', 900)
+		}
+
+		// Hemlock House: planks hammered over a room (a seal); a room crashing down; fire spreading
+		if (g.house && a.house) {
+			const seals = (x: Game) => x.locs.reduce((n, l) => n + (l.seal ?? 0), 0)
+			if (seals(g) > seals(a) && !g.over) play('hammer')
+			if (g.house.defeated > a.house.defeated) {
+				play('collapse')
+				shake(12)
+				flash('dread', 1800)
+			}
+			const fires = (x: Game) => x.house!.attached.filter((f) => f.code === '10743').length
+			if (fires(g) > fires(a)) {
+				play('crackle', 0, 1.4)
+				flash('hit', 700)
+			}
+			if (g.agenda.stage === 3 && a.agenda.stage === 2) play('thunder', 0.3)
+			const moved = g.locs.some((l) => {
+				const o = a.locs.find((x) => x.id === l.id)
+				return o && (o.x !== l.x || o.y !== l.y)
+			})
+			if (moved) play('grind', 0.5)
 		}
 
 		// Written in Rock: the cart rolls, crashes; tunnels grind into new places; rocks come down

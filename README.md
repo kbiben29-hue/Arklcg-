@@ -46,6 +46,19 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   weakness everywhere (its icons subtract; a failed test eats your hand; it eats a card at the end of your turn).
   Bonus XP stays locked until after the next scenario; the end screen keeps your supplies and records the next survey.
   Rainy-day Vale sounds: rain on the roofs, drips off the eaves, far thunder, the children's song, chiming mirrors.
+- **The Feast of Hemlock Vale — Day Two: Hemlock House**, fully automated: pick it at the end of Dawn of the Second Day
+  and start it from there (or the home screen) with the hand, asset, resources and clues you kept, your trauma as
+  damage and horror, and The Hemlock Curse back in your opening hand if codex 17 said so. The old manor is four floors
+  of rooms in three columns, everyone starts in the Foyer. Seal rooms with your clues — or bring them down: rooms come
+  alive as enemy-locations (Living Bedroom, Living Parlor…) that breathe on the map, attack whoever is inside, and when
+  defeated fall into the victory display while the rooms above slide down a floor. The Predatory House's bag (tap the
+  Day Two marker) decides when the house strikes; agendas 2 and 3 let you wake your own room. Lightning sets the top
+  floor on fire. Then The Heart of the House (the Shapeless Cellar) or Against the House. William waits upstairs and
+  Judith in the Parlor: bring them together for codex Σ, The Argument. Every encounter card (Out of the Walls, Pulled
+  In, Fire!, Locked Door, Fungal Rot, Desiccation, Downpour, the Miasmatic Shadow…), the Washroom, Library secret
+  passages, the Parlor's ability, seal and victory display bonus XP, the campaign log. Creepy-house sounds: the storm on
+  the roof, the house breathing, creaking timbers, scratching in the walls, something slithering upstairs, hammering
+  planks over a sealed room, rooms crashing down.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

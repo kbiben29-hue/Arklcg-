@@ -9,6 +9,8 @@ const BUILD_ONLY_CODES = ['10607b', '10610b', '10611b']
 const buildOnly = (code: string) => {
 	if (BUILD_ONLY_CODES.includes(code)) return true
 	const c = ENC[code]
+	// Hemlock House: the double-sided rooms (Dormant / Living), the story card and the Shapeless Cellar
+	if (c?.set === 'hemlock_house' && c.type !== 'enemy' && c.type !== 'treachery') return true
 	return !!c && c.type === 'location' && BUILD_ONLY_SETS.includes(c.set)
 }
 

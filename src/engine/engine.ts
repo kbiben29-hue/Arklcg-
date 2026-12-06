@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { DawnState, Difficulty, Dir, Enemy, Game, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { DawnState, Difficulty, Dir, Enemy, Game, HouseState, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -115,6 +115,7 @@ export function connected(g: Game, id: string): string[] {
 	if (!l) return []
 	if (isVale(g)) return valeConnected(g, l)
 	if (isRock(g) && g.act.stage === 2) return railConnected(g, l)
+	if (g.house) return houseConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -141,11 +142,13 @@ export function shroud(g: Game, l: Location): number {
 	if (l.code === PIT.bonePit) s -= g.invs.filter((i) => i.loc === l.id && !isOut(i)).reduce((n, i) => n + i.keys.length, 0)
 	if (isRock(g)) s = rockShroud(g, l, s)
 	if (g.hollow) s = hollowShroud(g, l, s)
+	if (g.house) s = houseShroud(g, l, s)
 	return Math.max(0, s)
 }
 export function enemyHp(g: Game, e: Enemy) {
 	if (g.hollow && e.code === HOLLOW.stalking) return Math.max(1, g.hollow.dark)
 	if (g.hollow && e.code === HOLLOW.ursine) return 5 + 2 * players(g)
+	if (g.house) return houseHp(g, e)
 	const c = card(e.code) as { hp?: number; hpPer?: boolean }
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
 }
@@ -171,12 +174,12 @@ export function maxHp(g: Game, i: Investigator) {
 }
 export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest['kind']): number {
 	let v = i.skills[s]
-	for (const c of i.play) for (const b of boosts(c.code)) if (b.skill === s && (!b.when || b.when === kind)) v += b.n
+	for (const c of i.play) if (!blanked(g, c.uid)) for (const b of boosts(c.code)) if (b.skill === s && (!b.when || b.when === kind)) v += b.n
 	for (const t of i.threat) {
 		if (t.code === DREAMS && s === 'w') v -= 1
 		if (card(t.code).name === 'Haunted') v -= 1
 	}
-	if (g.rock) for (const a of g.rock.allies) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
+	for (const a of [...(g.rock?.allies ?? []), ...(g.house?.allies ?? [])]) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
 	if (g.hollow) v += hollowSkill(g, i, s)
 	return Math.max(0, v)
 }
@@ -210,7 +213,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -306,6 +309,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'dawn_of_the_second_day') {
 		setupDawn(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'hemlock_house') {
+		setupHouse(g, s)
 		run(g)
 		return g
 	}
@@ -621,6 +629,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('dawn')) return dawnStep(g, s)
 			if (s.k.startsWith('rock')) return rockStep(g, s)
 			if (s.k.startsWith('hollow')) return hollowStep(g, s)
+			if (s.k.startsWith('house')) return houseStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -638,6 +647,8 @@ function phase(g: Game, p: Game['phase']) {
 		say(g, `1 doom is placed on the agenda (${g.agenda.doom}).`)
 		later(g, { k: 'checkDoom' })
 		for (const i of rotate(g)) later(g, { k: 'mythosDraw', inv: i.idx })
+		// Hemlock House, agendas 2 and 3: when the mythos phase ends, make a predation test
+		if (g.house) later(g, { k: 'houseMythosEnds' })
 		later(g, { k: 'phase', p: 'investigation' })
 	} else if (p === 'investigation') {
 		say(g, `— Round ${g.round}: Investigation phase —`)
@@ -652,6 +663,7 @@ function phase(g: Game, p: Game['phase']) {
 			{ k: 'enemyAttacks' },
 			...(g.rock ? [{ k: 'rockEnemyPhaseEnds' }] : []),
 			...(g.hollow ? [{ k: 'hollowEnemyEnds' }] : []),
+			...(g.house ? [{ k: 'houseEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
 	} else if (p === 'upkeep') {
@@ -675,6 +687,7 @@ function turnStart(g: Game, i: Investigator) {
 	g.active = i.idx
 	i.actions = 3
 	if (g.hollow) g.hollow.extra[i.idx] = []
+	if (g.house) houseTurnStart(g, i)
 	const l = loc(g, i.loc)
 	i.gasping = !!l && l.flood === 2
 	i.breathed = false
@@ -686,6 +699,7 @@ function endTurn(g: Game, i: Investigator) {
 	i.turnDone = true
 	g.active = null
 	g.turnFlags = {}
+	if (g.house) g.house.used = g.house.used.filter((u) => !u.endsWith('@turn'))
 	say(g, `${i.name} ends their turn.`)
 	const l = loc(g, i.loc)
 	if (!isOut(i)) {
@@ -718,6 +732,7 @@ function upkeep(g: Game) {
 		...order.map((i) => ({ k: 'handSize', inv: i.idx })),
 		...(g.rock ? [{ k: 'rockRoundEnds' }] : []),
 		...(g.hollow ? [{ k: 'hollowRoundEnds' }] : []),
+		...(g.house ? [{ k: 'houseRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -732,9 +747,10 @@ export function totalDoom(g: Game) {
 	)
 }
 export function agendaCard(g: Game) {
-	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : PIT.agendas)[g.agenda.stage - 1]]
+	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
+	if (isHouse(g)) return ENC[g.act.stage === 1 ? HOUSE.acts[0] : g.house?.act2 === 'against' ? HOUSE.against : HOUSE.heart]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
@@ -745,7 +761,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -754,6 +770,7 @@ function advanceAgenda(g: Game) {
 	if (isVale(g)) return valeAgendaEnds(g)
 	if (isRock(g)) return rockAgenda(g)
 	if (isHollow(g)) return hollowAgenda(g)
+	if (isHouse(g)) return houseAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -782,6 +799,7 @@ function advanceAgenda(g: Game) {
 function advanceAct(g: Game) {
 	if (isRock(g)) return rockAct(g)
 	if (isHollow(g)) return hollowAct(g)
+	if (isHouse(g)) return houseAct(g)
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -908,6 +926,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isVale(g)) return valeLocAbilities(g, i, l)
 	if (isRock(g)) return rockLocAbilities(g, i, l)
 	if (isHollow(g)) return hollowLocAbilities(g, i, l)
+	if (isHouse(g)) return houseLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -951,7 +970,7 @@ const ACTION_COST = 1
 function spendAction(g: Game, i: Investigator, n = ACTION_COST, provoke = true) {
 	i.actions -= n
 	if (provoke) {
-		const attacks = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted).map((e) => e.uid)
+		const attacks = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && !/Cannot make attacks of opportunity/.test(card(e.code).text ?? '')).map((e) => e.uid)
 		if (attacks.length) now(g, { k: 'enemyAttacksFor', inv: i.idx, attacks })
 	}
 }
@@ -986,7 +1005,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return !!g.hollow && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -996,14 +1015,15 @@ export function engagedWith(g: Game, e: Enemy, i: Investigator) {
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 	const l = loc(g, i.loc)!
 	// The Twisted Hollow: Judith's extra action can only fight, Theo's can only move
-	if (g.hollow && i.actions < 1 && (it.t === 'fight' || it.t === 'move') && bonusAction(g, i, it.t)) {
+	const sh = g.hollow ?? g.house
+	if (sh && i.actions < 1 && (it.t === 'fight' || it.t === 'move') && bonusAction(g, i, it.t)) {
 		i.actions += 1
-		g.hollow.extra[i.idx] = [...(g.hollow.extra[i.idx] ?? []), it.t]
+		sh.extra[i.idx] = [...(sh.extra[i.idx] ?? []), it.t]
 	}
 	const needAction = (n = 1) => i.actions >= n
 	switch (it.t) {
 		case 'investigate': {
-			if (!needAction()) return false
+			if (!needAction() || !canInvestigate(g, l)) return false
 			g.prompt = null
 			spendAction(g, i)
 			later(g, testStep(g, i, 'i', shroud(g, l), 'investigate', 'Investigate', { target: l.id }))
@@ -1059,7 +1079,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		}
 		case 'engage': {
 			const e = enemy(g, it.enemy)
-			if (!needAction() || !e || e.loc !== i.loc || e.engaged === i.idx) return false
+			if (!needAction() || !e || e.loc !== i.loc || e.engaged === i.idx || e.site) return false
 			g.prompt = null
 			spendAction(g, i)
 			later(g, { k: 'engageNow', enemy: e.uid, inv: i.idx })
@@ -1072,6 +1092,8 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			if (!pl.ok) return false
 			g.prompt = null
 			i.resources -= PCARDS[c.code].cost ?? 0
+			// Desiccation: as an additional cost to play a card, take 1 damage (each copy)
+			if (g.house?.desiccation) later(g, { k: 'damage', inv: i.idx, dmg: g.house.desiccation, hor: 0, direct: false, src: 'Desiccation' })
 			const combat = PCARDS[c.code].type === 'event' && eventEffects(c.code).effects.some((e) => e.k === 'fight' || e.k === 'evade')
 			if (!pl.fast) spendAction(g, i, 1, !combat)
 			later(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true })
@@ -1108,6 +1130,13 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 					],
 					then: 'hollowSporesTest', data: t.uid,
 				}
+				return
+			}
+			if (t.code === HOUSE.rot) {
+				if (!needAction()) return false
+				g.prompt = null
+				spendAction(g, i)
+				later(g, testStep(g, i, 'c', 3, 'treachery', 'Fungal Rot', { onWin: [{ k: 'houseRotGone', inv: i.idx, uid: t.uid }], onFail: [{ k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: 'Fungal Rot' }] }))
 				return
 			}
 			if (t.code === DREAMS) {
@@ -1168,7 +1197,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	const c = uid === 'inv' ? { code: i.code, uid: -1, exhausted: false } : i.play.find((x) => x.uid === uid)
 	if (!c) return false
 	const ab = abilities(c.code)[idx]
-	if (!ab) return false
+	if (!ab || (uid !== 'inv' && blanked(g, uid))) return false
 	if (duringTest && ab.timing === 'action') return false
 	if (ab.timing === 'action' && i.actions < Math.max(1, ab.actions)) return false
 	if (ab.exhaust && c.exhausted) return false
@@ -1285,14 +1314,14 @@ function choice(g: Game, s: Step) {
 			const d = s.data as { eff: Eff; src: string }
 			const e = enemy(g, Number(s.choice))
 			if (!e) return
-			if (d.eff.k === 'fight') now(g, fightStep(g, i!, e, d.eff.bonus, d.eff.dmg, d.eff.skill ?? 'c', nameOf(d.src)))
+			if (d.eff.k === 'fight') now(g, fightStep(g, i!, e, d.eff.bonus, d.eff.dmg, d.eff.skill ?? 'c', nameOf(d.src), d.src))
 			if (d.eff.k === 'evade') now(g, evadeStep(g, i!, e, d.eff.bonus, d.eff.skill ?? 'a'))
 			return
 		}
 		case 'pickMove':
 			return moveTo(g, i!, s.choice)
 		case 'hitEnemy':
-			return hitEnemy(g, i!, s.enemy, s.n)
+			return hitEnemy(g, i!, s.enemy, s.n, s.src)
 		case 'evaded': {
 			const e = enemy(g, s.enemy)
 			if (!e) return
@@ -1402,6 +1431,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isVale(g)) return valeLocAbility(g, i, l, what)
 	if (isRock(g)) return rockLocAbility(g, i, l, what)
 	if (isHollow(g)) return hollowLocAbility(g, i, l, what)
+	if (isHouse(g)) return houseLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1445,7 +1475,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	i.loc = id
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
-	for (const e of g.enemies) if (e.engaged === i.idx) e.loc = id
+	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
 	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
@@ -1549,6 +1579,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 		now(g, { k: 'surge', inv: i.idx })
 	}
 	if (c.type === 'enemy' && isHollow(g)) return hollowEnemyDrawn(g, i, code)
+	if (c.type === 'enemy' && isHouse(g)) return houseEnemyDrawn(g, i, code)
+	if (isHouse(g) && houseTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -1752,7 +1784,8 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	say(g, `${nameOf(e.code)} attacks ${i.name}: ${dmg} damage, ${c.hor ?? 0} horror.`)
 	if (g.hollow) now(g, { k: 'hollowAfterAttack', enemy: uid, inv: idx })
 	// a Massive enemy attacks everyone it is engaged with, then exhausts at the end of the enemy phase
-	if (exhaust && massive(g, e)) g.hollow!.massive.push(uid)
+	if (g.house && e.site) now(g, { k: 'houseAfterAttack', enemy: uid, inv: idx })
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte') {
 		g.agenda.doom++
@@ -1857,11 +1890,12 @@ function checkDefeat(g: Game) {
 		if (g.active === i.idx) g.active = null
 		if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
 		if (g.hollow) hollowGone(g, i)
+		if (g.house) houseGone(g, i)
 	}
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isRock(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isRock(g) || isHouse(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -1869,6 +1903,7 @@ function endScenario(g: Game, res: string) {
 	if (isRock(g)) res = rockEnding(g, res)
 	if (isHollow(g)) res = hollowEnding(g, res)
 	if (isDawn(g)) res = dawnEnding(g, res)
+	if (isHouse(g)) res = houseEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -1876,7 +1911,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isHouse(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -1892,16 +1927,19 @@ function discover(g: Game, i: Investigator, n: number) {
 	// The Old Mill: after you discover a clue here, (codex 12)
 	if (isVale(g) && l.code === VALE.mill && !g.vale!.codex.includes('12')) later(g, { k: 'valeCodex', inv: i.idx, n: 12 })
 	if (g.hollow) hollowDiscovered(g, i, l)
+	if (g.house) houseDiscovered(g, i, l)
 }
 
 // ---------------------------------------------------------------- playing cards
 function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 	i.hand = i.hand.filter((x) => x.uid !== c.uid)
 	i.discard.push({ uid: c.uid, code: c.code })
+	if (g.house) shadowWakes(g, i)
 }
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
 	i.discard.push({ uid: c.uid, code: c.code })
+	if (g.house) rotFalls(g, i, c.uid)
 }
 
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
@@ -1976,7 +2014,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			const opts = e.k === 'fight' ? fightTargets(g, i) : g.enemies.filter((x) => engagedWith(g, x, i))
 			if (!opts.length) return say(g, 'There is no enemy to target.')
 			if (opts.length === 1) {
-				if (e.k === 'fight') now(g, fightStep(g, i, opts[0], e.bonus, e.dmg, e.skill ?? 'c', nameOf(src)))
+				if (e.k === 'fight') now(g, fightStep(g, i, opts[0], e.bonus, e.dmg, e.skill ?? 'c', nameOf(src), src))
 				else now(g, evadeStep(g, i, opts[0], e.bonus, e.skill ?? 'a'))
 				return
 			}
@@ -2045,13 +2083,13 @@ function testStep(g: Game, i: Investigator, skill: Skill, diff: number, kind: Sk
 		parley: o.parley,
 	}
 }
-function fightStep(g: Game, i: Investigator, e: Enemy, bonus: number, dmg: number, skill: Skill, src: string): Step {
+function fightStep(g: Game, i: Investigator, e: Enemy, bonus: number, dmg: number, skill: Skill, src: string, srcCode?: string): Step {
 	return testStep(g, i, skill, enemyStat(g, e, 'fight'), 'fight', `${src === 'Fight' ? 'Fight' : src + ': fight'} ${nameOf(e.code)}`, {
 		target: e.uid,
 		bonus,
 		bonusNote: bonus ? `${src} +${bonus}` : '',
 		extraDamage: dmg,
-		onWin: [{ k: 'hitEnemy', inv: i.idx, enemy: e.uid, n: 1 }],
+		onWin: [{ k: 'hitEnemy', inv: i.idx, enemy: e.uid, n: 1, src: srcCode }],
 	})
 }
 function evadeStep(g: Game, i: Investigator, e: Enemy, bonus: number, skill: Skill): Step {
@@ -2135,6 +2173,7 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 	if (isVale(g)) return valeToken(g, tok, i, parley, hard)
 	if (isRock(g)) return rockToken(g, tok, i, parley, hard)
 	if (isHollow(g)) return hollowToken(g, tok, i, hard)
+	if (isHouse(g)) return houseToken(g, tok, i, hard)
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2190,6 +2229,7 @@ function revealToken(g: Game) {
 	const l = loc(g, i.loc)
 	if (isRock(g)) t.after.push(...rockTokenAfter(g, tok, t.success!, hard, i))
 	else if (isHollow(g)) t.after.push(...hollowTokenAfter(g, tok, t.success!, hard, i))
+	else if (isHouse(g)) t.after.push(...houseTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
@@ -2226,6 +2266,7 @@ function testDone(g: Game) {
 		}
 		steps.push(...t.onFail)
 		if (isRock(g)) steps.push(...rockFailed(g, t))
+		if (isHouse(g)) steps.push(...houseFailed(g, t))
 		// The Hemlock Curse: if this skill test fails, discard each card in your hand
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
@@ -2236,13 +2277,18 @@ function testDone(g: Game) {
 	now(g, ...steps)
 }
 
-function hitEnemy(g: Game, i: Investigator, uid: number, n: number) {
+function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string) {
 	const e = enemy(g, uid)
 	if (!e) return
+	// Miasmatic Shadow: cannot be damaged except by Spell, Relic, Science or encounter cards
+	if (g.house && e.code === HOUSE.shadow && src !== 'enc' && !(src && ['spell', 'relic', 'science'].some((t) => hasTrait(src, t)))) {
+		return say(g, `${nameOf(e.code)} cannot be damaged except by Spell, Relic, Science or encounter cards.`)
+	}
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (e.damage < enemyHp(g, e)) return
 	if (g.hollow && hollowDefeat(g, e)) return
+	if (g.house && e.site) return houseLocDefeated(g, e)
 	say(g, `${nameOf(e.code)} is defeated!`)
 	if (e.code === PIT.amalgam) return toDepths(g, e, i)
 	g.enemies = g.enemies.filter((x) => x !== e)
@@ -2335,6 +2381,7 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 	const out: { uid: number | 'inv'; ab: number; code: string; label: string; ok: boolean }[] = []
 	const list: { uid: number | 'inv'; code: string; exhausted: boolean; uses: number }[] = [{ uid: 'inv', code: i.code, exhausted: false, uses: 0 }, ...i.play]
 	for (const c of list)
+		if (c.uid === 'inv' || !blanked(g, c.uid))
 		abilities(c.code).forEach((ab, idx) => {
 			if (during === 'test' && (ab.timing === 'action' || !ab.effects.some((e) => e.k === 'boost'))) return
 			if (during === 'turn' && ab.effects.every((e) => e.k === 'boost') && ab.effects.length) return
@@ -2485,10 +2532,10 @@ export const residentsAt = residentAt
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
 	if (!g.vale) return []
 	const day = g.vale.day
-	const mine = (g.rock?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
+	const mine = (g.rock?.allies ?? g.house?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
 	return [...residentAt(g, i.loc), ...mine].flatMap((r) => {
 		const p = PARLEY[r.code]
-		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.vale!.codex.includes(String(p.n)))) return []
+		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.house ? !houseParleyOpen(g, r.code) : g.vale!.codex.includes(String(p.n)))) return []
 		const cost = '➤'.repeat(p.actions) + (p.pay === 'resources' ? ` spend ${day} resource${day > 1 ? 's' : ''}` : p.pay === 'discard' ? ` discard ${day} card${day > 1 ? 's' : ''}` : '')
 		const test = p.skill ? ` · test ${p.skill === 'wi' ? 'Willpower or Intellect' : SKILL_NAME[p.skill]} (${p.diff})` : ''
 		let why = ''
@@ -2686,6 +2733,7 @@ function valeStep(g: Game, s: Step) {
 
 function readCodex(g: Game, i: Investigator, n: number) {
 	if (isRock(g)) return rockCodex(g, i, n)
+	if (isHouse(g)) return houseCodex(g, i, n)
 	if (isDawn(g)) return dawnCodex(g, i, n)
 	const v = g.vale!
 	const id = String(n)
@@ -4047,11 +4095,11 @@ const askStep = (p: Prompt): Step => ({ k: 'hollowAsk', p })
 const ask = (g: Game, p: Prompt) => now(g, askStep(p))
 /** Does this investigator control a resident (Rosa, Bertie, Judith, Theo)? */
 export function controls(g: Game, i: Investigator, code: string) {
-	return !!g.hollow?.allies.some((a) => a.code === code && a.owner === i.idx)
+	return !!(g.hollow ?? g.house)?.allies.some((a) => a.code === code && a.owner === i.idx)
 }
 /** Judith's extra action (fight only) / Theo's (move only), if not used yet this turn. */
 export function bonusAction(g: Game, i: Investigator, kind: 'fight' | 'move') {
-	const h = g.hollow
+	const h = g.hollow ?? g.house
 	if (!h || (h.extra[i.idx] ?? []).includes(kind)) return false
 	return controls(g, i, kind === 'fight' ? HOLLOW.judith : HOLLOW.theo)
 }
@@ -5866,4 +5914,1238 @@ function dawnEnding(g: Game, res: string) {
 	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: 0, log: [...g.dawn!.notes] }
 	g.steps = []
 	return res
+}
+
+// ================================================================ Hemlock House (The Feast of Hemlock Vale, Day 2 survey)
+// The old Hemlock manor, four floors of rooms in three columns, each connected to the rooms next to it. Something lives
+// in its walls: rooms flip over to their enemy-location side (Living Bedroom, Living Parlor…), which fight, attack the
+// investigators in them and, when defeated, fall into the victory display while the rooms above slide down a floor.
+// Act 1: seal rooms (clues) or tear them down until 7 are sealed and/or in the victory display. Then either The Heart
+// of the House (the Shapeless Cellar) or Against the House (bring every room down). The Predatory House's bag decides
+// when the house strikes.
+export const HOUSE = {
+	scenario: '10523',
+	story: '10524',
+	storyB: '10524b',
+	agendas: ['10525', '10527', '10528'],
+	agendaV1: '10526',
+	acts: ['10529'],
+	against: '10530',
+	heart: '10531',
+	bedrooms: ['10532', '10533', '10534', '10535'],
+	washrooms: ['10536', '10537', '10538'],
+	libraries: ['10539', '10540'],
+	parlor: '10541',
+	dining: '10542',
+	foyer: '10543',
+	spawn: '10544',
+	walls: '10545',
+	pulled: '10546',
+	cellar: '10547',
+	sylvie: '10548',
+	shadow: '10724',
+	whispers: '10725',
+	mutations: '10726',
+	rot: '10727',
+	enervation: '10728',
+	desiccation: '10729',
+	fire: '10743',
+	rats: '01159',
+	locked: '01174',
+	downpour: '10678',
+	dayTwo: '10677',
+	rosa: '10702',
+}
+/** "Living X gets +N [per_investigator] health." */
+const LIVING_HP: Record<string, number> = { '10532b': 2, '10533b': 2, '10534b': 2, '10535b': 2, '10539b': 1, '10540b': 1, '10541b': 2, '10542b': 2 }
+/** The six rooms of the 2nd and 3rd floors (the campaign guide's Location Placement: x = column, y = 4 − floor). */
+const HOUSE_RANDOM_AT: [number, number][] = [[0, 2], [1, 2], [2, 2], [0, 1], [1, 1], [2, 1]]
+export const isHouse = (g: Game) => g.scenario === 'hemlock_house'
+/** Floor number (the Cellar is 0). */
+export const floorOf = (l: Location) => 4 - l.y
+/** An enemy-location (the Living side, or the Shapeless Cellar). */
+export const isLiving = (l: Location) => l.code.endsWith('b') || l.code === HOUSE.cellar
+const baseCode = (code: string) => code.replace(/b$/, '')
+/** The enemy that is this location (enemy-locations only). */
+export const siteEnemy = (g: Game, l: Location) => g.enemies.find((e) => e.site === l.id)
+/** Seals in play. */
+export const houseSeals = (g: Game) => g.locs.reduce((n, l) => n + (l.seal ?? 0), 0)
+/** Can this location be investigated (a Locked Door)? */
+export function canInvestigate(g: Game, l: Location) {
+	return l.revealed && !g.house?.attached.some((a) => a.code === HOUSE.locked && a.loc === l.id)
+}
+/** Is Fungal Rot blanking this asset's text box? */
+export function blanked(g: Game, uid: number) {
+	return !!g.house?.rot.some((r) => r.asset === uid)
+}
+
+function houseConnected(g: Game, l: Location): string[] {
+	const h = g.house!
+	const out = [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([dx, dy]) => locAt(g, l.x + dx, l.y + dy)?.id).filter((x): x is string => !!x)
+	// a secret passage: each copy of Library is connected to it, and vice versa
+	if (h.passages.length) {
+		const libs = g.locs.filter((x) => HOUSE.libraries.includes(baseCode(x.code))).map((x) => x.id)
+		if (HOUSE.libraries.includes(baseCode(l.code))) out.push(...h.passages)
+		if (h.passages.includes(l.id)) out.push(...libs)
+	}
+	return [...new Set(out)].filter((id) => id !== l.id && g.locs.some((x) => x.id === id))
+}
+function houseShroud(g: Game, l: Location, s: number) {
+	// Bedroom: X is 1 more than this location's floor number
+	if (HOUSE.bedrooms.includes(l.code)) return floorOf(l) + 1
+	return s
+}
+function houseHp(g: Game, e: Enemy) {
+	const c = card(e.code) as { hp?: number; hpPer?: boolean }
+	let hp = (c.hp ?? 1) * (c.hpPer ? players(g) : 1) + (LIVING_HP[e.code] ?? 0) * players(g)
+	// Grappling Spawn: +X health, X is its current floor (to a minimum of +1)
+	if (e.code === HOUSE.spawn) hp += Math.max(1, floorOf(loc(g, e.loc) ?? ({ y: 3 } as Location)))
+	return hp
+}
+
+function setupHouse(g: Game, s: Setup) {
+	const sv = s.vale
+	const flags = sv?.flags ?? []
+	g.vale = { day: 2, time: 'day', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	for (const t of g.vale.added) g.bag.push(t)
+	const h: HouseState = {
+		pred: [], predAside: [], bagMade: false, allies: [], hurt: {}, aside: [], extra: {}, massive: [],
+		// Day 2: Gideon (codex 6) and Theo (codex 8) aren't here
+		codex: ['c6', 'c8'],
+		attached: [], rot: [], desiccation: 0, passages: [], libraries: [], defeated: 0, used: [], lose: {}, notes: [], xp: 0,
+	}
+	g.house = h
+	// the 1st floor in a row; six random rooms on the 2nd and 3rd floors; a random Bedroom on the 4th floor, middle column
+	const beds = shuffle(HOUSE.bedrooms, rng(g))
+	const pool = shuffle([...beds.slice(1), ...HOUSE.washrooms, ...HOUSE.libraries], rng(g))
+	addLoc(g, HOUSE.parlor, 0, 3)
+	addLoc(g, HOUSE.foyer, 1, 3)
+	addLoc(g, HOUSE.dining, 2, 3)
+	HOUSE_RANDOM_AT.forEach(([x, y], k) => addLoc(g, pool[k], x, y))
+	const top = addLoc(g, beds[0], 1, 0)
+	for (const l of g.locs) {
+		l.revealed = true
+		l.clues = clueValue(g, l.code)
+	}
+	const foyer = g.locs.find((l) => l.code === HOUSE.foyer)!
+	for (const i of g.invs) i.loc = foyer.id
+	// residents (Day 2): William at the Bedroom on the 4th floor; Judith in the Parlor if she isn't crossed out
+	const v = g.vale
+	if (!crossedOut(flags, 'william')) v.residents.push({ code: VALE.william, loc: top.id })
+	else h.codex.push('c4', 'sigma')
+	if (!crossedOut(flags, 'judith') && inLog(v.rel, flags, 'judith')) v.residents.push({ code: VALE.judith, loc: g.locs.find((l) => l.code === HOUSE.parlor)!.id })
+	else h.codex.push('c7', 'sigma')
+	// encounter deck (Out of the Walls, Pulled In and the Fire! wait until the house wakes)
+	const enc: string[] = []
+	g.setAside = [HOUSE.cellar, HOUSE.story, HOUSE.heart, HOUSE.against]
+	for (const c of Object.values(ENC)) {
+		if (!['hemlock_house', 'agents_of_the_colour', 'blight', 'fire', 'transfiguration', 'locked_doors', 'rats', 'the_second_day'].includes(c.set)) continue
+		if (!['enemy', 'treachery'].includes(c.type)) continue
+		for (let k = 0; k < c.qty; k++) ([HOUSE.walls, HOUSE.pulled, HOUSE.fire].includes(c.code) ? g.setAside : enc).push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	// what each investigator kept from the prelude (their opening hand), trauma, and The Hemlock Curse
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		const c = s.carry?.[k]
+		if (c) {
+			for (const code of c.hand) {
+				const at = i.deck.findIndex((x) => x.code === code)
+				if (at >= 0) i.hand.push(...i.deck.splice(at, 1))
+			}
+			if (c.asset) {
+				const at = i.deck.findIndex((x) => x.code === c.asset)
+				if (at >= 0) i.play.push(inPlay(g, i.deck.splice(at, 1)[0], i.idx))
+			}
+			i.resources = Math.min(5, c.resources)
+			i.clues = c.clues
+		}
+		if (flags.includes(`curse_opening:${i.code}`) && !i.hand.some((x) => x.code === HEMLOCK_CURSE)) {
+			const from = i.deck.some((x) => x.code === HEMLOCK_CURSE) ? i.deck : i.discard
+			const at = from.findIndex((x) => x.code === HEMLOCK_CURSE)
+			if (at >= 0) {
+				i.hand.push(...from.splice(at, 1))
+				say(g, `${i.name} begins with The Hemlock Curse in their opening hand.`)
+			}
+		}
+		if (!c) drawOpening(g, i)
+	})
+	say(g, 'Day Two. Hemlock House: the survey of the old manor begins.')
+	notice(g, { kind: 'notice', style: 'card', title: 'Day Two', code: HOUSE.dayTwo })
+	const S = GUIDE.hemlock_house?.story ?? {}
+	const who = [v.residents.some((r) => r.code === VALE.william) && S.setup_william?.text, v.residents.some((r) => r.code === VALE.judith) && S.setup_judith?.text].filter(Boolean)
+	if (who.length) notice(g, { kind: 'notice', style: 'story', title: 'Residents', code: VALE.william, text: who.join(' ') })
+	g.steps = []
+	g.invs.forEach((i, k) => {
+		if (!s.carry?.[k]) later(g, { k: 'mulligan', inv: i.idx })
+	})
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+function houseTurnStart(g: Game, i: Investigator) {
+	const h = g.house!
+	h.extra[i.idx] = []
+	// Downpour in the mythos phase: the actions are lost from this turn
+	const n = h.lose[i.idx] ?? 0
+	if (n) {
+		i.actions = Math.max(0, i.actions - n)
+		delete h.lose[i.idx]
+		say(g, `${i.name} loses ${n} action${n > 1 ? 's' : ''} to the downpour.`)
+	}
+}
+
+// ---------------------------------------------------------------- distances and paths
+function pathTo(g: Game, from: string, to: string): string[] {
+	const prev: Record<string, string | null> = { [from]: null }
+	const q = [from]
+	while (q.length) {
+		const cur = q.shift()!
+		if (cur === to) break
+		for (const n of connected(g, cur)) if (!(n in prev)) (prev[n] = cur), q.push(n)
+	}
+	if (!(to in prev)) return []
+	const path: string[] = []
+	for (let c: string | null = to; c && c !== from; c = prev[c]) path.unshift(c)
+	return path
+}
+/** Move one location at a time. */
+function walk(g: Game, i: Investigator, to: string) {
+	for (const id of pathTo(g, i.loc!, to)) moveTo(g, i, id, true)
+}
+/** The nearest of these locations to a starting point (all those tied). */
+function nearest(g: Game, from: string | null, ids: string[]): string[] {
+	if (!from || !ids.length) return ids
+	const d = distances(g, from)
+	const reach = ids.filter((id) => d[id] != null)
+	if (!reach.length) return ids
+	const m = Math.min(...reach.map((id) => d[id]))
+	return reach.filter((id) => d[id] === m)
+}
+const unsealedDormant = (g: Game) => g.locs.filter((l) => !isLiving(l) && !l.seal).map((l) => l.id)
+/** "The unsealed Dormant location nearest to the most investigators." */
+function nearestToMost(g: Game): string[] {
+	const cand = unsealedDormant(g)
+	const count: Record<string, number> = {}
+	for (const i of active(g)) if (i.loc) count[i.loc] = (count[i.loc] ?? 0) + 1
+	const most = Math.max(0, ...Object.values(count))
+	const crowds = Object.keys(count).filter((id) => count[id] === most)
+	if (!crowds.length) return cand.slice(0, 1)
+	let best: string[] = []
+	let bd = 99
+	for (const c of crowds) {
+		const d = distances(g, c)
+		for (const id of cand) {
+			const x = d[id] ?? 50
+			if (x < bd) (bd = x), (best = [id])
+			else if (x === bd && !best.includes(id)) best.push(id)
+		}
+	}
+	return best
+}
+/** Flip one of these rooms (the lead investigator picks if there's a tie). */
+function flipOne(g: Game, ids: string[], why: string) {
+	if (!ids.length) return say(g, `${why}: there is no unsealed Dormant room left to wake.`)
+	if (ids.length === 1) return flipToEnemy(g, loc(g, ids[0])!)
+	g.prompt = {
+		kind: 'choose', inv: g.lead, title: `${why}: which room wakes? (they are equally near)`,
+		options: ids.map((id) => ({ id, label: nameOf(loc(g, id)!.code), code: loc(g, id)!.code })),
+		then: 'houseFlipPick',
+	}
+}
+
+// ---------------------------------------------------------------- the house wakes
+/** Flip a Dormant room to its enemy-location side (tokens and everything in it stay). */
+function flipToEnemy(g: Game, l: Location) {
+	if (isLiving(l) || !ENC[l.code + 'b']) return
+	const was = nameOf(l.code)
+	l.code = l.code + 'b'
+	const e: Enemy = { uid: g.uid++, code: l.code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: l.id, keys: [], site: l.id }
+	g.enemies.push(e)
+	say(g, `The ${was} comes alive: ${nameOf(l.code)}!`)
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(l.code), code: l.code, text: card(l.code).text })
+	const here = active(g).filter((i) => i.loc === l.id)
+	const near = active(g).filter((i) => i.loc && (i.loc === l.id || connected(g, l.id).includes(i.loc)))
+	const attackAll = () => here.map((i): Step => ({ k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true }))
+	const steps: Step[] = []
+	switch (l.code) {
+		case '10532b':
+			l.doom += 1
+			say(g, 'A doom token appears on the Living Bedroom.')
+			steps.push({ k: 'checkDoom' })
+			break
+		case '10533b':
+		case '10535b':
+		case '10541b':
+		case '10543b':
+			steps.push(...attackAll())
+			break
+		case '10536b':
+		case '10537b':
+			if (l.clues > 0) steps.push(...attackAll())
+			break
+		case '10534b':
+		case '10542b':
+			steps.push({ k: 'housePredation' })
+			break
+		case '10538b':
+			for (const i of here) steps.push({ k: 'houseDiscardRandom', inv: i.idx, n: l.clues, src: nameOf(l.code) })
+			break
+		case '10539b':
+			for (const i of near) {
+				i.resources = Math.max(0, i.resources - 2)
+				say(g, `${nameOf(l.code)}: ${i.name} loses 2 resources.`)
+			}
+			break
+		case '10540b':
+			for (const i of near) steps.push({ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: nameOf(l.code) })
+			break
+	}
+	now(g, ...steps)
+}
+/** Back to the location side (The Heart of the House is laid to rest). */
+function flipToDormant(g: Game, l: Location) {
+	if (!l.code.endsWith('b')) return
+	g.enemies = g.enemies.filter((e) => e.site !== l.id)
+	l.code = baseCode(l.code)
+}
+
+/** An enemy-location is defeated: to the victory display; the rooms above slide down a floor. */
+function houseLocDefeated(g: Game, e: Enemy) {
+	const l = loc(g, e.site!)
+	g.enemies = g.enemies.filter((x) => x !== e)
+	if (l) houseRemoveLoc(g, l)
+}
+function houseRemoveLoc(g: Game, l: Location) {
+	const h = g.house!
+	const v = g.vale!
+	g.enemies = g.enemies.filter((x) => x.site !== l.id)
+	g.victory.push(l.code)
+	h.defeated++
+	say(g, `${nameOf(l.code)} collapses into ruin and is added to the victory display.`)
+	notice(g, { kind: 'notice', style: 'story', title: `${nameOf(l.code)} collapses`, code: l.code, text: 'Defeated enemy-locations go to the victory display, leaving an empty space. Each room above it slides down one floor, and everything that was in this room moves to the room that takes its place.' })
+	const invs = g.invs.filter((x) => x.loc === l.id).map((x) => x.idx)
+	const enemies = g.enemies.filter((x) => x.loc === l.id).map((x) => x.uid)
+	const residents = v.residents.filter((r) => r.loc === l.id).map((r) => r.code)
+	for (const a of h.attached.filter((a) => a.loc === l.id)) g.encDiscard.push(a.code)
+	h.attached = h.attached.filter((a) => a.loc !== l.id)
+	h.passages = h.passages.filter((id) => id !== l.id)
+	const { x, y } = l
+	g.locs = g.locs.filter((o) => o !== l)
+	// each room above it slides down one floor
+	for (const o of g.locs.filter((o) => o.x === x && o.y < y)) o.y += 1
+	const into = locAt(g, x, y)
+	let cands = into ? [into.id] : g.locs.filter((o) => Math.abs(o.x - x) + Math.abs(o.y - y) === 1).map((o) => o.id)
+	if (!cands.length && g.locs.length) {
+		const m = Math.min(...g.locs.map((o) => Math.abs(o.x - x) + Math.abs(o.y - y)))
+		cands = g.locs.filter((o) => Math.abs(o.x - x) + Math.abs(o.y - y) === m).map((o) => o.id)
+	}
+	// the whole middle column is gone: the left column slides next to the right one
+	if (!g.locs.some((o) => o.x === 1) && g.locs.some((o) => o.x === 0)) for (const o of g.locs.filter((o) => o.x === 0)) o.x = 1
+	const after: Step[] = []
+	if (l.code === HOUSE.cellar && h.act2 === 'heart') after.push({ k: 'advanceAct' })
+	if (!g.locs.length) {
+		// Against the House: no locations in play — advance before anyone is lost with the house
+		if (h.act2 === 'against') return now(g, { k: 'advanceAct' })
+		for (const i of active(g)) (i.defeated = true), say(g, `${i.name} is buried in the rubble.`)
+		g.steps = []
+		return later(g, { k: 'end', res: 'no_resolution' })
+	}
+	const what = { invs, enemies, residents }
+	if (cands.length === 1 || (!invs.length && !enemies.length && !residents.length)) {
+		housePlace(g, cands[0], what)
+		return now(g, ...after)
+	}
+	g.prompt = {
+		kind: 'choose', inv: g.lead, title: `Where does everything in the ${nameOf(l.code)} go? (an adjacent room)`,
+		options: cands.map((id) => ({ id, label: nameOf(loc(g, id)!.code), code: loc(g, id)!.code })),
+		then: 'housePlacePick', data: what,
+	}
+	now(g, ...after)
+}
+function housePlace(g: Game, at: string, what: { invs: number[]; enemies: number[]; residents: string[] }) {
+	const to = loc(g, at)
+	if (!to) return
+	for (const k of what.invs) g.invs[k].loc = at
+	for (const uid of what.enemies) {
+		const e = enemy(g, uid)
+		if (e) e.loc = at
+	}
+	for (const r of g.vale!.residents) if (what.residents.includes(r.code)) r.loc = at
+	if (what.invs.length) say(g, `The investigators tumble into the ${nameOf(to.code)}.`)
+	engageAll(g)
+}
+
+// ---------------------------------------------------------------- the predation bag
+const TOK_NAME: Record<string, string> = { cultist: 'cultist ⛧', tablet: 'tablet ▤', elder_thing: 'elder thing ✺' }
+function predation(g: Game) {
+	const h = g.house!
+	if (!h.bagMade) return
+	if (h.cancelPred) {
+		h.cancelPred = false
+		return say(g, 'Gideon’s tale distracts the house: the predation is cancelled.')
+	}
+	if (!h.pred.length) {
+		h.pred = h.predAside
+		h.predAside = []
+	}
+	if (!h.pred.length) return
+	const tok = h.pred.splice(pick(h.pred.length, rng(g)), 1)[0]
+	const fx: Record<string, string> = {
+		cultist: 'Set this token aside. The house only shifts in its sleep.',
+		tablet: 'Each enemy-location attacks each investigator at it. If no attack was made, the lead investigator draws the top card of the encounter deck. The token and each set-aside token go back into the predation bag.',
+		elder_thing: 'Set this token aside. The unsealed Dormant room nearest to the lead investigator comes alive.',
+	}
+	say(g, `Predation test: ${TOK_NAME[tok] ?? tok}.`)
+	notice(g, { kind: 'notice', style: 'story', title: `Predation test: ${TOK_NAME[tok] ?? tok}`, code: HOUSE.storyB, text: fx[tok] ?? '' })
+	if (tok === 'tablet') {
+		const steps: Step[] = []
+		for (const e of g.enemies.filter((e) => e.site)) for (const i of active(g).filter((i) => i.loc === e.loc)) steps.push({ k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+		h.pred.push(tok, ...h.predAside)
+		h.predAside = []
+		if (!steps.length) {
+			const lead = g.invs[g.lead]
+			if (lead && !isOut(lead)) steps.push({ k: 'mythosDraw', inv: lead.idx })
+		}
+		return now(g, ...steps)
+	}
+	h.predAside.push(tok)
+	if (tok === 'elder_thing') {
+		const lead = g.invs[g.lead]
+		return flipOne(g, nearest(g, lead?.loc ?? null, unsealedDormant(g)), 'Predation')
+	}
+}
+
+// ---------------------------------------------------------------- agenda and act
+function houseAgenda(g: Game) {
+	const h = g.house!
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	if (g.agenda.stage === 1) {
+		// The Living House: Out of the Walls and Pulled In join the encounter deck; a room wakes; The Predatory House
+		const extra = g.setAside.filter((c) => c === HOUSE.walls || c === HOUSE.pulled)
+		g.setAside = g.setAside.filter((c) => c !== HOUSE.walls && c !== HOUSE.pulled)
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, ...extra], rng(g))
+		g.encDiscard = []
+		g.agenda.stage = 2
+		take(g.setAside, HOUSE.story)
+		h.pred = ['cultist', 'tablet', 'elder_thing', 'cultist']
+		h.bagMade = true
+		notice(g, { kind: 'notice', style: 'card', title: 'The Predatory House', code: HOUSE.story, text: card(HOUSE.story).text })
+		notice(g, { kind: 'notice', style: 'card', title: 'Predation Test', code: HOUSE.storyB, text: card(HOUSE.storyB).text })
+		say(g, 'The predation bag: cultist, cultist, tablet, elder thing (Day 2).')
+		return flipOne(g, nearestToMost(g), 'The Living House')
+	}
+	if (g.agenda.stage === 2) {
+		// Dark and Stormy: a room wakes; lightning sets the top floor on fire
+		g.agenda.stage = 3
+		const fires = g.setAside.filter((c) => c === HOUSE.fire)
+		g.setAside = g.setAside.filter((c) => c !== HOUSE.fire)
+		const highest = Math.min(...g.locs.map((l) => l.y))
+		const target = g.locs.filter((l) => l.y === highest).sort((a, b) => a.x - b.x)[0]
+		if (target && fires.length) {
+			fires.pop()
+			h.attached.push({ uid: g.uid++, code: HOUSE.fire, loc: target.id })
+			say(g, `Lightning strikes! The ${nameOf(target.code)} is on fire.`)
+		}
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, ...fires], rng(g))
+		g.encDiscard = []
+		return flipOne(g, nearestToMost(g), 'Dark and Stormy')
+	}
+	// The Walls Close In…: each surviving investigator who has not resigned is defeated and suffers 1 mental trauma
+	for (const i of active(g)) {
+		i.defeated = true
+		i.mental++
+		say(g, `${i.name} is defeated and suffers 1 mental trauma.`)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: 'no_resolution' })
+}
+
+function houseAct(g: Game) {
+	const h = g.house!
+	const a = actCard(g)
+	if (g.act.stage === 2) {
+		say(g, `The act advances: ${a.backName}.`)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+		if (h.act2 === 'heart') {
+			// Laid to Rest: flip each enemy-location to its location side; seal each unsealed Dormant room
+			for (const l of g.locs) flipToDormant(g, l)
+			for (const l of g.locs) if (!isLiving(l) && !l.seal) l.seal = 1
+		}
+		g.steps = []
+		return later(g, { k: 'end', res: 'R1' })
+	}
+	say(g, `The act advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	const seals = houseSeals(g)
+	if (seals > h.defeated) return houseActTwo(g, 'heart')
+	if (h.defeated > seals) return houseActTwo(g, 'against')
+	g.prompt = {
+		kind: 'choose', inv: g.lead, title: `As many seals (${seals}) as enemy-locations in the victory display (${h.defeated}): which way now?`,
+		options: [
+			{ id: 'heart', label: 'Seal the house: The Heart of the House (the Shapeless Cellar)', code: HOUSE.heart },
+			{ id: 'against', label: 'Bring the house down: Against the House', code: HOUSE.against },
+		],
+		then: 'houseActPick',
+	}
+}
+function houseActTwo(g: Game, which: 'heart' | 'against') {
+	const h = g.house!
+	h.act2 = which
+	g.act.stage = 2
+	take(g.setAside, which === 'heart' ? HOUSE.heart : HOUSE.against)
+	take(g.setAside, which === 'heart' ? HOUSE.against : HOUSE.heart)
+	if (which === 'against') return say(g, 'Against the House: bring this house down!')
+	// the Shapeless Cellar, on the Cellar floor, as close to the middle column as possible
+	take(g.setAside, HOUSE.cellar)
+	const cols = [...new Set(g.locs.map((l) => l.x))]
+	const x = cols.length ? cols.sort((a, b) => Math.abs(a - 1) - Math.abs(b - 1) || a - b)[0] : 1
+	const l = addLoc(g, HOUSE.cellar, x, 4)
+	l.revealed = true
+	l.clues = clueValue(g, HOUSE.cellar)
+	g.enemies.push({ uid: g.uid++, code: HOUSE.cellar, damage: 0, doom: 0, exhausted: false, engaged: null, loc: l.id, keys: [], site: l.id })
+	say(g, 'A noisome screech shakes the foundations: the Shapeless Cellar opens below.')
+	notice(g, { kind: 'notice', style: 'card', title: 'Shapeless Cellar', code: HOUSE.cellar, text: card(HOUSE.cellar).text })
+}
+
+// ---------------------------------------------------------------- abilities on the rooms
+export function houseLocAbilities(g: Game, i: Investigator, l: Location) {
+	const h = g.house!
+	const pi = players(g)
+	const out: { what: string; label: string; action: boolean; code?: string }[] = []
+	const dormant = !isLiving(l)
+	const here = active(g).filter((x) => x.loc === l.id)
+	const clues = here.reduce((n, x) => n + x.clues, 0)
+	if ((g.act.stage === 1 || h.act2 === 'heart') && dormant && !l.seal && clues >= pi)
+		out.push({ what: 'seal', label: `Spend ${pi} clue${pi > 1 ? 's' : ''} as a group: place a seal on the ${nameOf(l.code)}`, action: true, code: actCard(g).code })
+	if (g.agenda.stage >= 2 && dormant) {
+		if (!l.seal && i.clues >= pi) out.push({ what: 'stirClues', label: `Place ${pi} of your clues on it: wake the ${nameOf(l.code)} (flip it to its enemy-location side)`, action: false, code: agendaCard(g).code })
+		if (l.seal) out.push({ what: 'stirSeal', label: `Remove its seal: wake the ${nameOf(l.code)} (flip it to its enemy-location side)`, action: false, code: agendaCard(g).code })
+	}
+	const below = locAt(g, l.x, l.y + 1)
+	if (HOUSE.washrooms.includes(l.code) && l.clues > 0 && below && !h.used.includes(`wash${l.id}@turn`))
+		out.push({ what: 'wash', label: `Move 1 clue down to the ${nameOf(below.code)} (once per turn)`, action: false })
+	if (l.code === HOUSE.parlor && i.clues >= 1 && !h.used.includes('parlor@round') && g.enemies.some((e) => e.loc && connected(g, l.id).includes(e.loc)))
+		out.push({ what: 'parlor', label: 'Spend 1 clue: deal 2 damage to an enemy at a connecting location (once per round)', action: true })
+	if (l.code === HOUSE.foyer && !h.used.includes('foyer@turn') && connected(g, l.id).length) out.push({ what: 'foyerMove', label: 'Move to a connecting location (once per turn)', action: false })
+	if (l.code === HOUSE.foyer || l.code === HOUSE.foyer + 'b') out.push({ what: 'resign', label: 'Resign: you flee the house', action: true })
+	for (const a of h.attached.filter((a) => a.loc === l.id)) {
+		if (a.code === HOUSE.fire) out.push({ what: `fire:${a.uid}`, label: 'Put out the Fire!: test Agility (4)', action: true, code: HOUSE.fire })
+		if (a.code === HOUSE.locked) out.push({ what: `locked:${a.uid}`, label: 'Locked Door: test Combat or Agility (4)', action: true, code: HOUSE.locked })
+	}
+	return out
+}
+
+function houseLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const h = g.house!
+	const pi = players(g)
+	if (what.startsWith('fire:')) return now(g, testStep(g, i, 'a', 4, 'other', 'Fire!', { onWin: [{ k: 'houseUnattach', uid: Number(what.slice(5)) }] }))
+	if (what.startsWith('locked:')) {
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: 'Locked Door: break it down (Combat) or pick the locks (Agility)? (4)',
+			options: (['c', 'a'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+			then: 'houseLockedTest', data: Number(what.slice(7)),
+		}
+		return
+	}
+	switch (what) {
+		case 'seal': {
+			let need = pi
+			for (const x of [i, ...active(g).filter((x) => x.loc === l.id && x !== i)]) {
+				const k = Math.min(need, x.clues)
+				x.clues -= k
+				need -= k
+			}
+			l.seal = (l.seal ?? 0) + 1
+			say(g, `The investigators nail planks over the cracks and paint the walls with the foul mixture: the ${nameOf(l.code)} is sealed (${houseSeals(g)} seal${houseSeals(g) === 1 ? '' : 's'}).`)
+			// Bedroom: after you place a seal on this location, draw 1 card or gain 2 resources
+			if (HOUSE.bedrooms.includes(l.code))
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: 'Bedroom: draw 1 card or gain 2 resources?',
+					options: [
+						{ id: 'draw', label: 'Draw 1 card' },
+						{ id: 'gain', label: 'Gain 2 resources' },
+					],
+					then: 'houseBedroom', optional: true,
+				}
+			return
+		}
+		case 'stirClues':
+			i.clues -= pi
+			l.clues += pi
+			say(g, `${i.name} places ${pi} clue${pi > 1 ? 's' : ''} on the ${nameOf(l.code)}…`)
+			return flipToEnemy(g, l)
+		case 'stirSeal':
+			l.seal = Math.max(0, (l.seal ?? 0) - 1)
+			say(g, `${i.name} tears the seal off the ${nameOf(l.code)}…`)
+			return flipToEnemy(g, l)
+		case 'wash': {
+			const below = locAt(g, l.x, l.y + 1)
+			if (!below || l.clues < 1) return
+			h.used.push(`wash${l.id}@turn`)
+			l.clues--
+			below.clues++
+			return say(g, `A clue washes down the drain from the ${nameOf(l.code)} to the ${nameOf(below.code)}.`)
+		}
+		case 'parlor': {
+			h.used.push('parlor@round')
+			i.clues--
+			const opts = g.enemies.filter((e) => e.loc && connected(g, l.id).includes(e.loc))
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Parlor: deal 2 damage to which enemy?',
+				options: opts.map((e) => ({ id: String(e.uid), label: `${nameOf(e.code)}${e.site ? '' : ` (at the ${nameOf(loc(g, e.loc)!.code)})`}`, code: e.code })),
+				then: 'houseParlorPick',
+			}
+			return
+		}
+		case 'foyerMove':
+			h.used.push('foyer@turn')
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Foyer: move to a connecting location',
+				options: connected(g, l.id).map((id) => ({ id, label: nameOf(loc(g, id)!.code), code: loc(g, id)!.code })),
+				then: 'pickMove', optional: true,
+			}
+			return
+		case 'resign':
+			i.resigned = true
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			say(g, `${i.name} bursts through the front door and flees the house (resigned).`)
+			houseGone(g, i)
+			if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
+			if (!active(g).length) {
+				g.steps = []
+				return later(g, { k: 'end', res: 'no_resolution' })
+			}
+			return now(g, { k: 'endTurn', inv: i.idx })
+	}
+}
+
+function houseDiscovered(g: Game, i: Investigator, l: Location) {
+	const h = g.house!
+	if (l.clues > 0) return
+	// Library: after you discover the last clue, you find a secret passage (once per game)
+	if (HOUSE.libraries.includes(l.code) && !h.libraries.includes(l.id) && g.locs.length > 1) {
+		h.libraries.push(l.id)
+		later(g, {
+			k: 'houseAsk',
+			p: {
+				kind: 'choose', inv: i.idx, title: 'Library: you find a secret passage! Where does it lead? (it connects to each Library)',
+				options: g.locs.filter((x) => x.id !== l.id && !h.passages.includes(x.id)).map((x) => ({ id: x.id, label: nameOf(x.code), code: x.code })),
+				then: 'housePassage', optional: true,
+			},
+		})
+	}
+	// Dining Room: after you discover the last clue here, discard 1 card at random from your hand
+	if (l.code === HOUSE.dining) later(g, { k: 'houseDiscardRandom', inv: i.idx, n: 1, src: 'Dining Room' })
+	// Shapeless Cellar: with no clues on it, it goes to the victory display
+	if (l.code === HOUSE.cellar) later(g, { k: 'houseCellarGone', loc: l.id })
+	// Dr. Rosa Marquez: after you discover the last clue at your location, (codex Θ)
+	if (i.play.some((c) => c.code === HOUSE.rosa) && !h.codex.includes('theta')) later(g, { k: 'houseTheta', inv: i.idx })
+}
+
+/** An investigator leaves the house: the residents with them are set aside. */
+function houseGone(g: Game, i: Investigator) {
+	const h = g.house!
+	for (const a of h.allies.filter((a) => a.owner === i.idx)) h.aside.push(a.code)
+	h.allies = h.allies.filter((a) => a.owner !== i.idx)
+}
+function houseHurt(g: Game, code: string, d: number, hh: number) {
+	const h = g.house!
+	const c = ENC[code] as ECardLike
+	const cur = (h.hurt[code] ??= { d: 0, h: 0 })
+	cur.d += d
+	cur.h += hh
+	if ((c.hp != null && cur.d >= c.hp) || (c.san != null && cur.h >= c.san)) {
+		h.allies = h.allies.filter((a) => a.code !== code)
+		g.vale!.residents = g.vale!.residents.filter((r) => r.code !== code)
+		h.aside.push(code)
+		delete h.hurt[code]
+		const key = RESIDENT_KEY[code]
+		if (key) g.vale!.rel[key] = Math.max(0, (g.vale!.rel[key] ?? 0) - 1)
+		say(g, `${nameOf(code)} is defeated and set aside. Their Relationship Level decreases.`)
+		if (key) h.notes.push(`${nameOf(code)} was defeated: decrease their Relationship Level.`)
+	}
+}
+
+// ---------------------------------------------------------------- residents and the codex
+/** Where a resident is: at a location, or with the investigator who controls them. */
+function residentLoc(g: Game, code: string): string | null {
+	const r = g.vale!.residents.find((x) => x.code === code)
+	if (r) return r.loc
+	const a = g.house?.allies.find((x) => x.code === code)
+	return a ? g.invs[a.owner].loc : null
+}
+/** Are William Hemlock and Judith Park at the same location? */
+export function reunited(g: Game) {
+	const w = residentLoc(g, VALE.william)
+	return !!w && w === residentLoc(g, VALE.judith)
+}
+export function houseParleyOpen(g: Game, code: string) {
+	const h = g.house!
+	const k = code === VALE.william ? '4' : code === VALE.judith ? '7' : ''
+	if (!k || h.codex.includes('c' + k)) return false
+	// after the first reading, "you may trigger this codex again if both … are at the same location"
+	return !h.codex.includes(`c${k}asked`) || reunited(g)
+}
+function houseCodex(g: Game, i: Investigator, n: number) {
+	const h = g.house!
+	if (n !== 4 && n !== 7) return
+	const S = GUIDE.hemlock_house?.story ?? {}
+	const k = String(n)
+	if (!houseParleyOpen(g, n === 4 ? VALE.william : VALE.judith)) return
+	const who = n === 4 ? VALE.william : VALE.judith
+	const title = `Codex ${n}: ${nameOf(who)}`
+	const first = !h.codex.includes(`c${k}asked`)
+	if (first) h.codex.push(`c${k}asked`)
+	say(g, `${title}.`)
+	if (reunited(g)) {
+		h.codex.push('c' + k)
+		notice(g, { kind: 'notice', style: 'story', title, story: `codex_${k}_day_2_william_judith_reunited_story`, code: who, text: S[`codex_${k}_day_2_william_judith_reunited_effects`]?.text })
+		return now(g, { k: 'houseSigma', inv: i.idx })
+	}
+	notice(g, { kind: 'notice', style: 'story', title, story: `codex_${k}_day_2_william_not_reunited_story`, code: who, text: S[`codex_${k}_day_2_william_not_reunited_effects`]?.text })
+	g.vale!.residents = g.vale!.residents.filter((r) => r.code !== who)
+	if (!h.allies.some((a) => a.code === who)) h.allies.push({ code: who, owner: i.idx })
+	say(g, `${i.name} takes control of ${nameOf(who)}.`)
+}
+function removeResident(g: Game, code: string) {
+	const h = g.house!
+	g.vale!.residents = g.vale!.residents.filter((r) => r.code !== code)
+	h.allies = h.allies.filter((a) => a.code !== code)
+	if (!h.aside.includes(code)) h.aside.push(code)
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function houseToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean } {
+	const l = loc(g, i.loc)
+	const fl = l ? floorOf(l) : 1
+	switch (tok) {
+		case 'skull': {
+			const x = hard ? Math.max(2, 2 * fl) : Math.max(1, fl)
+			return { v: -x, note: `-X: X is ${hard ? 'twice ' : ''}your current floor number (${fl}${hard ? ', minimum 2' : ', minimum 1'}).` }
+		}
+		case 'cultist':
+			return { v: hard ? -2 : -1, note: hard ? 'If you succeed and your location is an enemy, exhaust it.' : 'If your location is an enemy, exhaust it.' }
+		case 'tablet':
+			return { v: hard ? -4 : -3, note: `If you fail, heal ${hard ? '1 per investigator' : '1'} damage from the nearest enemy-location.` }
+		case 'elder_thing':
+			return { v: hard ? -5 : -4, note: `${hard ? 'If' : 'If you fail, and'} it is agenda 2a or 3a, this token goes from the chaos bag into the predation bag.` }
+		case 'auto_fail':
+			return { v: 0, note: 'Auto-fail token: skill counts as 0.', auto: true }
+		case 'elder_sign': {
+			const es = elderSign(i.code)
+			return { v: es.n, note: `Elder sign: ${es.text}` }
+		}
+	}
+	return { v: Number(tok), note: '' }
+}
+function houseTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'cultist' && (!hard || success)) return [{ k: 'houseExhaustSite', inv: i.idx }]
+	if (tok === 'tablet' && !success) return [{ k: 'houseHealSite', inv: i.idx, n: hard ? players(g) : 1 }]
+	if (tok === 'elder_thing' && (hard || !success) && g.agenda.stage >= 2 && g.house!.bagMade) return [{ k: 'houseElderToPred' }]
+	return []
+}
+/** After a failed test: Retaliate (Living Parlor, Shapeless Cellar); failing to investigate the Shapeless Cellar. */
+function houseFailed(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	if (t.kind === 'fight' && typeof t.target === 'number') {
+		const e = enemy(g, t.target)
+		if (e && !e.exhausted && /\bRetaliate\b/.test(keyText(g, e.code))) {
+			say(g, `${nameOf(e.code)} retaliates!`)
+			out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+		}
+	}
+	const l = loc(g, g.invs[t.inv].loc)
+	if (t.kind === 'investigate' && l?.code === HOUSE.cellar) {
+		const e = siteEnemy(g, l)
+		if (e) out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- encounter cards
+function houseEnemyDrawn(g: Game, i: Investigator, code: string) {
+	// Aloof enemies (Miasmatic Shadow) spawn at your location without engaging
+	if (/\bAloof\b/.test(keyText(g, code))) {
+		g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [] })
+		return say(g, `${nameOf(code)} seeps out of the walls.`)
+	}
+	spawnEngaged(g, code, i)
+}
+/** Miasmatic Shadow: when you discard cards from hand at its location, if it is ready, it engages you and attacks. */
+function shadowWakes(g: Game, i: Investigator) {
+	const e = g.enemies.find((e) => e.code === HOUSE.shadow && !e.exhausted && e.loc === i.loc)
+	if (!e || g.steps.some((s) => s.k === 'houseShadow' && s.inv === i.idx)) return
+	now(g, { k: 'houseShadow', inv: i.idx, enemy: e.uid })
+}
+function rotFalls(g: Game, i: Investigator, asset: number) {
+	const h = g.house!
+	for (const r of h.rot.filter((r) => r.asset === asset)) {
+		const t = g.invs.flatMap((x) => x.threat).find((x) => x.uid === r.uid)
+		for (const x of g.invs) x.threat = x.threat.filter((y) => y.uid !== r.uid)
+		if (t) g.encDiscard.push(t.code)
+	}
+	h.rot = h.rot.filter((r) => r.asset !== asset)
+	void i
+}
+
+function houseTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const h = g.house!
+	const l = loc(g, i.loc)
+	const name = nameOf(code)
+	switch (code) {
+		case HOUSE.walls:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 3, 'treachery', name, { onFail: [{ k: 'houseWallsFail', inv: i.idx }] }))
+			return true
+		case HOUSE.pulled:
+			g.encDiscard.push(code)
+			if (!g.enemies.some((e) => e.site)) {
+				surge()
+				return true
+			}
+			now(g, testStep(g, i, 'c', 4, 'treachery', name, { onFail: [{ k: 'housePulledFail', inv: i.idx }] }))
+			return true
+		case HOUSE.whispers:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'houseWhispers', inv: i.idx }] }))
+			return true
+		case HOUSE.mutations:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', Math.max(0, 5 - i.horror), 'treachery', name, { onFail: [{ k: 'houseMutations', inv: i.idx }] }))
+			return true
+		case HOUSE.enervation:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'c', Math.max(0, 5 - i.damage), 'treachery', name, { onFail: [{ k: 'houseEnervation', inv: i.idx }] }))
+			return true
+		case HOUSE.downpour:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'i', 3, 'treachery', name, { onFail: [{ k: 'houseDownpour', inv: i.idx }] }))
+			return true
+		case HOUSE.desiccation:
+			h.desiccation++
+			say(g, `Desiccation: as an additional cost to play a card, an investigator must take ${h.desiccation} damage.`)
+			return true
+		case HOUSE.rot: {
+			const items = i.play.filter((c) => hasTrait(c.code, 'item') && PCARDS[c.code]?.type === 'asset' && !blanked(g, c.uid))
+			if (!items.length) {
+				g.encDiscard.push(code)
+				surge()
+				return true
+			}
+			if (items.length === 1) {
+				now(g, { k: 'houseRotPick', inv: i.idx, choice: String(items[0].uid) })
+				return true
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Fungal Rot: attach it to an Item asset you control', options: items.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'houseRotPick' }
+			return true
+		}
+		case HOUSE.fire: {
+			const free = g.locs.filter((x) => !h.attached.some((a) => a.code === HOUSE.fire && a.loc === x.id))
+			if (!free.length) {
+				g.encDiscard.push(code)
+				return true
+			}
+			const burning = h.attached.filter((a) => a.code === HOUSE.fire).map((a) => a.loc)
+			const spread = free.filter((x) => burning.some((b) => connected(g, b).includes(x.id)))
+			const at = nearest(g, i.loc, (spread.length ? spread : free).map((x) => x.id))[0]
+			h.attached.push({ uid: g.uid++, code, loc: at })
+			say(g, `Fire! Flames spread to the ${nameOf(loc(g, at)!.code)}.`)
+			return true
+		}
+		case HOUSE.locked: {
+			const free = g.locs.filter((x) => !h.attached.some((a) => a.code === HOUSE.locked && a.loc === x.id))
+			if (!free.length) {
+				g.encDiscard.push(code)
+				return true
+			}
+			const most = Math.max(...free.map((x) => x.clues))
+			const at = nearest(g, i.loc, free.filter((x) => x.clues === most).map((x) => x.id))[0]
+			h.attached.push({ uid: g.uid++, code, loc: at })
+			say(g, `A door slams shut and locks: the ${nameOf(loc(g, at)!.code)} cannot be investigated.`)
+			return true
+		}
+	}
+	void l
+	return false
+}
+
+function discardRandom(g: Game, i: Investigator, n: number, src: string) {
+	for (let k = 0; k < n && i.hand.length; k++) {
+		const c = i.hand[pick(i.hand.length, rng(g))]
+		discardFromHand(g, i, c)
+		say(g, `${src}: ${i.name} discards ${nameOf(c.code)} at random.`)
+	}
+}
+
+// ---------------------------------------------------------------- end of round, the end
+function houseRoundEnds(g: Game) {
+	const h = g.house!
+	h.used = h.used.filter((u) => !u.endsWith('@round'))
+	const steps: Step[] = []
+	// Fire!: each card with health at this location takes 1 direct damage
+	for (const f of h.attached.filter((a) => a.code === HOUSE.fire)) {
+		const l = loc(g, f.loc)
+		if (!l) continue
+		say(g, `The fire in the ${nameOf(l.code)} burns on.`)
+		for (const x of active(g).filter((x) => x.loc === l.id)) {
+			steps.push({ k: 'damage', inv: x.idx, dmg: 1, hor: 0, direct: true, src: 'Fire!' })
+			for (const c of x.play.filter((c) => (PCARDS[c.code]?.hp ?? 0) > 0)) c.damage++
+			for (const a of h.allies.filter((a) => a.owner === x.idx)) steps.push({ k: 'houseHurtResident', code: a.code, d: 1, h: 0 })
+		}
+		for (const r of g.vale!.residents.filter((r) => r.loc === l.id)) steps.push({ k: 'houseHurtResident', code: r.code, d: 1, h: 0 })
+		for (const e of g.enemies.filter((e) => e.loc === l.id)) steps.push({ k: 'houseBurn', enemy: e.uid })
+	}
+	allyCheck(g)
+	// Desiccation: discard 1 copy at the end of the round
+	if (h.desiccation > 0) {
+		h.desiccation--
+		g.encDiscard.push(HOUSE.desiccation)
+		say(g, 'One Desiccation dries up and is discarded.')
+	}
+	steps.push({ k: 'houseObjective' })
+	now(g, ...steps)
+}
+
+function houseEnding(g: Game, res: string) {
+	const h = g.house!
+	const log: string[] = [...h.notes]
+	let bonus = h.xp
+	if (h.xp) log.push(`The codex earned each investigator ${h.xp} bonus experience.`)
+	const seals = houseSeals(g)
+	log.push(`Seals in play: ${seals}.`)
+	if (seals >= 8) (bonus += 1), log.push('8 or more seals: each investigator earns 1 bonus experience.')
+	if (seals >= 10) (bonus += 1), log.push('10 or more seals: each investigator earns 1 additional experience.')
+	log.push(`Enemy-locations in the victory display: ${h.defeated}.`)
+	if (h.defeated >= 8) (bonus += 1), log.push('8 or more enemy-locations in the victory display: each investigator earns 1 bonus experience.')
+	if (h.defeated >= 10) (bonus += 1), log.push('10 or more: each investigator earns 1 additional experience.')
+	log.push('Areas surveyed: Hemlock House.')
+	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: bonus, log }
+	g.prompt = null
+	g.steps = []
+	return res
+}
+
+// ---------------------------------------------------------------- the scenario's steps
+function houseStep(g: Game, s: Step) {
+	const h = g.house!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'houseAsk':
+			if (s.p.kind === 'choose' && !s.p.options.length) return
+			g.prompt = s.p
+			return
+		case 'houseMythosEnds':
+			if (g.agenda.stage >= 2) return predation(g)
+			return
+		case 'housePredation':
+			return predation(g)
+		case 'houseEnemyEnds':
+			for (const uid of h.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			h.massive = []
+			return
+		case 'houseRoundEnds':
+			return houseRoundEnds(g)
+		case 'houseObjective':
+			// Strange Infestation: at the end of the round, 7 locations sealed and/or in the victory display
+			if (g.act.stage === 1 && !g.over && g.locs.filter((l) => l.seal).length + h.defeated >= 7) now(g, { k: 'advanceAct' })
+			return
+		case 'houseFlipPick': {
+			const l = loc(g, s.choice)
+			if (l) flipToEnemy(g, l)
+			return
+		}
+		case 'houseActPick':
+			return houseActTwo(g, s.choice === 'against' ? 'against' : 'heart')
+		case 'housePlacePick':
+			return housePlace(g, s.choice, s.data)
+		case 'houseAfterAttack': {
+			// The Heart of the House: after an enemy-location attacks you, move (one location at a time) to Shapeless Cellar
+			const x = g.invs[s.inv]
+			const cellar = g.locs.find((l) => l.code === HOUSE.cellar)
+			if (!cellar || isOut(x) || h.act2 !== 'heart' || g.act.stage !== 2 || x.loc === cellar.id) return
+			say(g, `The house swallows ${x.name}, dragging them down toward the Shapeless Cellar!`)
+			return walk(g, x, cellar.id)
+		}
+		case 'houseBurn': {
+			const e = enemy(g, s.enemy)
+			const by = g.invs[g.lead] && !isOut(g.invs[g.lead]) ? g.invs[g.lead] : active(g)[0] ?? g.invs[0]
+			if (e) hitEnemy(g, by, e.uid, 1, 'enc')
+			return
+		}
+		case 'houseHurtResident':
+			return houseHurt(g, s.code, s.d, s.h)
+		case 'houseBedroom':
+			if (s.choice === 'draw') {
+				drawPlayer(g, i!, 1)
+				return say(g, `${i!.name} draws 1 card.`)
+			}
+			if (s.choice === 'gain') {
+				i!.resources += 2
+				return say(g, `${i!.name} gains 2 resources.`)
+			}
+			return
+		case 'houseParlorPick': {
+			const e = enemy(g, Number(s.choice))
+			if (!e) return
+			hitEnemy(g, i!, e.uid, 2, 'enc')
+			if (!enemy(g, e.uid)) return
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: `Parlor: test Intellect (4) to deal 1 more damage to ${nameOf(e.code)}?`,
+				options: [{ id: 'yes', label: `Test Intellect (${skillValue(g, i!, 'i')}) vs 4` }], then: 'houseParlorTest', data: e.uid, optional: true,
+			}
+			return
+		}
+		case 'houseParlorTest':
+			if (s.choice !== 'yes') return
+			return now(g, testStep(g, i!, 'i', 4, 'other', 'Parlor', { onWin: [{ k: 'houseHit', inv: i!.idx, enemy: s.data, n: 1 }] }))
+		case 'houseHit':
+			return hitEnemy(g, i!, s.enemy, s.n, 'enc')
+		case 'houseUnattach': {
+			const a = h.attached.find((x) => x.uid === s.uid)
+			if (!a) return
+			h.attached = h.attached.filter((x) => x !== a)
+			g.encDiscard.push(a.code)
+			return say(g, a.code === HOUSE.fire ? 'The fire is put out.' : 'The Locked Door gives way.')
+		}
+		case 'houseLockedTest':
+			return now(g, testStep(g, i!, s.choice as Skill, 4, 'other', 'Locked Door', { onWin: [{ k: 'houseUnattach', uid: s.data }] }))
+		case 'housePassage':
+			if (s.choice === 'skip') return
+			h.passages.push(s.choice)
+			return say(g, `A secret passage behind the bookshelves leads to the ${nameOf(loc(g, s.choice)!.code)} (a horror token marks it).`)
+		case 'houseDiscardRandom':
+			if (i && !isOut(i) && s.n > 0) discardRandom(g, i, s.n, s.src)
+			return
+		case 'houseCellarGone': {
+			const l = loc(g, s.loc)
+			if (l && l.clues === 0) houseRemoveLoc(g, l)
+			return
+		}
+		case 'houseExhaustSite': {
+			const e = g.enemies.find((e) => e.site && e.site === i!.loc)
+			if (e && !e.exhausted) {
+				e.exhausted = true
+				say(g, `The cultist token: the ${nameOf(e.code)} exhausts.`)
+			}
+			return
+		}
+		case 'houseHealSite': {
+			const sites = g.enemies.filter((e) => e.site && e.damage > 0)
+			const at = nearest(g, i!.loc, sites.map((e) => e.site!))[0]
+			const e = sites.find((x) => x.site === at)
+			if (e) {
+				e.damage = Math.max(0, e.damage - s.n)
+				say(g, `The tablet token: the ${nameOf(e.code)} heals ${s.n} damage.`)
+			}
+			return
+		}
+		case 'houseElderToPred': {
+			const at = g.bag.indexOf('elder_thing')
+			if (at < 0) return
+			g.bag.splice(at, 1)
+			h.pred.push('elder_thing')
+			return say(g, 'The elder thing token goes into the predation bag.')
+		}
+		case 'houseWallsFail': {
+			const l = loc(g, i!.loc)
+			if (!l) return
+			if (isLiving(l)) return now(g, { k: 'damage', inv: i!.idx, dmg: 1, hor: 1, direct: false, src: 'Out of the Walls' })
+			if (!l.seal) return flipToEnemy(g, l)
+			return discardRandom(g, i!, 1, 'Out of the Walls')
+		}
+		case 'housePulledFail': {
+			const sites = g.enemies.filter((e) => e.site).map((e) => e.site!)
+			const near = nearest(g, i!.loc, sites)
+			const by = g.test?.by ?? 1
+			if (!near.length) return
+			if (near.length === 1) return now(g, { k: 'housePulledTo', inv: i!.idx, choice: near[0], data: by })
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Pulled In: which enemy-location drags you in?', options: near.map((id) => ({ id, label: nameOf(loc(g, id)!.code), code: loc(g, id)!.code })), then: 'housePulledTo', data: by }
+			return
+		}
+		case 'housePulledTo': {
+			const l = loc(g, s.choice)
+			if (!l || isOut(i!)) return
+			say(g, `Tentacles drag ${i!.name} toward the ${nameOf(l.code)}!`)
+			walk(g, i!, l.id)
+			const e = siteEnemy(g, l)
+			if (e && (s.data ?? 0) >= 4) now(g, { k: 'attack', enemy: e.uid, inv: i!.idx, exhaust: false, force: true })
+			return
+		}
+		case 'houseWhispers':
+			return now(g, { k: 'houseWhispersAsk', inv: i!.idx, n: g.test?.by ?? 1 })
+		case 'houseWhispersAsk': {
+			if (!i || isOut(i) || s.n < 1) return
+			const opts: Option[] = []
+			for (const c of i.play) {
+				const pc = PCARDS[c.code]
+				if ((pc?.hp ?? 0) > c.damage) opts.push({ id: `d:${c.uid}`, label: `1 damage on ${pc.name}`, code: c.code })
+				if ((pc?.san ?? 0) > c.horror) opts.push({ id: `h:${c.uid}`, label: `1 horror on ${pc.name}`, code: c.code })
+			}
+			if (i.hand.length) opts.push({ id: 'discard', label: 'Discard 1 card at random from your hand' })
+			if (!opts.length) return say(g, `Alien Whispers: ${i.name} has nothing left to give.`)
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Alien Whispers: ${s.n} to go — choose one`, options: opts, then: 'houseWhispersPick', data: s.n }
+			return
+		}
+		case 'houseWhispersPick': {
+			const c = String(s.choice)
+			if (c === 'discard') discardRandom(g, i!, 1, 'Alien Whispers')
+			else {
+				const a = i!.play.find((x) => x.uid === Number(c.slice(2)))
+				if (a) {
+					if (c.startsWith('d:')) a.damage++
+					else a.horror++
+					say(g, `Alien Whispers: ${nameOf(a.code)} takes 1 ${c.startsWith('d:') ? 'damage' : 'horror'}.`)
+					allyCheck(g)
+				}
+			}
+			return now(g, { k: 'houseWhispersAsk', inv: i!.idx, n: s.data - 1 })
+		}
+		case 'houseMutations':
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Strange Mutations: you must choose',
+				options: [
+					{ id: 'horror', label: 'Take 2 horror' },
+					{ id: 'discard', label: 'Discard 2 cards at random from your hand', disabled: !i!.hand.length },
+				],
+				then: 'houseMutationsPick',
+			}
+			return
+		case 'houseMutationsPick':
+			if (s.choice === 'discard') return discardRandom(g, i!, 2, 'Strange Mutations')
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 2, direct: false, src: 'Strange Mutations' })
+		case 'houseEnervation': {
+			const costs = i!.hand.map((c) => PCARDS[c.code]?.cost ?? -1)
+			const top = Math.max(-1, ...costs)
+			const tied = top >= 0 ? i!.hand.filter((c) => (PCARDS[c.code]?.cost ?? -1) === top) : []
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Enervation: take 2 damage, or discard the card with the highest printed cost in your hand',
+				options: [{ id: 'damage', label: 'Take 2 damage' }, ...tied.map((c) => ({ id: String(c.uid), label: `Discard ${nameOf(c.code)} (cost ${top})`, code: c.code }))],
+				then: 'houseEnervationPick',
+			}
+			return
+		}
+		case 'houseEnervationPick': {
+			if (s.choice === 'damage') return now(g, { k: 'damage', inv: i!.idx, dmg: 2, hor: 0, direct: false, src: 'Enervation' })
+			const c = i!.hand.find((x) => x.uid === Number(s.choice))
+			if (c) {
+				discardFromHand(g, i!, c)
+				say(g, `Enervation: ${i!.name} discards ${nameOf(c.code)}.`)
+			}
+			return
+		}
+		case 'houseDownpour':
+			return now(g, { k: 'houseDownpourAsk', inv: i!.idx, n: g.test?.by ?? 1 })
+		case 'houseDownpourAsk':
+			if (!i || isOut(i) || s.n < 1) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Downpour: ${s.n} to go — choose one`,
+				options: [
+					{ id: 'action', label: g.active === i.idx ? 'Lose 1 action' : 'Lose 1 action (from your next turn)' },
+					{ id: 'clue', label: 'Place 1 of your clues on your location', disabled: i.clues < 1 },
+				],
+				then: 'houseDownpourPick', data: s.n,
+			}
+			return
+		case 'houseDownpourPick': {
+			const l = loc(g, i!.loc)
+			if (s.choice === 'clue' && i!.clues > 0 && l) {
+				i!.clues--
+				l.clues++
+				say(g, `Downpour: ${i!.name} places 1 clue on their location.`)
+			} else if (g.active === i!.idx && g.phase === 'investigation') {
+				i!.actions = Math.max(0, i!.actions - 1)
+				say(g, `Downpour: ${i!.name} loses 1 action.`)
+			} else {
+				h.lose[i!.idx] = (h.lose[i!.idx] ?? 0) + 1
+				say(g, `Downpour: ${i!.name} will lose 1 action on their next turn.`)
+			}
+			return now(g, { k: 'houseDownpourAsk', inv: i!.idx, n: s.data - 1 })
+		}
+		case 'houseRotPick': {
+			const a = i!.play.find((x) => x.uid === Number(s.choice))
+			if (!a) return
+			const t = threatCard(g, HOUSE.rot, i!.idx)
+			i!.threat.push(t)
+			h.rot.push({ uid: t.uid, asset: a.uid })
+			return say(g, `Fungal Rot spreads over ${nameOf(a.code)}: its text box is blank.`)
+		}
+		case 'houseRotGone': {
+			const t = i!.threat.find((x) => x.uid === s.uid)
+			if (!t) return
+			i!.threat = i!.threat.filter((x) => x !== t)
+			h.rot = h.rot.filter((r) => r.uid !== s.uid)
+			g.encDiscard.push(t.code)
+			return say(g, 'The Fungal Rot is scraped away.')
+		}
+		case 'houseShadow': {
+			const e = enemy(g, s.enemy)
+			if (!e || e.exhausted || isOut(i!) || e.loc !== i!.loc) return
+			e.engaged = i!.idx
+			say(g, `${nameOf(e.code)} lunges at ${i!.name} as the cards fall!`)
+			return now(g, { k: 'attack', enemy: e.uid, inv: i!.idx, exhaust: false, force: true })
+		}
+		case 'houseSigma': {
+			h.codex.push('sigma')
+			const S = GUIDE.hemlock_house?.story ?? {}
+			notice(g, { kind: 'notice', style: 'story', title: 'Codex Σ: The Argument', story: 'codex_sigma_story', code: VALE.judith })
+			now(g, {
+				k: 'houseAsk',
+				p: {
+					kind: 'choose', inv: i!.idx, title: strip(S.codex_sigma_decision?.text) || 'You must decide (choose one)',
+					options: [
+						{ id: 'judith', label: '“Judith is right. There’s nothing here to salvage.”', code: VALE.judith },
+						{ id: 'william', label: '“It is William’s home. We should respect his wishes.”', code: VALE.william },
+					],
+					then: 'houseSigmaPick',
+				},
+			})
+			return
+		}
+		case 'houseSigmaPick': {
+			const S = GUIDE.hemlock_house?.story ?? {}
+			const judith = s.choice === 'judith'
+			const loser = judith ? VALE.william : VALE.judith
+			const winner = judith ? 'judith' : 'william'
+			notice(g, { kind: 'notice', style: 'story', title: 'Codex Σ: The Argument', story: judith ? 'argument_2' : 'argument_3', code: loser, text: S[judith ? 'judith_wins_effects' : 'william_wins_effects']?.text })
+			removeResident(g, loser)
+			say(g, `${nameOf(loser)} leaves the house (removed from the game).`)
+			h.codex.push(judith ? 'c4' : 'c7')
+			if (h.codex.includes(judith ? 'c7asked' : 'c4asked')) h.codex.push(judith ? 'c7' : 'c4')
+			relChange(g, winner, 1)
+			h.notes.push(judith ? 'Codex Σ: you sided with Judith — increase Judith Park’s Relationship Level.' : 'Codex Σ: you sided with William — increase William Hemlock’s Relationship Level.')
+			h.xp += 1
+			say(g, 'Each investigator earns 1 bonus experience.')
+			now(g, ...rotate(g).map((x): Step => ({ k: 'houseMayDraw', inv: x.idx })))
+			return
+		}
+		case 'houseMayDraw':
+			if (!i || isOut(i)) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: `${i.name} may draw 1 card`, options: [{ id: 'draw', label: 'Draw 1 card' }], then: 'houseBedroom', optional: true }
+			return
+		case 'houseTheta': {
+			if (h.codex.includes('theta')) return
+			h.codex.push('theta')
+			const S = GUIDE.hemlock_house?.story ?? {}
+			notice(g, { kind: 'notice', style: 'story', title: 'Codex Θ: Dr. Rosa Marquez', story: 'codex_theta_story', code: HOUSE.rosa, text: S.codex_theta_effects?.text })
+			drawPlayer(g, i!, 3)
+			const sites = g.enemies.filter((e) => e.site)
+			if (!sites.length) return
+			later(g, { k: 'houseAsk', p: { kind: 'choose', inv: i!.idx, title: `Codex Θ: deal ${players(g)} damage to an enemy-location`, options: sites.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), then: 'houseThetaPick' } })
+			return
+		}
+		case 'houseThetaPick':
+			return hitEnemy(g, i!, Number(s.choice), players(g), 'enc')
+	}
 }

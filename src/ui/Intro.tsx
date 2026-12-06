@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
-import { HOLLOW, PIT, ROCK, VALE, type Game } from '../engine/engine'
+import { HOLLOW, HOUSE, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { useStageWidth } from './Stage'
 
@@ -20,13 +20,16 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	// the Western Woods by night: fungus-light, and something huge glowing between the trees
 	const woods = game.scenario === 'the_twisted_hollow'
 	// Day Two: the Vale under a grey sky, rain coming down
-	const rain = game.scenario === 'dawn_of_the_second_day'
-	const glow = woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
-	const bg = woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
-	const face = woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
+	// Hemlock House on Day Two: rain on a crooked manor, and the bedroom that isn't empty
+	const house = game.scenario === 'hemlock_house'
+	const rain = game.scenario === 'dawn_of_the_second_day' || house
+	const glow = house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
+	const bg = house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
+	const face = house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
+	const intro = house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
+			<Art code={bg} back={woods} crop={vale ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
 			{rain && (
 				<div className="rain" aria-hidden>
@@ -72,13 +75,19 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 					width: 170,
 					height: 170,
 					borderRadius: 10,
-					border: `3px solid ${woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
-					boxShadow: woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					border: `3px solid ${house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
+					boxShadow: house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
 					overflow: 'hidden',
 					opacity: step === 0 ? 1 : 0.4,
 				}}
 			>
-				<Art code={face} crop={mine || woods ? CROP.enemy : vale ? CROP.asset : undefined} className={woods ? 'creep enemy' : undefined} style={{ width: '100%', height: '100%' }} />
+				{house ? (
+					<div className="creep enemy" style={{ position: 'absolute', inset: 0 }}>
+						<Art code={face} crop={[0.1, 0.13, 0.8, 0.5]} style={{ width: '100%', height: '100%' }} />
+					</div>
+				) : (
+					<Art code={face} crop={mine || woods ? CROP.enemy : vale ? CROP.asset : undefined} className={woods ? 'creep enemy' : undefined} style={{ width: '100%', height: '100%' }} />
+				)}
 			</div>
 			{game.invs.map((inv, k) => (
 				<div
@@ -130,7 +139,7 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 						</div>
 						<div className="body scroll" style={{ flex: 1, overflowY: 'auto' }}>
 							{step === 1 ? (
-								<div className="story">{strip(guide.story.intro?.text)}</div>
+								<div className="story" style={{ whiteSpace: 'pre-line' }}>{strip(intro)}</div>
 							) : (
 								<div className="story" style={{ fontSize: 15.5 }}>
 									{scenarioRules(game.scenario).map((s, k) => {

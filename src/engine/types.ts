@@ -69,6 +69,8 @@ export interface Location {
 	y: number
 	/** Written in Rock: resources on the location, as scraps */
 	scrap?: number
+	/** Hemlock House: resources on the location, as seals */
+	seal?: number
 }
 
 export interface Enemy {
@@ -80,6 +82,8 @@ export interface Enemy {
 	engaged: number | null
 	loc: string | null
 	keys: Key[]
+	/** Hemlock House: an enemy-location — the enemy is this location (by id) and never moves */
+	site?: string
 }
 
 /** One piece of work for the engine. Data only, so games can be saved. */
@@ -253,11 +257,56 @@ export interface DawnState {
 	fatigue: [string, string][]
 }
 
+/** Hemlock House: the Predatory House, seals, the residents and the house's attachments. */
+export interface HouseState {
+	/** the predation bag (after agenda 1 advances) and the tokens set aside from it */
+	pred: string[]
+	predAside: string[]
+	bagMade: boolean
+	/** act 2: The Heart of the House or Against the House */
+	act2?: 'heart' | 'against'
+	/** residents under an investigator's control (William Hemlock, Judith Park) */
+	allies: { code: string; owner: number }[]
+	/** damage and horror on resident story assets (by code) */
+	hurt: Record<string, { d: number; h: number }>
+	/** residents removed from the game or set aside */
+	aside: string[]
+	/** Judith's extra fight action, used this turn (by investigator) */
+	extra: Record<number, string[]>
+	/** Massive enemies that attacked this enemy phase (they exhaust when the phase's attacks are done) */
+	massive: number[]
+	/** codex entries read and markers ('c4', 'c4asked', 'c7', 'c7asked', 'sigma', 'theta', 'c6', 'c8') */
+	codex: string[]
+	/** Fire! and Locked Door attached to locations */
+	attached: { uid: number; code: string; loc: string }[]
+	/** Fungal Rot (in a threat area) attached to an asset (uid) */
+	rot: { uid: number; asset: number }[]
+	/** copies of Desiccation next to the agenda deck */
+	desiccation: number
+	/** locations with a secret passage (a horror token) and the Libraries that found one */
+	passages: string[]
+	libraries: string[]
+	/** enemy-locations defeated (in the victory display) */
+	defeated: number
+	/** limits: 'parlor@round', 'wash<id>@turn', 'foyer@turn', 'desic@round' */
+	used: string[]
+	/** actions to lose at the start of an investigator's next turn (Downpour in the mythos phase) */
+	lose: Record<number, number>
+	/** campaign log lines recorded during the scenario */
+	notes: string[]
+	/** bonus experience each investigator has earned */
+	xp: number
+	/** codex 6: cancel the next predation */
+	cancelPred?: boolean
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house'
+	/** Hemlock House (Day 2 survey) */
+	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */
 	dawn?: DawnState
 	/** Written in Rock */

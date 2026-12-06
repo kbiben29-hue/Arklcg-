@@ -74,7 +74,7 @@ export interface PCard {
 export interface ECard {
 	code: string
 	name: string
-	type: 'scenario' | 'act' | 'agenda' | 'location' | 'enemy' | 'treachery' | 'asset' | 'story' | 'key'
+	type: 'scenario' | 'act' | 'agenda' | 'location' | 'enemy' | 'enemy_location' | 'treachery' | 'asset' | 'story' | 'key'
 	set: string
 	qty: number
 	sub?: string
@@ -195,6 +195,20 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$codex_rule'],
 			F.rules['$residents_rule'],
 		].filter((x): x is Story => !!x)
+	if (scenario === 'hemlock_house')
+		return [
+			{ title: 'Day Two', text: 'This survey takes place during the Day, on Day 2. Your hand from Dawn of the Second Day is your opening hand (no mulligan); you keep the asset, resources and clues you chose. Each investigator begins with damage and horror equal to their physical and mental trauma, in the Foyer.' },
+			{ title: 'The House', text: 'Hemlock House has four floors of rooms in three columns (and, later, a Cellar: floor 0). ' + (FHV.rules['$location_adjacency_rule'] as Story | undefined)?.text, bullets: story.setup_locations?.bullets?.slice(-1) },
+			{ title: 'Seals', text: 'The act\'s ➤ ability: if your room is unsealed and Dormant, the investigators in it spend 1 clue per investigator, as a group, to place a seal on it. Strange Infestation advances at the end of a round when 7 rooms are sealed and/or in the victory display.' },
+			{ title: story.enemy_locations_rule?.title ?? 'Enemy-Locations', text: story.enemy_locations_rule?.text, bullets: [...(story.enemy_locations_rule?.bullets ?? []), 'Enemy-locations here are Massive (engaged with everyone in them, they never move) and cannot make attacks of opportunity.'] },
+			{ title: 'Sealed Locations', text: story.sealed_locations?.text, bullets: story.sealed_locations?.bullets },
+			{ title: 'Defeated Locations', text: story.defeated_locations?.text, bullets: story.defeated_locations?.bullets },
+			{ title: 'The Predatory House', text: 'When the house wakes (agenda 1b), the predation bag is made: cultist, cultist, tablet and elder thing. A predation test draws one token — cultist: set aside; tablet: each enemy-location attacks each investigator in it (or the lead draws an encounter card), then every token goes back; elder thing: set aside, and the unsealed Dormant room nearest to the lead investigator comes alive. Agendas 2 and 3 make a predation test when the mythos phase ends, and their ⚡ ability lets you wake your own room by placing 1 clue per investigator on it or removing its seal.' },
+			{ title: 'Fire!', text: story.fire_treacheries?.text?.replace(/<[^>]+>/g, '') + ' Dark and Stormy (agenda 2b) sets the leftmost room on the highest floor alight and shuffles the other Fire! into the encounter deck. At the end of each round, each card with health in a burning room takes 1 direct damage.' },
+			F.rules['$codex_rule'],
+			F.rules['$residents_rule'],
+			{ title: 'William and Judith', text: 'William Hemlock waits on the 4th floor (Parley: test Intellect 2, codex 4); Judith Park in the Parlor if she is in your campaign log (Parley: spend 2 resources, codex 7). Take control of one, bring them together, and read codex Σ: The Argument.' },
+		].filter((x): x is Story => !!x?.text)
 	if (scenario === 'the_twisted_hollow')
 		return [
 			{ title: 'Night One', text: 'This scenario takes place at Night: text after (Night) on the encounter cards is active, text after (Day) is not. Each investigator begins with damage and horror equal to their physical and mental trauma.' },

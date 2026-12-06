@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, and the prelude Dawn of the Second Day, so far). The home screen
+of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -65,6 +65,21 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   (bertie_was_rescued) / R2. Gnawing Hunger is `i.physical` (trauma at the end). The Hemlock Curse (`HEMLOCK_CURSE` in
   data.ts, a hidden skill weakness in PCARDS) is rules everywhere: `iconsFor` negative, `curseFailed` (hand discarded),
   `curseTurnEnd` (random discard). In the Vale preludes every drawn weakness is cancelled (`drawPlayer`).
+  Hemlock House (Day 2 survey) is the very last section (`isHouse(g)`, `HOUSE` codes, `g.house`). Rooms are a grid:
+  x = column (0–2), y = 4 − floor (`floorOf`; the Cellar is y 4 / floor 0); `houseConnected` = adjacency + Library
+  secret passages (`passages`). Seals are `l.seal`. An enemy-location is the location with its code + 'b' (`isLiving`)
+  plus an Enemy with `site` = the location id (`siteEnemy`): Massive (`massive` covers g.house), no attacks of
+  opportunity (`spendAction` skips "Cannot make attacks of opportunity"), never moves with you; `LIVING_HP` adds the per
+  investigator health. `flipToEnemy` runs the "when revealed" effects; `houseRemoveLoc` (defeated → victory display,
+  `h.defeated`++, the column slides down, everything there moves to the room that slid in or a chosen neighbour, an
+  empty middle column pulls the left one over). `predation` (bag made by agenda 1b: cultist ×2, tablet, elder thing;
+  `pred`/`predAside`), `nearestToMost`/`flipOne`, `houseAgenda` (The Living House, Dark and Stormy — Fire! on the
+  leftmost top room —, The Walls Close In), `houseAct` (→ `act2` 'heart' with the Shapeless Cellar, or 'against'; a
+  tie asks), `houseLocAbilities` (seal, the agenda's ⚡ wake-your-room, Washroom, Parlor, Foyer move/resign, Fire!,
+  Locked Door), `houseTreachery`, `houseToken`/`houseTokenAfter`/`houseFailed` (Retaliate, the Cellar), the residents
+  (`allies`, `houseParleyOpen`, `reunited`, `houseCodex` 4/7 → Σ, Θ with Rosa), `houseEnding` (seal / victory bonus XP).
+  Fungal Rot blanks an asset (`blanked`), Desiccation is a damage cost on `play`, Downpour outside your turn is `h.lose`.
+  Steps named `house*` go to `houseStep`.
   `evening.ts` is The First Evening (no table, no engine Game): `eveStart(log)`/`eveAnswer(e, id)` step through pages
   (`story` = a guide story id, `choose` = options, residents' cards as `code`), each investigator decides to eat,
   then picks a different seat (codex Θ Δ Σ Ω Γ Π; a lone investigator picks two, Π not first); the branches read
@@ -95,8 +110,11 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   Hollow (step `the_twisted_hollow`); its end screen saves trauma, XP (the evening's locked XP unlocked), flags and
   step `dawn_of_the_second_day` (and offers to start it); Dawn's end screen (`DawnEnd`) saves rel, the bag (`added`,
   `removed` — fatigue), whole decks (curse, doll, gifts gone), carry, `xpLocked` (+ the prelude's bonus XP), flags,
-  notes, trauma, `day: 2`, and `nextSurvey`/`step` = the day survey picked (none of them built yet); it keeps the log
-  as it was before in `before`, so a reload doesn't count the prelude twice. The home screen offers whichever is next. `loadValeLog` fills in flags/step
+  notes, trauma, `day: 2`, and `nextSurvey`/`step` = the day survey picked; it keeps the log as it was before in
+  `before`, so a reload doesn't count the prelude twice. Picking Hemlock House offers "Hemlock House →"
+  (`startHouse` in App.tsx: carry, decks, flags, trauma, removed). Hemlock House's end screen (`HouseEnd`) saves rel,
+  the bag, areas + `hemlock_house`, xp (+ xpLocked unlocked), notes, trauma, and step `the_second_evening` (not built
+  yet). The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
@@ -105,7 +123,11 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   Dark tiles are dimmed (`.loc.dark`), the lantern casts `.lantern-glow`, fireflies drift, and the `forest` ambience
   plays (crickets, owl, twigs, rustles, wolves, the bear's `wheeze`). Day Two rains (`.rain` streaks, the `rain`
   ambience: hiss and roof drumming, `patter`, `drip`, far `thunder`, the children's `lilt`, the effigy's `mirrors`);
-  flipping the act thunders. The rail maze is drawn as compact art tiles with SVG track stubs.
+  flipping the act thunders. The rail maze is drawn as compact art tiles with SVG track stubs. Hemlock House is drawn as
+  art tiles in its fixed 3×4 shape with floor labels; Living rooms breathe with a red glow and a health badge (tap your
+  room to fight/evade it), seals are red wax tokens, fire flickers on the tile, passages are violet dotted lines; the
+  Day Two marker opens the predation bag; `house` ambience (storm on the roof, the house breathing, creaks, scratching,
+  slithering, groans) and `groan`/`hammer`/`collapse`/`scratch`/`slither` effects; a `Storm` vignette with lightning.
 
 ## Hard rules
 
@@ -117,9 +139,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale, next: the Day 2 survey chosen at Dawn's end (`log.step`/`nextSurvey`: hemlock_house, the_silent_heath,
-   the_lost_sister, the_thing_in_the_depths — use `carry`, `removed`, `curse_opening:<code>` flags put The Hemlock
-   Curse in that opening hand), and a Spend XP step between scenarios (the log has `xp`, spendable, and `xpLocked`).
+0. Hemlock Vale, next: The Second Evening (`the_second_evening`, after Hemlock House); the other Day 2 surveys chosen at
+   Dawn's end (the_silent_heath, the_lost_sister, the_thing_in_the_depths — use `carry`, `removed`, `curse_opening:<code>`
+   like `setupHouse`); Hemlock House by Day 1/3 and by night (Gideon, Little Sylvie, Theo, Judith remodeling, v.I
+   agenda, Bedroom start) isn't built; and a Spend XP step between scenarios (the log has `xp`, spendable, and `xpLocked`).
    Day 1's act (The Brilliance) can't be flipped yet. Residents under control don't
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex

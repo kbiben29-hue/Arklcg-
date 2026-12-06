@@ -62,6 +62,14 @@ export function botMove(g: Game, r: () => number): Intent {
 				const other = la.filter((x) => x.what !== 'resign' && (!x.action || i.actions > 0))
 				if (other.length && r() < 0.25) return { t: 'loc', loc: l.id, what: other[Math.floor(r() * other.length)].what }
 			}
+			// Hemlock House: seal rooms when the clues are there; now and then use a room or the agenda; flee late
+			if (g.house) {
+				const seal = la.find((x) => x.what === 'seal')
+				if (seal && r() < 0.85) return { t: 'loc', loc: l.id, what: 'seal' }
+				const other = la.filter((x) => x.what !== 'resign' && x.what !== 'seal' && (!x.action || i.actions > 0))
+				if (other.length && r() < 0.15) return { t: 'loc', loc: l.id, what: other[Math.floor(r() * other.length)].what }
+				if (g.agenda.stage === 3 && la.some((x) => x.what === 'resign') && r() < 0.3) return { t: 'loc', loc: l.id, what: 'resign' }
+			}
 			const vale = la.filter((x) => !x.action || i.actions > 0)
 			if (g.rock && g.act.stage === 2) {
 				// ride the cart: investigate for clues, sometimes reshape the maze
@@ -70,7 +78,7 @@ export function botMove(g: Game, r: () => number): Intent {
 				if (r() < 0.5) return { t: 'investigate' }
 				return r() < 0.5 ? { t: 'draw' } : { t: 'endTurn' }
 			}
-			if (g.vale && !g.hollow && vale.length && r() < 0.6) return { t: 'loc', loc: l.id, what: vale[Math.floor(r() * vale.length)].what }
+			if (g.vale && !g.hollow && !g.house && vale.length && r() < 0.6) return { t: 'loc', loc: l.id, what: vale[Math.floor(r() * vale.length)].what }
 			const engaged = g.enemies.filter((e) => e.engaged === i.idx)
 			if (engaged.length && r() < 0.8) return r() < 0.6 ? { t: 'fight', enemy: engaged[0].uid } : { t: 'evade', enemy: engaged[0].uid }
 			const ft = fightTargets(g, i)

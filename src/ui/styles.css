@@ -1078,3 +1078,153 @@ input.search:focus {
 		top: 30%;
 	}
 }
+
+/* ---------------------------------------------------------------- Hemlock House */
+.creep.enemy_location > * {
+	animation: loom 7s cubic-bezier(0.3, 0, 0.2, 1) forwards;
+}
+.creep.enemy_location::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: radial-gradient(ellipse at 50% 45%, transparent 30%, #031008d0 100%);
+	animation: lurk 4s ease-in-out infinite alternate;
+}
+/* a room that has come alive: it breathes, with a sickly green-red glow */
+.loc.living {
+	animation: breathe 3.6s ease-in-out infinite;
+	box-shadow:
+		0 0 0 3px #b2402f,
+		0 0 22px #c0503a99,
+		0 0 34px #6fbf8a66;
+}
+.loc.living.can {
+	box-shadow:
+		0 0 0 2px var(--gold),
+		0 0 0 5px #b2402f,
+		0 0 22px #c0503a99;
+}
+.loc.living.here {
+	box-shadow:
+		0 0 0 2px #7fd1c2,
+		0 0 0 5px #9a3b2e,
+		0 0 22px #6fbf8a99;
+}
+.loc.living > div:first-child {
+	filter: saturate(1.15) contrast(1.08);
+}
+.loc.living.sleeping {
+	animation: none;
+}
+.loc.living.sleeping > div:first-child {
+	filter: grayscale(0.6) brightness(0.7);
+}
+@keyframes breathe {
+	0%,
+	100% {
+		transform: scale(1);
+	}
+	50% {
+		transform: scale(1.035);
+	}
+}
+.loc.sealed > div:first-child {
+	filter: sepia(0.35) brightness(0.92);
+}
+.token.seal {
+	border-radius: 50%;
+	background: radial-gradient(circle at 35% 35%, #c2493a, #5e1712 75%);
+	color: #ffe7c9;
+	border: 2px solid #e9b38a;
+	box-shadow: 0 1px 4px #000;
+}
+.token.passage {
+	border-radius: 50%;
+	background: radial-gradient(circle at 35% 35%, #4b3a6e, #1a1030);
+	color: #e2d6ff;
+	border: 2px solid #b48cff;
+}
+.site-hp {
+	position: absolute;
+	left: 14px;
+	top: 3px;
+	font-size: 12px;
+	font-weight: bold;
+	color: #ffd9d0;
+	background: #3a0d0acc;
+	border: 1px solid #c05a48;
+	border-radius: 8px;
+	padding: 0 5px;
+	pointer-events: none;
+}
+.fire-glow {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 62%;
+	border-radius: 0 0 6px 6px;
+	pointer-events: none;
+	background: linear-gradient(0deg, #ff6a1acc, #ff9a2a66 45%, transparent);
+	mix-blend-mode: screen;
+	animation: flames 0.9s ease-in-out infinite alternate;
+}
+@keyframes flames {
+	from {
+		opacity: 0.65;
+		transform: scaleY(0.92);
+	}
+	to {
+		opacity: 1;
+		transform: scaleY(1.06);
+	}
+}
+.floor-label {
+	position: absolute;
+	text-align: right;
+	font-family: var(--title);
+	font-size: 13px;
+	color: #b9a77e;
+	text-shadow: 0 1px 3px #000;
+	pointer-events: none;
+}
+.house-marker {
+	background: linear-gradient(#141c1af2, #0c1110f2);
+}
+.storm {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 0;
+	background: radial-gradient(90% 80% at 50% 45%, transparent 55%, #020604cc 100%);
+}
+.storm .lightning {
+	position: absolute;
+	inset: 0;
+	background: #dfeaff;
+	opacity: 0;
+	animation: lightning 17s linear infinite;
+}
+@keyframes lightning {
+	0%,
+	88%,
+	89.4%,
+	90.6%,
+	100% {
+		opacity: 0;
+	}
+	88.6% {
+		opacity: 0.16;
+	}
+	90% {
+		opacity: 0.1;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.loc.living,
+	.fire-glow,
+	.storm .lightning {
+		animation: none;
+	}
+}
