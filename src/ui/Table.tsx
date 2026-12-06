@@ -58,6 +58,8 @@ import {
 	houseSeals,
 	isLiving,
 	siteEnemy,
+	NIGHT,
+	spotName,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -145,6 +147,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.hollow && <Fireflies />}
 			{g.dawn && <Rain />}
 			{g.house && <Storm />}
+			{g.night && <Chaff />}
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => setPop({ kind: g.house ? 'predation' : 'pursuit' })} />
 			<PhaseDots g={g} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
@@ -231,6 +234,10 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 								) : (
 									<span className="muted"> · {g.act.stage === 1 ? 'to the station' : 'to the exit'}</span>
 								)}
+							</span>
+						) : g.night ? (
+							<span style={{ fontSize: 13 }} title="Damage on The Captives (10 health). At dawn: 4 or less → Resolution 1">
+								<span style={{ color: '#e0786a' }}>♥</span> Captives {10 - g.night.captives}/10
 							</span>
 						) : g.house ? (
 							<span style={{ fontSize: 13 }}>
@@ -458,8 +465,19 @@ function ActionBar({ g, me, myTurn, act }: { g: Game; me: Investigator; myTurn: 
 /** A choice made by tapping the map (Written in Rock: slide/swap targets). */
 function mapPick(g: Game): Set<string> | null {
 	const p = g.prompt
+	const night = nightPick(g)
+	if (night) return new Set(night.filter((id) => !id.includes('|')))
 	if (p?.kind !== 'choose' || (p.data as { map?: string } | undefined)?.map !== 'shift') return null
 	return new Set(p.options.filter((o) => !o.disabled).map((o) => o.id))
+}
+/** The Longest Night: a choice of locations (or of the gaps between two of them, for a barrier) is made on the map. */
+function nightPick(g: Game): string[] | null {
+	const p = g.prompt
+	if (!g.night || p?.kind !== 'choose') return null
+	const ids = p.options.filter((o) => !o.disabled).map((o) => o.id)
+	const isLoc = (id: string) => g.locs.some((l) => l.id === id)
+	if (!ids.length || !ids.every((id) => isLoc(id) || (id.includes('|') && id.split('|').every(isLoc)))) return null
+	return ids
 }
 
 function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn: boolean; act: Act; setPop: (p: Pop) => void }) {
@@ -479,7 +497,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house
+	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const W = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
 	const H = W * ratio
@@ -491,6 +509,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	const at = (x: number, y: number) => ({ left: ox + (x - minX) * cw + (cw - W) / 2, top: oy + (y - minY) * ch + (ch - H) / 2 })
 	const pos = (l: Location) => at(l.x, l.y)
 	const pick = mapPick(g)
+	const edgePick = (nightPick(g) ?? []).filter((id) => id.includes('|'))
 	const cartLoc = g.rock?.cart ? g.locs.find((l) => l.id === g.rock!.cart!.loc) : undefined
 	const ahead = facing(g)
 	return (
@@ -585,6 +604,47 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 				))}
 			{cartLoc && <MineCart g={g} at={pos(cartLoc)} W={W} dir={g.rock!.cart!.dir} />}
 			{g.hollow && <LanternGlow g={g} pos={pos} W={W} H={H} />}
+			{g.night &&
+				Object.entries(g.night.barriers).map(([k, n]) => {
+					const [a, b] = k.split('|').map((id) => g.locs.find((l) => l.id === id))
+					if (!a || !b || !n) return null
+					const pa = pos(a)
+					const pb = pos(b)
+					const x = (pa.left + pb.left) / 2 + W / 2
+					const y = (pa.top + pb.top) / 2 + H / 2
+					const vertical = a.x === b.x
+					return (
+						<div
+							key={k}
+							className={'barrier' + (vertical ? ' across' : '') + (edgePick.includes(k) ? ' pick' : '')}
+							style={{ left: x - 17 + (vertical ? W * 0.3 : 0), top: y - 11 }}
+							title={`${n} barrier${n > 1 ? 's' : ''} between ${spotName(g, a)} and ${spotName(g, b)}: a beast moving by its keyword removes one instead of moving`}
+							onClick={() => (edgePick.includes(k) ? act({ t: 'choose', id: k }) : openZoom(NIGHT.ref))}
+						>
+							<span className="planks" />
+							{n > 1 && <b>{n}</b>}
+						</div>
+					)
+				})}
+			{/* placing a barrier: each gap it can go into glows; tap one */}
+			{edgePick
+				.filter((k) => !g.night?.barriers[k])
+				.map((k) => {
+					const [a, b] = k.split('|').map((id) => g.locs.find((l) => l.id === id)!)
+					const pa = pos(a)
+					const pb = pos(b)
+					return (
+						<div
+							key={'pick' + k}
+							className={'barrier pick ghost' + (a.x === b.x ? ' across' : '')}
+							style={{ left: (pa.left + pb.left) / 2 + W / 2 - 17 + (a.x === b.x ? W * 0.3 : 0), top: (pa.top + pb.top) / 2 + H / 2 - 11 }}
+							title={`Place the barrier between ${spotName(g, a)} and ${spotName(g, b)}`}
+							onClick={() => act({ t: 'choose', id: k })}
+						>
+							<span className="planks" />
+						</div>
+					)
+				})}
 		</>
 	)
 }
@@ -658,8 +718,12 @@ function LocTile({
 	const enemies = g.enemies.filter((e) => e.loc === l.id && !e.site)
 	const small = W < 70 || compact
 	const tok = small ? 18 : 24
-	const attached = (g.rock?.attached ?? g.hollow?.attached ?? g.house?.attached ?? []).filter((a) => a.loc === l.id)
-	const burning = !!g.house && attached.some((a) => a.code === HOUSE.fire)
+	const attached = (g.rock?.attached ?? g.hollow?.attached ?? g.house?.attached ?? g.night?.attached ?? []).filter((a) => a.loc === l.id)
+	const burning = (!!g.house || !!g.night) && attached.some((a) => a.code === HOUSE.fire)
+	// The Longest Night: a decoy or a trap on the location; The Captives at The Farmhouse
+	const decoy = !!g.night?.decoys.includes(l.id)
+	const trap = !!g.night?.traps.includes(l.id)
+	const captives = !!g.night && l.code === NIGHT.farmhouse
 	const passage = !!g.house?.passages.includes(l.id)
 	const shard = g.rock?.shard.loc === l.id
 	// The Twisted Hollow: Dark locations sink into shadow; the lantern lies where it fell; what you peeked at
@@ -674,7 +738,7 @@ function LocTile({
 			<div {...press}>
 				{compact ? (
 					<Art code={l.code} back={!l.revealed} crop={CROP.location} className="rail-tile" style={{ width: W, height: H }}>
-						<div className="rail-name">{l.revealed ? card(l.code).name : ((card(l.code) as { backName?: string }).backName ?? card(l.code).name)}</div>
+						<div className="rail-name">{g.night ? spotName(g, l, true) : l.revealed ? card(l.code).name : ((card(l.code) as { backName?: string }).backName ?? card(l.code).name)}</div>
 					</Art>
 				) : (
 					<CardView code={l.code} back={!l.revealed} w={W} zoom={false} />
@@ -716,6 +780,16 @@ function LocTile({
 						☁
 					</div>
 				)}
+				{decoy && (
+					<div className="token decoy" style={{ position: 'relative', width: tok, height: tok, fontSize: small ? 11 : 13 }} title="Decoy: the next enemy to enter (unless it ignores decoys) takes 1 damage, disengages, exhausts and cannot ready this round">
+						◎
+					</div>
+				)}
+				{trap && (
+					<div className="token trap" style={{ position: 'relative', width: tok, height: tok, fontSize: small ? 11 : 13 }} title="Trap: the next enemy to enter (unless it ignores traps) takes 2 damage">
+						✴
+					</div>
+				)}
 				{(l.scrap ?? 0) > 0 && (
 					<div className="token scrap" style={{ position: 'relative', width: tok, height: tok, fontSize: small ? 11 : 13 }} title="Scrap: take it with the agenda's ➤ ability">
 						▣
@@ -749,6 +823,12 @@ function LocTile({
 					<ResidentChip key={r.code} g={g} code={r.code} w={W * 0.46} onTap={() => setPop({ kind: 'resident', code: r.code })} hot={myTurn && here && parleyOptions(g, me).some((o) => o.code === r.code && o.ok)} />
 				))}
 				{shard && <StoryChip code={ROCK.shard} w={W * 0.46} hot={myTurn && here} onTap={() => (here && myTurn ? setPop({ kind: 'loc', id: l.id }) : openZoom(ROCK.shard))} />}
+				{captives && (
+					<div className="captives" title={`The Captives: ${g.night!.captives} damage of 10`} style={{ position: 'relative' }}>
+						<StoryChip code={NIGHT.captives} w={W * 0.46} onTap={() => openZoom(NIGHT.captives)} />
+						<div className={'captive-hp' + (g.night!.captives >= 5 ? ' bad' : '')}>{10 - g.night!.captives}♥</div>
+					</div>
+				)}
 				{lantern && <StoryChip code={lanternCode(g)} w={W * 0.46} hot={myTurn && here} onTap={() => (here && myTurn ? setPop({ kind: 'loc', id: l.id }) : openZoom(lanternCode(g)))} />}
 				{attached.map((a) => (
 					<StoryChip key={a.uid} code={a.code} w={W * 0.46} danger onTap={() => (myTurn && (here || ahead) ? setPop({ kind: 'loc', id: me.loc! }) : openZoom(a.code))} />
@@ -803,9 +883,24 @@ const hardRef = (g: Game) => g.difficulty === 'hard' || g.difficulty === 'expert
 /** Hemlock Vale's Time Marker: Day One. */
 function DayMarker({ g, left, onPursuit }: { g: Game; left: number; onPursuit: () => void }) {
 	// hold: the Time Marker (or, in a survey, the scenario reference card with its chaos tokens)
-	const press = usePress(g.hollow || g.house ? onPursuit : undefined, () =>
-		g.house ? openZoom(HOUSE.scenario, hardRef(g)) : g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(g.dawn ? DAWN.dayTwo : VALE.dayOne),
+	const press = usePress(g.night ? () => openZoom(NIGHT.ref) : g.hollow || g.house ? onPursuit : undefined, () =>
+		g.night ? openZoom(NIGHT.scenario, hardRef(g)) : g.house ? openZoom(HOUSE.scenario, hardRef(g)) : g.hollow ? openZoom(HOLLOW.scenario, hardRef(g)) : g.rock ? openZoom(hardRef(g) ? ROCK.scenarioHard : ROCK.scenario, g.act.stage === 2) : openZoom(g.dawn ? DAWN.dayTwo : VALE.dayOne),
 	)
+	if (g.night) {
+		const n = g.night
+		const barriers = Object.values(n.barriers).reduce((a, b) => a + b, 0)
+		return (
+			<div className="frame night-marker" style={{ left, top: 6, width: 182, height: 50, padding: '3px 8px', lineHeight: 1.12, cursor: 'pointer' }} {...press} title="Tap: barriers, decoys and traps · hold: the scenario reference card">
+				<div className="title" style={{ color: '#f0b8a8', fontSize: 15 }}>
+					☾ Night Two
+				</div>
+				<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+					Enemy deck {n.enemyDeck.length} · <span style={{ color: '#c9a35b' }}>▤</span>{barriers} <span style={{ color: '#9bf' }}>◎</span>{n.decoys.length} <span style={{ color: '#f88' }}>✴</span>{n.traps.length}
+					{n.desiccation ? <span style={{ color: '#e0a070' }}> · Desiccation ×{n.desiccation}</span> : null}
+				</div>
+			</div>
+		)
+	}
 	if (g.house)
 		return (
 			<div className="frame house-marker" style={{ left, top: 6, width: 168, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Tap: the predation bag · hold: the scenario reference card">
@@ -894,10 +989,10 @@ function PlayRow({ g, me, setPop }: { g: Game; me: Investigator; setPop: (p: Pop
 					</div>
 				</div>
 			)}
-			{(g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? [])
+			{(g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies ?? [])
 				.filter((a) => a.owner === me.idx)
 				.map((a) => {
-					const hurt = (g.rock?.hurt ?? g.hollow?.hurt ?? g.house?.hurt ?? {})[a.code]
+					const hurt = (g.rock?.hurt ?? g.hollow?.hurt ?? g.house?.hurt ?? g.night?.hurt ?? {})[a.code]
 					return (
 						<div key={a.code} title={`${card(a.code).name} (under your control)`} style={{ position: 'relative' }}>
 							<ResidentChip g={g} code={a.code} w={66} onTap={() => setPop({ kind: 'resident', code: a.code })} />
@@ -1278,8 +1373,8 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 			)
 		case 'choose': {
 			// Written in Rock: choices about the map stay out of the way of the map
-			if (MAP_CHOICES.includes(p.then)) {
-				const onMap = p.then === 'rockShiftFrom' || p.then === 'rockShiftTo'
+			if (MAP_CHOICES.includes(p.then) || nightPick(g)) {
+				const onMap = p.then === 'rockShiftFrom' || p.then === 'rockShiftTo' || !!nightPick(g)
 				return (
 					<div className="map-banner fade-in">
 						<div className="title" style={{ fontSize: 19 }}>{p.title}</div>
@@ -1291,6 +1386,11 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 										{o.label}
 									</button>
 								))}
+							{onMap && p.optional && (
+								<button className="btn" onClick={() => act({ t: 'choose', id: 'skip' })}>
+									Skip
+								</button>
+							)}
 							{canCancel(g) && (
 								<button className="btn" onClick={() => act({ t: 'cancel' })}>
 									Cancel
@@ -1422,6 +1522,9 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				Shroud {shroud(g, l)} · {l.clues} clue{l.clues === 1 ? '' : 's'}
 				{l.flood ? ` · ${l.flood === 2 ? 'fully' : 'partially'} flooded` : ''}
 				{(l.scrap ?? 0) > 0 ? ' · 1 scrap here' : ''}
+				{g.night?.decoys.includes(l.id) ? ' · a decoy' : ''}
+				{g.night?.traps.includes(l.id) ? ' · a trap' : ''}
+				{g.night && l.code === NIGHT.farmhouse ? ` · The Captives: ${g.night.captives}/10 damage` : ''}
 				{g.rock?.cart?.loc === l.id ? ` · the Mine Cart faces ${DIR_NAME[g.rock.cart.dir]} (${g.rock.ref} switch${g.rock.ref === 1 ? '' : 'es'})` : ''}
 			</div>
 		)
@@ -1460,10 +1563,11 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		code = pop.code
 		const rel = g.vale?.rel[RESIDENT_KEY[code]] ?? 0
 		const here = residentsAt(g, me.loc).some((r) => r.code === code)
-		const owner = (g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies)?.find((a) => a.code === code)?.owner
+		const owner = (g.rock?.allies ?? g.hollow?.allies ?? g.house?.allies ?? g.night?.allies)?.find((a) => a.code === code)?.owner
 		info = (
 			<div>
-				{owner != null ? `Under ${g.invs[owner].name}'s control.` : here ? 'Here with you.' : g.rock ? 'Somewhere in the mine.' : g.hollow ? 'Somewhere in the woods.' : g.house ? 'Somewhere in the house.' : 'Elsewhere in the Vale.'}
+				{owner != null ? `Under ${g.invs[owner].name}'s control.` : here ? 'Here with you.' : g.rock ? 'Somewhere in the mine.' : g.hollow ? 'Somewhere in the woods.' : g.house ? 'Somewhere in the house.' : g.night ? 'Somewhere on the farm.' : 'Elsewhere in the Vale.'}
+				{g.night && code === NIGHT.rosa ? (g.night.codex.includes('theta') ? ' Codex Θ has been read.' : ' Codex Θ: after you discover the last clue at your location, she places 2 barriers there.') : ''}
 				{rel ? (g.rock || g.house ? ` Relationship Level ${rel}.` : ` Relationship Level +${rel} this prelude.`) : ''}
 				{g.house && (code === VALE.william || code === VALE.judith) && g.house.codex.includes(code === VALE.william ? 'c4asked' : 'c7asked') && !g.house.codex.includes(code === VALE.william ? 'c4' : 'c7')
 					? ' Bring William and Judith to the same room to parley again (codex Σ).'
@@ -1477,14 +1581,14 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 					{opt.label}
 				</button>,
 			)
-		else if (g.hollow && owner === me.idx)
+		else if ((g.hollow || g.night) && owner === me.idx && locAbilities(g, me).some((x) => x.code === code))
 			for (const ab of locAbilities(g, me).filter((x) => x.code === code))
 				buttons.push(
 					<button key={ab.what} className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn} onClick={() => go({ t: 'loc', loc: me.loc!, what: ab.what })}>
 						⚡ {ab.label}
 					</button>,
 				)
-		else if (here || owner === me.idx) buttons.push(<div key="done" className="muted">You've already read this resident's codex entry.</div>)
+		else if ((here || owner === me.idx) && !(g.night && (code === NIGHT.rosa || code === NIGHT.ajax))) buttons.push(<div key="done" className="muted">You've already read this resident's codex entry.</div>)
 	}
 	if (pop.kind === 'enemy') {
 		const e = g.enemies.find((x) => x.uid === pop.uid)
@@ -2358,6 +2462,107 @@ function HouseEnd({ g, onHome, onNew, onSecond }: { g: Game; onHome: () => void;
 	)
 }
 
+/** The Longest Night: dry chaff and corn silk blowing across the fields in the wind, under a pale moon. */
+function Chaff() {
+	const bits = useMemo(() => Array.from({ length: 18 }, (_, k) => ({ k, top: 8 + ((k * 53) % 84), d: 6 + (k % 5) * 1.7, delay: -(k * 1.3), s: 2 + (k % 3) })), [])
+	return (
+		<div className="chaff" aria-hidden>
+			<div className="moon" />
+			{bits.map((b) => (
+				<span key={b.k} style={{ top: `${b.top}%`, width: b.s * 2, height: b.s, animationDuration: `${b.d}s`, animationDelay: `${b.delay}s` }} />
+			))}
+		</div>
+	)
+}
+
+/** The Longest Night is over: the resolution, Resolution 4, the campaign log (killed investigators, the captives,
+ * cards added to decks) — saved once, with The Second Evening's locked experience made spendable. */
+function NightEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const guide = GUIDE[g.scenario]
+	const res = guide.resolutions.find((r) => r.id === o.resolution)
+	const r4 = guide.resolutions.find((r) => r.id === 'R4')
+	const defeat = guide.resolutions.find((r) => r.id === 'investigator_defeat')
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const [saved, setSaved] = useState(false)
+	useEffect(() => {
+		const log = loadValeLog()
+		setSaved(!!log?.decks)
+		if (!log || log.flags?.includes('the_longest_night')) return
+		const decks = g.invs.map(wholeDeck)
+		for (const a of o.adds ?? []) decks[a.inv]?.push(a.code)
+		saveValeLog({
+			...log,
+			updated: Date.now(),
+			rel: g.vale!.rel,
+			added: g.vale!.added,
+			decks,
+			areas: [...(log.areas ?? []), 'southern_fields'],
+			// The Second Evening's bonus experience can be spent now that this scenario is over
+			xp: g.invs.map((_, k) => (log.xp?.[k] ?? 0) + o.xp + (log.xpLocked?.[k] ?? 0)),
+			xpLocked: g.invs.map(() => 0),
+			notes: [...(log.notes ?? []), ...lines],
+			flags: [...new Set([...(log.flags ?? []), ...flags])],
+			trauma: addTrauma(log, g.invs.length, o.trauma),
+			startResources: undefined,
+			carry: undefined,
+			nextSurvey: undefined,
+			day: 3,
+			step: 'dawn_of_the_final_day',
+		})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [])
+	const killed = g.invs.filter((i) => i.defeated)
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={res?.title ?? 'The End'} sub={guide.name} w={900}>
+				<div className="scroll" style={{ maxHeight: 440, overflowY: 'auto', textAlign: 'left' }}>
+					{killed.length > 0 && <div className="story" style={{ marginBottom: 10 }}>{strip(defeat?.text)}</div>}
+					<div className="story">{strip(res?.text)}</div>
+					<div className="story" style={{ marginTop: 10, fontStyle: 'italic' }}>{strip(r4?.text)}</div>
+					{(o.adds?.length ?? 0) > 0 && (
+						<div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
+							{o.adds!.map((a, k) => (
+								<CardView key={k} code={a.code} w={64} />
+							))}
+							{g.victory.map((c, k) => (
+								<CardView key={'v' + k} code={c} w={64} />
+							))}
+						</div>
+					)}
+					<div style={{ marginTop: 6, fontSize: 16 }}>
+						<b>Campaign log</b>
+						<div>• Damage on The Captives: {g.night!.captives} of 10.</div>
+						{lines.map((l) => (
+							<div key={l}>• {l}</div>
+						))}
+						<div>• Experience: {o.xp} each (victory display{o.bonusXp ? ` + ${o.bonusXp} bonus` : ''}). The Second Evening’s bonus experience can be spent now too.</div>
+						{g.invs.map((i) => (
+							<div key={i.idx}>
+								{i.name}: {i.defeated ? 'devoured' : i.resigned ? 'fled into the corn' : 'saw the dawn'}
+								{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+								{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+							</div>
+						))}
+						<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: Day 3, the prelude Dawn of the Final Day — still being built.
+						</div>
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn glow" onClick={onHome}>
+						Title screen
+					</button>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
 /** Fireflies (or something like them) drifting over the Western Woods. */
 function Fireflies() {
 	const flies = useMemo(() => Array.from({ length: 14 }, (_, k) => ({ k, left: (k * 83) % 100, top: 12 + ((k * 47) % 76), d: 7 + (k % 5) * 2.3, delay: -(k * 1.7) })), [])
@@ -2379,6 +2584,7 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 }
 
 function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void }) {
+	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.house) return <HouseEnd g={g} onHome={onHome} onNew={onNew} onSecond={onSecond} />
 	if (g.dawn) return <DawnEnd g={g} onHome={onHome} onNew={onNew} onHouse={onHouse} />
 	if (g.hollow) return <HollowEnd g={g} onHome={onHome} onNew={onNew} onDawn={onDawn} />

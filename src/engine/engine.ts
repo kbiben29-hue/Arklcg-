@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { DawnState, Difficulty, Dir, Enemy, Game, HouseState, InPlay, Investigator, Key, Location, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { DawnState, Difficulty, Dir, Enemy, Game, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -88,6 +88,10 @@ export interface Setup {
 	vale?: { rel: Record<string, number>; added: string[]; why?: 'work' | 'feast'; day?: number; flags?: string[] }
 	/** Hemlock Vale: each investigator's trauma so far (they start with that much damage and horror) */
 	trauma?: { physical: number; mental: number }[]
+	/** extra resources each investigator starts with (The Second Evening, codex Θ) */
+	startResources?: number
+	/** hidden campaign log counts (dance_count) */
+	counts?: Record<string, number>
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -143,12 +147,14 @@ export function shroud(g: Game, l: Location): number {
 	if (isRock(g)) s = rockShroud(g, l, s)
 	if (g.hollow) s = hollowShroud(g, l, s)
 	if (g.house) s = houseShroud(g, l, s)
+	if (g.night) s = nightShroud(g, l, s)
 	return Math.max(0, s)
 }
 export function enemyHp(g: Game, e: Enemy) {
 	if (g.hollow && e.code === HOLLOW.stalking) return Math.max(1, g.hollow.dark)
 	if (g.hollow && e.code === HOLLOW.ursine) return 5 + 2 * players(g)
 	if (g.house) return houseHp(g, e)
+	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	const c = card(e.code) as { hp?: number; hpPer?: boolean }
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
 }
@@ -158,12 +164,16 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	const v = (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
 	// Poisonblossom (Night): +1 fight for each overgrowth on it
 	if (g.hollow && e.code === HOLLOW.poison && s === 'fight' && g.vale?.time === 'night') return v + (g.hollow.growth[e.uid] ?? 0)
+	// Coop: each enemy at Coop gets +1 fight and +1 evade
+	if (g.night && loc(g, e.loc)?.code === NIGHT.coop && loc(g, e.loc)?.revealed) return v + 1
 	return v
 }
 /** An enemy's damage value (Poisonblossom grows). */
 export function enemyDmg(g: Game, e: Enemy) {
 	const d = (card(e.code) as { dmg?: number }).dmg ?? 0
 	if (g.hollow && e.code === HOLLOW.poison) return d + (g.hollow.growth[e.uid] ?? 0)
+	// Barn: enemies at Barn get +1 damage value
+	if (g.night && loc(g, e.loc)?.code === NIGHT.barn && loc(g, e.loc)?.revealed) return d + 1
 	return d
 }
 export function maxSan(g: Game, i: Investigator) {
@@ -179,8 +189,9 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 		if (t.code === DREAMS && s === 'w') v -= 1
 		if (card(t.code).name === 'Haunted') v -= 1
 	}
-	for (const a of [...(g.rock?.allies ?? []), ...(g.house?.allies ?? [])]) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
+	for (const a of [...(g.rock?.allies ?? []), ...(g.house?.allies ?? []), ...(g.night?.allies ?? [])]) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
 	if (g.hollow) v += hollowSkill(g, i, s)
+	if (g.night) v += nightSkill(g, i, s)
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
@@ -213,7 +224,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -314,6 +325,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'hemlock_house') {
 		setupHouse(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'the_longest_night') {
+		setupNight(g, s)
 		run(g)
 		return g
 	}
@@ -630,6 +646,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('rock')) return rockStep(g, s)
 			if (s.k.startsWith('hollow')) return hollowStep(g, s)
 			if (s.k.startsWith('house')) return houseStep(g, s)
+			if (s.k.startsWith('night')) return nightStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -645,6 +662,8 @@ function phase(g: Game, p: Game['phase']) {
 		say(g, `— Round ${g.round}: Mythos phase —`)
 		g.agenda.doom++
 		say(g, `1 doom is placed on the agenda (${g.agenda.doom}).`)
+		// The Onslaught: after doom is placed on it, each investigator draws the top card of the Enemy deck
+		if (g.night) for (const i of rotate(g)) later(g, { k: 'nightEnemyDraw', inv: i.idx })
 		later(g, { k: 'checkDoom' })
 		for (const i of rotate(g)) later(g, { k: 'mythosDraw', inv: i.idx })
 		// Hemlock House, agendas 2 and 3: when the mythos phase ends, make a predation test
@@ -661,6 +680,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.hollow ? [{ k: 'hollowInvEnds' }] : []),
 			{ k: 'enemyMoves' },
 			{ k: 'enemyAttacks' },
+			...(g.night ? [{ k: 'nightCaptives' }, { k: 'nightEnemyEnds' }] : []),
 			...(g.rock ? [{ k: 'rockEnemyPhaseEnds' }] : []),
 			...(g.hollow ? [{ k: 'hollowEnemyEnds' }] : []),
 			...(g.house ? [{ k: 'houseEnemyEnds' }] : []),
@@ -688,6 +708,7 @@ function turnStart(g: Game, i: Investigator) {
 	i.actions = 3
 	if (g.hollow) g.hollow.extra[i.idx] = []
 	if (g.house) houseTurnStart(g, i)
+	if (g.night) nightTurnStart(g, i)
 	const l = loc(g, i.loc)
 	i.gasping = !!l && l.flood === 2
 	i.breathed = false
@@ -700,6 +721,7 @@ function endTurn(g: Game, i: Investigator) {
 	g.active = null
 	g.turnFlags = {}
 	if (g.house) g.house.used = g.house.used.filter((u) => !u.endsWith('@turn'))
+	if (g.night) g.night.used = g.night.used.filter((u) => !u.endsWith('@turn'))
 	say(g, `${i.name} ends their turn.`)
 	const l = loc(g, i.loc)
 	if (!isOut(i)) {
@@ -713,6 +735,9 @@ function endTurn(g: Game, i: Investigator) {
 		}
 		if (canAdvanceAct(g)) later(g, { k: 'askAct', inv: i.idx })
 		if (i.hand.some((c) => c.code === HEMLOCK_CURSE)) later(g, { k: 'curseTurnEnd', inv: i.idx })
+		// Frozen in Fear: at the end of your turn, test Willpower (3); if you succeed, discard it
+		const fz = i.threat.find((t) => t.code === NIGHT.frozen)
+		if (fz) later(g, testStep(g, i, 'w', 3, 'treachery', 'Frozen in Fear', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: fz.uid }] }))
 	}
 	later(g, { k: 'nextTurn' })
 }
@@ -724,6 +749,11 @@ function upkeep(g: Game) {
 		for (const c of i.play) c.exhausted = false
 	}
 	for (const e of g.enemies) e.exhausted = false
+	// The Longest Night: an enemy a decoy stopped cannot ready for the remainder of the round
+	if (g.night) {
+		for (const e of g.enemies) if (g.night.stalled.includes(e.uid)) e.exhausted = true
+		g.night.stalled = []
+	}
 	engageAll(g)
 	const order = rotate(g)
 	now(g,
@@ -733,12 +763,15 @@ function upkeep(g: Game) {
 		...(g.rock ? [{ k: 'rockRoundEnds' }] : []),
 		...(g.hollow ? [{ k: 'hollowRoundEnds' }] : []),
 		...(g.house ? [{ k: 'houseRoundEnds' }] : []),
+		...(g.night ? [{ k: 'nightRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
 
 // ---------------------------------------------------------------- doom, agenda, act
 export function totalDoom(g: Game) {
+	// The Onslaught: doom on cards other than this agenda subtracts from the total instead of adding to it
+	if (g.night) return g.agenda.doom - (doomInPlay(g) - g.agenda.doom)
 	return (
 		g.agenda.doom +
 		g.enemies.reduce((n, e) => n + e.doom, 0) +
@@ -747,10 +780,12 @@ export function totalDoom(g: Game) {
 	)
 }
 export function agendaCard(g: Game) {
+	if (isNight(g)) return ENC[NIGHT.agenda]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
 	if (isHouse(g)) return ENC[g.act.stage === 1 ? HOUSE.acts[0] : g.house?.act2 === 'against' ? HOUSE.against : HOUSE.heart]
+	if (isNight(g)) return ENC[NIGHT.act]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
@@ -761,7 +796,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -771,6 +806,7 @@ function advanceAgenda(g: Game) {
 	if (isRock(g)) return rockAgenda(g)
 	if (isHollow(g)) return hollowAgenda(g)
 	if (isHouse(g)) return houseAgenda(g)
+	if (isNight(g)) return nightAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -800,6 +836,7 @@ function advanceAct(g: Game) {
 	if (isRock(g)) return rockAct(g)
 	if (isHollow(g)) return hollowAct(g)
 	if (isHouse(g)) return houseAct(g)
+	if (isNight(g)) return nightAct(g)
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -863,6 +900,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	notice(g, { kind: 'notice', style: 'location', title: nameOf(l.code), code: l.code })
 	if (isRock(g)) return rockRevealed(g, l)
 	if (isHollow(g)) return hollowRevealed(g, l, !!s.ignore, s.inv, s.from)
+	if (isNight(g)) return nightRevealed(g, l, s.inv)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -927,6 +965,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isRock(g)) return rockLocAbilities(g, i, l)
 	if (isHollow(g)) return hollowLocAbilities(g, i, l)
 	if (isHouse(g)) return houseLocAbilities(g, i, l)
+	if (isNight(g)) return nightLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -969,6 +1008,11 @@ function flashbackNotice(g: Game, n: number): Prompt {
 const ACTION_COST = 1
 function spendAction(g: Game, i: Investigator, n = ACTION_COST, provoke = true) {
 	i.actions -= n
+	// Ajax: your first action each round does not provoke attacks of opportunity
+	if (g.night && controls(g, i, NIGHT.ajax) && !i.used.includes('ajax-first@round')) {
+		i.used.push('ajax-first@round')
+		provoke = false
+	}
 	if (provoke) {
 		const attacks = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && !/Cannot make attacks of opportunity/.test(card(e.code).text ?? '')).map((e) => e.uid)
 		if (attacks.length) now(g, { k: 'enemyAttacksFor', inv: i.idx, attacks })
@@ -979,6 +1023,8 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 	const pc = PCARDS[c.code]
 	const fast = isFast(c.code)
 	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
+	// Dissonant Voices: you cannot play assets or events
+	if (i.threat.some((t) => t.code === NIGHT.voices)) return { ok: false, why: 'Dissonant Voices', fast }
 	if ((pc.cost ?? 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
 	if (!fast && i.actions < 1) return { ok: false, why: 'No actions left', fast }
 	if (pc.type === 'asset') {
@@ -1005,7 +1051,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1015,7 +1061,7 @@ export function engagedWith(g: Game, e: Enemy, i: Investigator) {
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 	const l = loc(g, i.loc)!
 	// The Twisted Hollow: Judith's extra action can only fight, Theo's can only move
-	const sh = g.hollow ?? g.house
+	const sh = g.hollow ?? g.house ?? g.night
 	if (sh && i.actions < 1 && (it.t === 'fight' || it.t === 'move') && bonusAction(g, i, it.t)) {
 		i.actions += 1
 		sh.extra[i.idx] = [...(sh.extra[i.idx] ?? []), it.t]
@@ -1030,7 +1076,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			return
 		}
 		case 'move': {
-			if (!needAction() || !connected(g, l.id).includes(it.loc)) return false
+			if (!needAction(1 + frozen(g, i)) || !connected(g, l.id).includes(it.loc)) return false
 			if (isRock(g)) {
 				const why = rockCantMove(g, i, it.loc)
 				if (why) return false
@@ -1043,7 +1089,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				return
 			}
 			g.prompt = null
-			spendAction(g, i)
+			spendAction(g, i, 1 + frozenPay(g, i))
 			later(g, { k: 'moveTo', inv: i.idx, loc: it.loc })
 			return
 		}
@@ -1063,17 +1109,17 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			return
 		case 'fight': {
 			const e = enemy(g, it.enemy)
-			if (!needAction() || !e || !fightTargets(g, i).includes(e)) return false
+			if (!needAction(1 + frozen(g, i)) || !e || !fightTargets(g, i).includes(e)) return false
 			g.prompt = null
-			spendAction(g, i, 1, false)
+			spendAction(g, i, 1 + frozenPay(g, i), false)
 			later(g, fightStep(g, i, e, 0, 0, 'c', 'Fight'))
 			return
 		}
 		case 'evade': {
 			const e = enemy(g, it.enemy)
-			if (!needAction() || !e || !engagedWith(g, e, i)) return false
+			if (!needAction(1 + frozen(g, i)) || !e || !engagedWith(g, e, i)) return false
 			g.prompt = null
-			spendAction(g, i, 1, false)
+			spendAction(g, i, 1 + frozenPay(g, i), false)
 			later(g, evadeStep(g, i, e, 0, 'a'))
 			return
 		}
@@ -1093,7 +1139,8 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			g.prompt = null
 			i.resources -= PCARDS[c.code].cost ?? 0
 			// Desiccation: as an additional cost to play a card, take 1 damage (each copy)
-			if (g.house?.desiccation) later(g, { k: 'damage', inv: i.idx, dmg: g.house.desiccation, hor: 0, direct: false, src: 'Desiccation' })
+			const desic = (g.house ?? g.night)?.desiccation ?? 0
+			if (desic) later(g, { k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' })
 			const combat = PCARDS[c.code].type === 'event' && eventEffects(c.code).effects.some((e) => e.k === 'fight' || e.k === 'evade')
 			if (!pl.fast) spendAction(g, i, 1, !combat)
 			later(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true })
@@ -1418,6 +1465,7 @@ function choice(g: Game, s: Step) {
 			if (!l) return
 			discover(g, i!, 1 + (s.extra ?? 0))
 			if (g.rock) fogLifts(g, l)
+			if (g.night) nightFogLifts(g, l)
 			return
 		}
 		case 'manualEff':
@@ -1432,6 +1480,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isRock(g)) return rockLocAbility(g, i, l, what)
 	if (isHollow(g)) return hollowLocAbility(g, i, l, what)
 	if (isHouse(g)) return houseLocAbility(g, i, l, what)
+	if (isNight(g)) return nightLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1539,6 +1588,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 function hunters(g: Game) {
 	if (isRock(g)) return rockHunters(g)
 	if (isHollow(g)) return hollowHunters(g)
+	if (isNight(g)) return nightMoves(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
 		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
@@ -1581,6 +1631,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (c.type === 'enemy' && isHollow(g)) return hollowEnemyDrawn(g, i, code)
 	if (c.type === 'enemy' && isHouse(g)) return houseEnemyDrawn(g, i, code)
 	if (isHouse(g) && houseTreachery(g, i, code, surge)) return
+	if (isNight(g) && c.type === 'enemy') return nightSpawn(g, i, code)
+	if (isNight(g) && nightTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -1785,9 +1837,14 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.hollow) now(g, { k: 'hollowAfterAttack', enemy: uid, inv: idx })
 	// a Massive enemy attacks everyone it is engaged with, then exhausts at the end of the enemy phase
 	if (g.house && e.site) now(g, { k: 'houseAfterAttack', enemy: uid, inv: idx })
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house)!.massive.push(uid)
+	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
-	if (card(e.code).name === 'Silver Twilight Acolyte') {
+	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
+		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
+		g.night.captiveDoom++
+		say(g, 'The doom is placed on The Captives instead.')
+	} else if (card(e.code).name === 'Silver Twilight Acolyte') {
 		g.agenda.doom++
 		later(g, { k: 'checkDoom' })
 	}
@@ -1891,11 +1948,12 @@ function checkDefeat(g: Game) {
 		if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
 		if (g.hollow) hollowGone(g, i)
 		if (g.house) houseGone(g, i)
+		if (g.night) nightGone(g, i)
 	}
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isRock(g) || isHouse(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isRock(g) || isHouse(g) || isNight(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -1904,6 +1962,7 @@ function endScenario(g: Game, res: string) {
 	if (isHollow(g)) res = hollowEnding(g, res)
 	if (isDawn(g)) res = dawnEnding(g, res)
 	if (isHouse(g)) res = houseEnding(g, res)
+	if (isNight(g)) res = nightEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -1911,7 +1970,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isHouse(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isHouse(g) || isNight(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -1928,6 +1987,7 @@ function discover(g: Game, i: Investigator, n: number) {
 	if (isVale(g) && l.code === VALE.mill && !g.vale!.codex.includes('12')) later(g, { k: 'valeCodex', inv: i.idx, n: 12 })
 	if (g.hollow) hollowDiscovered(g, i, l)
 	if (g.house) houseDiscovered(g, i, l)
+	if (g.night) nightDiscovered(g, i, l)
 }
 
 // ---------------------------------------------------------------- playing cards
@@ -1939,7 +1999,7 @@ function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
 	i.discard.push({ uid: c.uid, code: c.code })
-	if (g.house) rotFalls(g, i, c.uid)
+	if (g.house || g.night) rotFalls(g, i, c.uid)
 }
 
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
@@ -2174,6 +2234,7 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 	if (isRock(g)) return rockToken(g, tok, i, parley, hard)
 	if (isHollow(g)) return hollowToken(g, tok, i, hard)
 	if (isHouse(g)) return houseToken(g, tok, i, hard)
+	if (isNight(g)) return nightToken(g, tok, i, hard)
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2230,6 +2291,7 @@ function revealToken(g: Game) {
 	if (isRock(g)) t.after.push(...rockTokenAfter(g, tok, t.success!, hard, i))
 	else if (isHollow(g)) t.after.push(...hollowTokenAfter(g, tok, t.success!, hard, i))
 	else if (isHouse(g)) t.after.push(...houseTokenAfter(g, tok, t.success!, hard, i))
+	else if (isNight(g)) t.after.push(...nightTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
@@ -2271,6 +2333,7 @@ function testDone(g: Game) {
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
 	if (g.hollow) steps.push(...hollowTestDone(g, t))
+	if (g.night) steps.push(...nightTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
 	steps.push({ k: 'clearTest' })
@@ -2284,6 +2347,8 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.house && e.code === HOUSE.shadow && src !== 'enc' && !(src && ['spell', 'relic', 'science'].some((t) => hasTrait(src, t)))) {
 		return say(g, `${nameOf(e.code)} cannot be damaged except by Spell, Relic, Science or encounter cards.`)
 	}
+	// Molting / Equine Hybrid: when it would take any amount of damage, reduce that amount to 1
+	if (g.night && NIGHT.reduced.includes(e.code)) n = Math.min(n, 1)
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (e.damage < enemyHp(g, e)) return
@@ -2298,6 +2363,8 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 		const owner = g.invs.find((x) => x.idx === i.idx)!
 		owner.discard.push({ uid: e.uid, code: e.code })
 	} else if (ENC[e.code]?.victory) g.victory.push(e.code)
+	// The Longest Night: enemies go to the Enemy deck's own discard pile
+	else if (g.night && NIGHT.deck.includes(e.code)) g.night.enemyDiscard.push(e.code)
 	else g.encDiscard.push(e.code)
 	if (hasTrait(e.code, 'deep one'))
 		for (const b of g.enemies.filter((b) => b.code === DEEP_ONE_BULL)) {
@@ -2532,10 +2599,10 @@ export const residentsAt = residentAt
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
 	if (!g.vale) return []
 	const day = g.vale.day
-	const mine = (g.rock?.allies ?? g.house?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
+	const mine = (g.rock?.allies ?? g.house?.allies ?? g.night?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
 	return [...residentAt(g, i.loc), ...mine].flatMap((r) => {
 		const p = PARLEY[r.code]
-		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.house ? !houseParleyOpen(g, r.code) : g.vale!.codex.includes(String(p.n)))) return []
+		if (!p || (g.rock ? rockCodexClosed(g, p.n) : g.house ? !houseParleyOpen(g, r.code) : g.night ? g.night.codex.includes('c' + p.n) : g.vale!.codex.includes(String(p.n)))) return []
 		const cost = '➤'.repeat(p.actions) + (p.pay === 'resources' ? ` spend ${day} resource${day > 1 ? 's' : ''}` : p.pay === 'discard' ? ` discard ${day} card${day > 1 ? 's' : ''}` : '')
 		const test = p.skill ? ` · test ${p.skill === 'wi' ? 'Willpower or Intellect' : SKILL_NAME[p.skill]} (${p.diff})` : ''
 		let why = ''
@@ -2734,6 +2801,7 @@ function valeStep(g: Game, s: Step) {
 function readCodex(g: Game, i: Investigator, n: number) {
 	if (isRock(g)) return rockCodex(g, i, n)
 	if (isHouse(g)) return houseCodex(g, i, n)
+	if (isNight(g)) return nightCodex(g, i, n)
 	if (isDawn(g)) return dawnCodex(g, i, n)
 	const v = g.vale!
 	const id = String(n)
@@ -4095,11 +4163,11 @@ const askStep = (p: Prompt): Step => ({ k: 'hollowAsk', p })
 const ask = (g: Game, p: Prompt) => now(g, askStep(p))
 /** Does this investigator control a resident (Rosa, Bertie, Judith, Theo)? */
 export function controls(g: Game, i: Investigator, code: string) {
-	return !!(g.hollow ?? g.house)?.allies.some((a) => a.code === code && a.owner === i.idx)
+	return !!(g.hollow ?? g.house ?? g.night)?.allies.some((a) => a.code === code && a.owner === i.idx)
 }
 /** Judith's extra action (fight only) / Theo's (move only), if not used yet this turn. */
 export function bonusAction(g: Game, i: Investigator, kind: 'fight' | 'move') {
-	const h = g.hollow ?? g.house
+	const h = g.hollow ?? g.house ?? g.night
 	if (!h || (h.extra[i.idx] ?? []).includes(kind)) return false
 	return controls(g, i, kind === 'fight' ? HOLLOW.judith : HOLLOW.theo)
 }
@@ -5976,7 +6044,7 @@ export function canInvestigate(g: Game, l: Location) {
 }
 /** Is Fungal Rot blanking this asset's text box? */
 export function blanked(g: Game, uid: number) {
-	return !!g.house?.rot.some((r) => r.asset === uid)
+	return !!(g.house ?? g.night)?.rot.some((r) => r.asset === uid)
 }
 
 function houseConnected(g: Game, l: Location): string[] {
@@ -6687,7 +6755,7 @@ function shadowWakes(g: Game, i: Investigator) {
 	now(g, { k: 'houseShadow', inv: i.idx, enemy: e.uid })
 }
 function rotFalls(g: Game, i: Investigator, asset: number) {
-	const h = g.house!
+	const h = (g.house ?? g.night)!
 	for (const r of h.rot.filter((r) => r.asset === asset)) {
 		const t = g.invs.flatMap((x) => x.threat).find((x) => x.uid === r.uid)
 		for (const x of g.invs) x.threat = x.threat.filter((y) => y.uid !== r.uid)
@@ -6913,9 +6981,10 @@ function houseStep(g: Game, s: Step) {
 		case 'houseHit':
 			return hitEnemy(g, i!, s.enemy, s.n, 'enc')
 		case 'houseUnattach': {
-			const a = h.attached.find((x) => x.uid === s.uid)
+			const sa = (g.house ?? g.night)!
+			const a = sa.attached.find((x) => x.uid === s.uid)
 			if (!a) return
-			h.attached = h.attached.filter((x) => x !== a)
+			sa.attached = sa.attached.filter((x) => x !== a)
 			g.encDiscard.push(a.code)
 			return say(g, a.code === HOUSE.fire ? 'The fire is put out.' : 'The Locked Door gives way.')
 		}
@@ -7068,7 +7137,8 @@ function houseStep(g: Game, s: Step) {
 				i!.actions = Math.max(0, i!.actions - 1)
 				say(g, `Downpour: ${i!.name} loses 1 action.`)
 			} else {
-				h.lose[i!.idx] = (h.lose[i!.idx] ?? 0) + 1
+				const sl = (g.house ?? g.night)!.lose
+				sl[i!.idx] = (sl[i!.idx] ?? 0) + 1
 				say(g, `Downpour: ${i!.name} will lose 1 action on their next turn.`)
 			}
 			return now(g, { k: 'houseDownpourAsk', inv: i!.idx, n: s.data - 1 })
@@ -7078,14 +7148,15 @@ function houseStep(g: Game, s: Step) {
 			if (!a) return
 			const t = threatCard(g, HOUSE.rot, i!.idx)
 			i!.threat.push(t)
-			h.rot.push({ uid: t.uid, asset: a.uid })
+			;(g.house ?? g.night)!.rot.push({ uid: t.uid, asset: a.uid })
 			return say(g, `Fungal Rot spreads over ${nameOf(a.code)}: its text box is blank.`)
 		}
 		case 'houseRotGone': {
 			const t = i!.threat.find((x) => x.uid === s.uid)
 			if (!t) return
 			i!.threat = i!.threat.filter((x) => x !== t)
-			h.rot = h.rot.filter((r) => r.uid !== s.uid)
+			const sr = (g.house ?? g.night)!
+			sr.rot = sr.rot.filter((r) => r.uid !== s.uid)
 			g.encDiscard.push(t.code)
 			return say(g, 'The Fungal Rot is scraped away.')
 		}
@@ -7147,5 +7218,1368 @@ function houseStep(g: Game, s: Step) {
 		}
 		case 'houseThetaPick':
 			return hitEnemy(g, i!, Number(s.choice), players(g), 'enc')
+	}
+}
+
+// ================================================================ The Longest Night (The Feast of Hemlock Vale, Night 2)
+// Atwood Farm under siege. The Farmhouse sits in the middle of a cross of Atwood Farm locations, with an Outer Fields
+// location at the end of each arm. Every mythos phase the agenda (The Onslaught) makes each investigator draw from a
+// separate Enemy deck; the beasts spawn in the Outer Fields and patrol to The Farmhouse, where they maul The Captives
+// (10 health). Barriers (between locations) stop a keyword move, decoys stall an enemy, traps hurt it. When the
+// agenda runs out the dawn comes: A Final Sacrifice, then the act decides R1 (4 or less damage on The Captives) or R2.
+export const NIGHT = {
+	scenario: '10626',
+	ref: '10627',
+	agenda: '10628',
+	act: '10629',
+	farmhouse: '10630',
+	milkhouse: '10631',
+	vineyard: '10632',
+	coop: '10633',
+	barn: '10634',
+	pasture: '10635',
+	outer: ['10636', '10637', '10638', '10639', '10640'],
+	bloodied: '10636',
+	hills: '10637',
+	corn: '10638',
+	knoll: '10639',
+	crops: '10640',
+	captives: '10641',
+	ajax: '10642',
+	ursine: '10643',
+	capra: '10646',
+	slither: '10648',
+	molting: ['10644a', '10644b', '10644c'],
+	lupine: ['10645a', '10645b', '10645c'],
+	equine: ['10647a', '10647b', '10647c'],
+	/** the 14 other red-backed enemy cards (the Enemy deck) */
+	deck: ['10646', '10646', '10646', '10648', '10648', '10644a', '10644b', '10644c', '10645a', '10645b', '10645c', '10647a', '10647b', '10647c'],
+	/** "When it would take any amount of damage: reduce that amount to 1." */
+	reduced: ['10644a', '10644b', '10644c', '10647a', '10647b', '10647c'],
+	endless: '10649',
+	incursion: '10650',
+	nightTwo: '10677',
+	downpour: '10678',
+	mutations: '10726',
+	rot: '10727',
+	enervation: '10728',
+	desiccation: '10729',
+	fire: '10743',
+	hunting: '01135',
+	falseLead: '01136',
+	rotting: '01163',
+	frozen: '01164',
+	voices: '01165',
+	cryptChill: '01167',
+	fog: '01168',
+	rosa: '10702',
+	helen: '10703',
+}
+const FARM = [NIGHT.milkhouse, NIGHT.vineyard, NIGHT.coop, NIGHT.barn, NIGHT.pasture]
+/** The campaign guide's Location Placement (a cross around The Farmhouse): x, y and where it sits. */
+const NIGHT_OUTER_AT: [number, number, string][] = [[3, 0, 'north'], [5, 2, 'east'], [3, 4, 'south'], [0, 2, 'west']]
+const NIGHT_FARM_AT: [number, number, string][] = [[3, 1, 'north'], [4, 2, 'east'], [3, 3, 'south'], [2, 2, 'west'], [1, 2, 'far west']]
+/** The residents who may have shared a dance (codex 2–8), with their Campaign Log key. */
+const DANCERS: [string, string][] = [
+	[VALE.leah, 'leah'],
+	[VALE.simeon, 'simeon'],
+	[VALE.william, 'william'],
+	[VALE.river, 'river'],
+	[VALE.gideon, 'gideon'],
+	[VALE.judith, 'judith'],
+	[VALE.theo, 'theo'],
+]
+export const isNight = (g: Game) => g.scenario === 'the_longest_night'
+const nask = (g: Game, p: Prompt) => now(g, { k: 'nightAsk', p })
+const isOuter = (l: Location) => NIGHT.outer.includes(l.code)
+const isField = (l: Location) => isOuter(l)
+const ARROW: Record<string, string> = { north: '↑', east: '→', south: '↓', west: '←', 'far west': '⇇' }
+/** Where a location is around the farmhouse, in words ("Atwood Farm (north)", "Pasture", "Outer Fields (west)");
+ * short: for a map tile ("Atwood Farm ↑", "Bloodied Paths ←"). */
+export function spotName(g: Game, l: Location, short = false) {
+	const at = g.night?.spots[l.id]
+	if (l.code === NIGHT.farmhouse) return 'The Farmhouse'
+	if (short) return `${!l.revealed ? (isOuter(l) ? 'Outer Fields' : 'Atwood Farm') : isOuter(l) ? (card(l.code) as { sub?: string }).sub ?? nameOf(l.code) : nameOf(l.code)}${at && (isOuter(l) || !l.revealed) ? ' ' + ARROW[at] : ''}`
+	if (!l.revealed) return `${isOuter(l) ? 'Outer Fields' : 'Atwood Farm'}${at ? ` (${at})` : ''}`
+	return isOuter(l) ? `${nameOf(l.code)}${at ? ` (${at})` : ''}` : nameOf(l.code)
+}
+export const farmhouse = (g: Game) => g.locs.find((l) => l.code === NIGHT.farmhouse)
+/** The key of the barrier "slot" between two connected locations. */
+export const edgeKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`)
+/** Barriers "at" a location: those between it and each connecting location. */
+export function barriersAt(g: Game, id: string) {
+	return Object.entries(g.night?.barriers ?? {}).reduce((n, [k, v]) => n + (k.split('|').includes(id) ? v : 0), 0)
+}
+/** Every pair of connected locations (for "place a barrier anywhere"). */
+function allEdges(g: Game): [string, string][] {
+	const out: [string, string][] = []
+	for (const l of g.locs) for (const o of connected(g, l.id)) if (l.id < o) out.push([l.id, o])
+	return out
+}
+const edgeLabel = (g: Game, [a, b]: [string, string]) => `${spotName(g, loc(g, a)!)} ↔ ${spotName(g, loc(g, b)!)}`
+/** All doom tokens in play (the agenda, The Captives, enemies, locations, cards). */
+export function doomInPlay(g: Game) {
+	return (
+		g.agenda.doom +
+		(g.night?.captiveDoom ?? 0) +
+		g.enemies.reduce((n, e) => n + e.doom, 0) +
+		g.locs.reduce((n, l) => n + l.doom, 0) +
+		g.invs.reduce((n, i) => n + [...i.play, ...i.threat].reduce((m, c) => m + c.doom, 0), 0)
+	)
+}
+/** What an enemy ignores: barriers, decoys, traps, Fire! damage. */
+function ignores(code: string) {
+	return {
+		barriers: code === NIGHT.ursine || code === NIGHT.slither || NIGHT.molting.includes(code),
+		decoys: code === NIGHT.ursine || code === NIGHT.capra || code === NIGHT.slither,
+		traps: code === NIGHT.slither || NIGHT.equine.includes(code),
+		fire: code === NIGHT.slither,
+	}
+}
+/** Frozen in Fear: the first move, fight or evade action each round costs 1 additional action. */
+function frozen(g: Game, i: Investigator) {
+	return i.threat.some((t) => t.code === NIGHT.frozen) && !i.used.includes('frozen@round') ? 1 : 0
+}
+function frozenPay(g: Game, i: Investigator) {
+	const n = frozen(g, i)
+	if (n) {
+		i.used.push('frozen@round')
+		say(g, `Frozen in Fear: ${i.name} spends 1 additional action.`)
+	}
+	return n
+}
+function nightShroud(g: Game, l: Location, s: number) {
+	const n = g.night!
+	// Coop: while there is a decoy on it, -2 shroud
+	if (l.code === NIGHT.coop && n.decoys.includes(l.id)) s -= 2
+	if (n.attached.some((a) => a.code === NIGHT.fog && a.loc === l.id)) s += 2
+	return s
+}
+function nightSkill(g: Game, i: Investigator, s: Skill) {
+	let v = 0
+	// Dr. Rosa Marquez: +1 intellect and +1 agility; Helen Peters (Night): +1 agility
+	if (controls(g, i, NIGHT.rosa) && (s === 'i' || s === 'a')) v += 1
+	if (s === 'a' && i.play.some((c) => c.code === NIGHT.helen)) v += 1
+	return v
+}
+
+// ---------------------------------------------------------------- set up
+function setupNight(g: Game, s: Setup) {
+	const sv = s.vale
+	const flags = sv?.flags ?? []
+	g.vale = { day: sv?.day ?? 2, time: 'night', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	for (const t of g.vale.added) g.bag.push(t)
+	const n: NightState = {
+		captives: 0, captiveDoom: 0, barriers: {}, decoys: [], traps: [], enemyDeck: [], enemyDiscard: [], allies: [], hurt: {}, aside: [], extra: {}, massive: [],
+		codex: [], attached: [], rot: [], desiccation: 0, lose: {}, used: [], stalled: [], spots: {}, notes: [], flags: [],
+	}
+	g.night = n
+	// locations: randomly remove 1 Outer Fields; the rest go to the ends of the cross, the Atwood Farm around The Farmhouse
+	const outer = shuffle(NIGHT.outer, rng(g)).slice(0, 4)
+	const farm = shuffle(FARM, rng(g))
+	const fh = addLoc(g, NIGHT.farmhouse, 3, 2)
+	NIGHT_FARM_AT.forEach(([x, y, at], k) => (n.spots[addLoc(g, farm[k], x, y).id] = at))
+	NIGHT_OUTER_AT.forEach(([x, y, at], k) => (n.spots[addLoc(g, outer[k], x, y).id] = at))
+	void fh
+	// the Enemy deck: the Ursine Hybrid waits in the west Outer Fields (wounded, if the bear was wounded)
+	n.enemyDeck = shuffle(NIGHT.deck, rng(g))
+	const west = g.locs.find((l) => isOuter(l) && n.spots[l.id] === 'west')!
+	const bear: Enemy = { uid: g.uid++, code: NIGHT.ursine, damage: 0, doom: 0, exhausted: false, engaged: null, loc: west.id, keys: [] }
+	if (flags.includes('the_bear_was_wounded')) {
+		bear.damage = 2 * players(g)
+		bear.exhausted = true
+	}
+	g.enemies.push(bear)
+	// the encounter deck (the Fire! treacheries and Ajax wait, set aside); The Midnight Masks: treacheries only
+	const enc: string[] = []
+	g.setAside = [NIGHT.ajax]
+	for (const c of Object.values(ENC)) {
+		if (!['the_second_day', 'the_longest_night', 'blight', 'transfiguration', 'fire', 'chilling_cold', 'arkham', 'striking_fear'].includes(c.set)) continue
+		if (c.type !== 'treachery') continue
+		for (let k = 0; k < c.qty; k++) (c.code === NIGHT.fire ? g.setAside : enc).push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	// each investigator: trauma, resources (The Second Evening's codex Θ), Helen if she shared a dance, an opening hand
+	const helen = flags.includes('helen_shared_a_dance')
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		i.resources += s.startResources ?? 0
+		if (helen) {
+			const at = i.deck.findIndex((c) => c.code === NIGHT.helen)
+			if (at >= 0) i.play.push(inPlay(g, i.deck.splice(at, 1)[0], i.idx))
+		}
+		drawOpening(g, i)
+	})
+	if (s.startResources) say(g, `Each investigator begins with ${s.startResources} additional resources.`)
+	const dances = s.counts?.dance_count ?? flags.filter((f) => f.endsWith('_shared_a_dance')).length
+	// (the Intro screen reads intro_1 before the table opens)
+	say(g, 'Night Two. The Longest Night: Atwood Farm.')
+	g.steps = [{ k: 'nightAskConfront', dances, flags }]
+}
+
+/** Residents come along: Dr. Marquez always, each resident who shared a dance (divided as evenly as possible). */
+function nightResidents(g: Game, flags: string[]) {
+	const n = g.night!
+	const order = rotate(g)
+	const give = (code: string) => {
+		const owner = [...order].sort((a, b) => n.allies.filter((x) => x.owner === a.idx).length - n.allies.filter((x) => x.owner === b.idx).length)[0]
+		n.allies.push({ code, owner: owner.idx })
+		return owner
+	}
+	const rosa = give(NIGHT.rosa)
+	say(g, `Dr. Rosa Marquez joins ${rosa.name} (she takes up no ally slot).`)
+	const came: string[] = []
+	for (const [code, key] of DANCERS) {
+		if (!flags.includes(`${key}_shared_a_dance`) || crossedOut(flags, key)) continue
+		const owner = give(code)
+		came.push(code)
+		say(g, `${nameOf(code)} stands by ${owner.name}.`)
+	}
+	// residents who did not share a dance are removed (their codex entries can't be read)
+	for (const [code, key] of DANCERS) if (!came.includes(code)) n.codex.push(`c${PARLEY[code].n}`), void key
+	const helen = g.invs.find((i) => i.play.some((c) => c.code === NIGHT.helen))
+	const S = GUIDE.the_longest_night?.story ?? {}
+	const who = [`Dr. Rosa Marquez (with ${rosa.name})`, ...came.map((c) => `${nameOf(c)} (with ${g.invs[n.allies.find((a) => a.code === c)!.owner].name})`), ...(helen ? [`Helen Peters (with ${helen.name})`] : [])]
+	notice(g, { kind: 'notice', style: 'story', title: 'Residents', code: NIGHT.rosa, text: `${strip(S.take_marquez?.text)} ${came.length ? strip(S.gather_dancers?.text) : ''}\n\nStanding with you tonight: ${who.join(', ')}.` })
+}
+
+// ---------------------------------------------------------------- placing barriers, decoys and traps
+type Defense = 'barrier' | 'decoy' | 'trap'
+const DEF_NAME: Record<Defense, string> = { barrier: 'barrier', decoy: 'decoy', trap: 'trap' }
+/** Can a decoy / trap go on this location? (The Farmhouse can't have them; limit 1 each.) */
+function canHold(g: Game, l: Location, kind: 'decoy' | 'trap') {
+	const n = g.night!
+	return l.code !== NIGHT.farmhouse && !(kind === 'decoy' ? n.decoys : n.traps).includes(l.id)
+}
+/** Ask where a barrier, decoy or trap goes: at a location (a barrier "at" it: between it and a connecting location) or anywhere. */
+function placePrompt(g: Game, inv: number, kind: Defense, at: string | null, why: string): Prompt | null {
+	if (kind === 'barrier') {
+		const edges = at ? connected(g, at).map((o) => [at, o] as [string, string]) : allEdges(g)
+		if (!edges.length) return null
+		return {
+			kind: 'choose', inv, title: `${why}: place a barrier ${at ? `at ${spotName(g, loc(g, at)!)} — between it and…` : 'between two connected locations'}`,
+			options: edges.map((e) => {
+				const other = loc(g, e[0] === at ? e[1] : e[1])!
+				return { id: edgeKey(e[0], e[1]), label: at ? spotName(g, other) : edgeLabel(g, e), code: other.code, back: !other.revealed }
+			}),
+			then: 'nightPlaced', data: { kind, why },
+		}
+	}
+	let locs = at ? [loc(g, at)!] : g.locs
+	// Milkhouse: when you would place a decoy or a trap at it, you may place it at an adjacent location instead
+	if (at && locs[0].code === NIGHT.milkhouse && locs[0].revealed) locs = [locs[0], ...connected(g, at).map((id) => loc(g, id)!)]
+	const ok = locs.filter((l) => canHold(g, l, kind))
+	if (!ok.length) return null
+	return {
+		kind: 'choose', inv, title: `${why}: place a ${DEF_NAME[kind]}${at && locs.length > 1 ? ' (Milkhouse: or at an adjacent location instead)' : ''}`,
+		options: ok.map((l) => ({ id: l.id, label: spotName(g, l), code: l.code, back: !l.revealed })),
+		then: 'nightPlaced', data: { kind, why },
+	}
+}
+function place(g: Game, inv: number, kind: Defense, at: string | null, why: string) {
+	const p = placePrompt(g, inv, kind, at, why)
+	if (!p) return say(g, `${why}: there is nowhere to place a ${DEF_NAME[kind]}.`)
+	nask(g, p)
+}
+function placeIt(g: Game, kind: Defense, id: string, why: string) {
+	const n = g.night!
+	if (kind === 'barrier') {
+		n.barriers[id] = (n.barriers[id] ?? 0) + 1
+		const [a, b] = id.split('|')
+		return say(g, `${why}: a barrier goes up between ${spotName(g, loc(g, a)!)} and ${spotName(g, loc(g, b)!)}.`)
+	}
+	const l = loc(g, id)
+	if (!l || !canHold(g, l, kind)) return
+	;(kind === 'decoy' ? n.decoys : n.traps).push(id)
+	say(g, `${why}: a ${DEF_NAME[kind]} is set at ${spotName(g, l)}.`)
+}
+
+// ---------------------------------------------------------------- the beasts move
+/** Locations an enemy can move to (the Ursine Hybrid: each Field location is connected to one another while it moves). */
+function enemyNext(g: Game, e: Enemy, from: string) {
+	const out = connected(g, from)
+	if (e.code === NIGHT.ursine && isField(loc(g, from)!)) for (const l of g.locs) if (isField(l) && l.id !== from && !out.includes(l.id)) out.push(l.id)
+	return out
+}
+function enemyDist(g: Game, e: Enemy, from: string) {
+	const d: Record<string, number> = { [from]: 0 }
+	const q = [from]
+	while (q.length) {
+		const cur = q.shift()!
+		for (const nx of enemyNext(g, e, cur)) if (d[nx] == null) (d[nx] = d[cur] + 1), q.push(nx)
+	}
+	return d
+}
+/** Where a hunter / patrol enemy would move next (null: it stays). */
+export function keywordStep(g: Game, e: Enemy): string | null {
+	if (!e.loc) return null
+	const t = keyText(g, e.code)
+	let goal: string | null = null
+	if (/\bHunter\b/.test(t)) {
+		const d = enemyDist(g, e, e.loc)
+		const targets = active(g).filter((i) => i.loc && d[i.loc] != null)
+		if (!targets.length || targets.some((i) => i.loc === e.loc)) return null
+		const m = Math.min(...targets.map((i) => d[i.loc!]))
+		const near = targets.filter((i) => d[i.loc!] === m)
+		// Prey — lead investigator
+		goal = (near.find((i) => i.idx === g.lead) ?? near[0]).loc
+	} else if (/\bPatrol\b/.test(t)) {
+		goal = farmhouse(g)?.id ?? null
+		if (goal === e.loc) return null
+	}
+	if (!goal) return null
+	const back = enemyDist(g, e, goal)
+	return enemyNext(g, e, e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0] ?? null
+}
+/** Move by its keyword (hunter or patrol): barriers stop it; it may spring a trap or take a decoy; Pasture sends it on. */
+function keywordMove(g: Game, e: Enemy, again = false) {
+	const n = g.night!
+	const to = keywordStep(g, e)
+	if (!to || !e.loc) return
+	const key = edgeKey(e.loc, to)
+	if (!ignores(e.code).barriers && (n.barriers[key] ?? 0) > 0) {
+		n.barriers[key]--
+		if (!n.barriers[key]) delete n.barriers[key]
+		return say(g, `${nameOf(e.code)} smashes into a barrier between ${spotName(g, loc(g, e.loc)!)} and ${spotName(g, loc(g, to)!)}: the barrier is removed and the move is cancelled.`)
+	}
+	e.loc = to
+	say(g, `${nameOf(e.code)} ${/\bHunter\b/.test(keyText(g, e.code)) ? 'hunts' : 'prowls'} into ${spotName(g, loc(g, to)!)}.`)
+	enters(g, e, to)
+	// Pasture: after a ready, unengaged enemy moves into it via a keyword, if no barriers are at Pasture, resolve it again
+	const x = enemy(g, e.uid)
+	const l = loc(g, to)!
+	if (!again && x && l.code === NIGHT.pasture && l.revealed && !x.exhausted && x.engaged == null && !barriersAt(g, to)) {
+		say(g, `Pasture: ${nameOf(x.code)} keeps running.`)
+		keywordMove(g, x, true)
+	}
+}
+/** An enemy enters a location: traps, decoys, the Vineyard. */
+function enters(g: Game, e: Enemy, to: string) {
+	const n = g.night!
+	const l = loc(g, to)
+	if (!l) return
+	const ig = ignores(e.code)
+	if (n.traps.includes(to) && !ig.traps) {
+		n.traps = n.traps.filter((x) => x !== to)
+		say(g, `SNAP! ${nameOf(e.code)} springs the trap at ${spotName(g, l)}.`)
+		nightHit(g, e, 2)
+		if (!enemy(g, e.uid)) return
+	}
+	if (n.decoys.includes(to) && !ig.decoys) {
+		n.decoys = n.decoys.filter((x) => x !== to)
+		say(g, `${nameOf(e.code)} falls on the decoy at ${spotName(g, l)}: it is stalled for the rest of the round.`)
+		nightHit(g, e, 1)
+		const x = enemy(g, e.uid)
+		if (!x) return
+		x.engaged = null
+		x.exhausted = true
+		if (!n.stalled.includes(x.uid)) n.stalled.push(x.uid)
+	}
+	// Vineyard: when an enemy enters, heal 1 damage from it
+	if (l.code === NIGHT.vineyard && l.revealed && e.damage > 0) {
+		e.damage--
+		say(g, `Vineyard: ${nameOf(e.code)} heals 1 damage.`)
+	}
+}
+/** Damage an enemy outside an attack (traps, decoys, Fire!, codex). */
+function nightHit(g: Game, e: Enemy, dmg: number, by?: Investigator) {
+	const who = by ?? (g.invs[g.lead] && !isOut(g.invs[g.lead]) ? g.invs[g.lead] : active(g)[0] ?? g.invs[0])
+	hitEnemy(g, who, e.uid, dmg, 'enc')
+}
+/** Move an enemy by a card effect (codex 5, Bloodied Paths): it disengages and enters the new location. */
+function moveEnemy(g: Game, e: Enemy, to: string) {
+	e.engaged = null
+	e.loc = to
+	say(g, `${nameOf(e.code)} is drawn away to ${spotName(g, loc(g, to)!)}.`)
+	enters(g, e, to)
+	engageAll(g)
+}
+/** The enemy phase's movement: hunters hunt, the patrols head for The Farmhouse. */
+function nightMoves(g: Game) {
+	for (const e of [...g.enemies]) {
+		if (!enemy(g, e.uid) || e.engaged != null || e.exhausted || !e.loc) continue
+		if (massive(g, e) && active(g).some((i) => i.loc === e.loc)) continue
+		if (!/\b(Hunter|Patrol)\b/.test(keyText(g, e.code))) continue
+		keywordMove(g, e)
+	}
+	engageAll(g)
+}
+/** "Readies, moves, engages and attacks as if it were the enemy phase" (Incursion, the tablet token). */
+function rush(g: Game, uid: number) {
+	const n = g.night!
+	const e = enemy(g, uid)
+	if (!e || !e.loc) return
+	if (!n.stalled.includes(e.uid)) e.exhausted = false
+	if (e.exhausted) return say(g, `${nameOf(e.code)} is stalled and cannot ready.`)
+	const here = () => active(g).filter((i) => i.loc === e.loc)
+	if (e.engaged == null && !(massive(g, e) && here().length)) keywordMove(g, e)
+	const x = enemy(g, uid)
+	if (!x || x.exhausted) return
+	if (x.engaged == null && !massive(g, x) && !/\bAloof\b/.test(keyText(g, x.code)) && here().length) engage(g, x, prey(g, x, here()))
+	const steps: Step[] = []
+	if (massive(g, x)) for (const i of here()) steps.push({ k: 'attack', enemy: x.uid, inv: i.idx, exhaust: false, force: true })
+	else if (x.engaged != null) steps.push({ k: 'attack', enemy: x.uid, inv: x.engaged, exhaust: false, force: true })
+	if (steps.length) return later(g, ...steps, { k: 'exhaustEnemy', enemy: x.uid })
+	if (x.loc === farmhouse(g)?.id) later(g, { k: 'nightMaul', enemy: x.uid })
+}
+/** An enemy attacks The Captives (horror is dealt as damage). */
+function maul(g: Game, e: Enemy) {
+	const n = g.night!
+	const c = card(e.code) as { hor?: number }
+	const hurt = enemyDmg(g, e) + (c.hor ?? 0)
+	e.exhausted = true
+	if (!hurt) return say(g, `${nameOf(e.code)} rages at The Captives but does no harm.`)
+	n.captives = Math.min(10, n.captives + hurt)
+	say(g, `${nameOf(e.code)} attacks The Captives: ${hurt} damage (${n.captives}/10).`)
+	if (e.code.startsWith('10645')) lupineHeals(g, e)
+	captivesCheck(g)
+}
+function lupineHeals(g: Game, e: Enemy) {
+	if (e.damage > 0) {
+		e.damage--
+		say(g, `${nameOf(e.code)} licks its wounds: it heals 1 damage.`)
+	}
+}
+function captivesCheck(g: Game) {
+	const n = g.night!
+	if (n.captives < 10 || g.over) return
+	say(g, 'The Captives are defeated.')
+	notice(g, { kind: 'notice', style: 'card', title: 'The Captives', code: NIGHT.captives, text: 'The Captives are overrun. (→R3)' })
+	g.steps = []
+	later(g, { k: 'end', res: 'R3' })
+}
+/** Damage to The Captives from a card effect (Endless Night, Fire!) — or healing (Bloodied Paths). */
+function hurtCaptives(g: Game, d: number, why: string) {
+	const n = g.night!
+	n.captives = Math.max(0, Math.min(10, n.captives + d))
+	say(g, `${why}: The Captives ${d > 0 ? `take ${d} damage` : `heal ${-d} damage`} (${n.captives}/10).`)
+	captivesCheck(g)
+}
+
+// ---------------------------------------------------------------- the Enemy deck
+function nightEnemyDraw(g: Game, i: Investigator) {
+	const n = g.night!
+	if (!n.enemyDeck.length) {
+		n.enemyDeck = shuffle(n.enemyDiscard, rng(g))
+		n.enemyDiscard = []
+		if (n.enemyDeck.length) say(g, 'The Enemy deck is empty: its discard pile is shuffled back in.')
+	}
+	const code = n.enemyDeck.shift()
+	if (!code) return say(g, 'The Enemy deck is spent: nothing comes out of the dark.')
+	if (n.cancelDraw) {
+		n.cancelDraw = false
+		n.enemyDiscard.push(code)
+		say(g, `Gideon's trap holds: ${nameOf(code)} is discarded instead.`)
+		return notice(g, { kind: 'notice', style: 'card', title: `${nameOf(code)} — trapped`, code, text: 'Codex 6: the next card drawn from the Enemy deck is discarded instead.' })
+	}
+	say(g, `${i.name} draws ${nameOf(code)} from the Enemy deck.`)
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(code), code, text: card(code).text })
+	nightSpawn(g, i, code)
+}
+/** Outer Fields locations by direction, or with the fewest / most enemies. */
+function spawnSpots(g: Game, code: string): string[] {
+	const n = g.night!
+	const fields = g.locs.filter(isOuter)
+	const t = card(code).text ?? ''
+	const dir = t.match(/Outer Fields \((\w+)\)/)?.[1]
+	if (dir) return fields.filter((l) => n.spots[l.id] === dir).map((l) => l.id)
+	const count = (l: Location) => g.enemies.filter((e) => e.loc === l.id).length
+	if (/fewest enemies/.test(t)) {
+		const m = Math.min(...fields.map(count))
+		return fields.filter((l) => count(l) === m).map((l) => l.id)
+	}
+	if (/most enemies/.test(t)) {
+		const m = Math.max(...fields.map(count))
+		return fields.filter((l) => count(l) === m).map((l) => l.id)
+	}
+	return []
+}
+function nightSpawn(g: Game, i: Investigator, code: string) {
+	const at = spawnSpots(g, code)
+	if (!at.length) return spawnEngaged(g, code, i)
+	if (at.length === 1) return spawnAt(g, code, at[0])
+	nask(g, {
+		kind: 'choose', inv: i.idx, title: `${nameOf(code)} spawns: which Outer Fields? (they are tied)`,
+		options: at.map((id) => ({ id, label: spotName(g, loc(g, id)!), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })),
+		then: 'nightSpawnAt', data: code,
+	})
+}
+function spawnAt(g: Game, code: string, id: string) {
+	g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: id, keys: [] })
+	say(g, `${nameOf(code)} emerges from ${spotName(g, loc(g, id)!)}.`)
+	engageAll(g)
+}
+
+// ---------------------------------------------------------------- locations
+function nightRevealed(g: Game, l: Location, invIdx?: number) {
+	const n = g.night!
+	// Barn: place the set-aside Ajax story asset at this location (codex Ω)
+	if (l.code === NIGHT.barn && !n.codex.includes('omega')) {
+		const i = invIdx != null ? g.invs[invIdx] : active(g).find((x) => x.loc === l.id)
+		if (i) later(g, { k: 'nightOmega', inv: i.idx })
+	}
+}
+export function nightLocAbilities(g: Game, i: Investigator, l: Location) {
+	const n = g.night!
+	const out: { what: string; label: string; action: boolean; code?: string }[] = []
+	const mine = g.active === i.idx
+	// the act: spend 1 clue — place a barrier, decoy or trap at your location; resign
+	if (mine && i.clues >= 1) out.push({ what: 'defend', label: 'Spend 1 clue: place a barrier, decoy or trap at your location', action: false, code: NIGHT.act })
+	if (l.code === NIGHT.farmhouse) {
+		const cost = players(g)
+		if (mine && i.resources >= cost) out.push({ what: 'farmMove', label: `Spend ${cost} resource${cost > 1 ? 's' : ''}: move to a connecting location`, action: false })
+		if (!n.used.includes('farm@round')) out.push({ what: 'farmClue', label: 'Gain 1 clue (group limit once per round)', action: true })
+	}
+	if ((l.code === NIGHT.milkhouse || l.code === NIGHT.coop) && !n.used.includes(`fire${l.id}@round`) && g.setAside.includes(NIGHT.fire))
+		out.push({ what: 'fireDraw', label: 'Draw 1 set-aside Fire! and shuffle 1 more into the encounter deck (once per round)', action: true, code: NIGHT.fire })
+	if (l.code === NIGHT.vineyard && mine && !n.used.includes(`vine${i.idx}@turn`) && g.enemies.some((e) => e.loc === l.id && e.engaged !== i.idx && !massive(g, e)))
+		out.push({ what: 'vineEngage', label: 'Engage an enemy at Vineyard (once per turn)', action: false })
+	if (l.code === NIGHT.pasture && mine && n.traps.includes(l.id)) out.push({ what: 'pastureMove', label: 'Pasture has a trap: move to a connecting location', action: false })
+	if (l.code === NIGHT.bloodied && !n.used.includes('bloodied@game') && g.enemies.some((e) => e.loc === l.id))
+		out.push({ what: 'bloodied', label: 'Move an enemy here to a connecting location (group limit once per game)', action: true })
+	if (l.code === NIGHT.hills && mine && !n.used.includes('hills@game') && (n.enemyDeck.length || n.enemyDiscard.length))
+		out.push({ what: 'hills', label: `Look at the top ${players(g)} card${players(g) > 1 ? 's' : ''} of the Enemy deck, discard any (group limit once per game)`, action: false })
+	if (l.code === NIGHT.corn && mine && !n.used.includes(`corn${i.idx}@turn`) && Object.keys(n.barriers).length)
+		out.push({ what: 'corn', label: 'Move a barrier to anywhere else (once per turn)', action: false })
+	if (l.code === NIGHT.knoll && mine && !n.used.includes(`knoll${i.idx}@turn`) && n.traps.length)
+		out.push({ what: 'knoll', label: 'Move a trap to anywhere else (once per turn)', action: false })
+	if (l.code === NIGHT.crops && mine && !n.used.includes(`crops${i.idx}@turn`) && n.decoys.length)
+		out.push({ what: 'crops', label: 'Move a decoy to anywhere else (once per turn)', action: false })
+	for (const a of n.attached.filter((a) => a.loc === l.id && a.code === NIGHT.fire)) out.push({ what: `fire:${a.uid}`, label: 'Put out the Fire!: test Agility (4)', action: true, code: NIGHT.fire })
+	if (controls(g, i, NIGHT.ajax) && !n.used.includes('ajax@round')) out.push({ what: 'ajax', label: 'Exhaust Ajax: move twice, or ride to any Field location', action: true, code: NIGHT.ajax })
+	out.push({ what: 'resign', label: 'Resign (the act): flee the farm', action: true, code: NIGHT.act })
+	return out
+}
+const locOpts = (g: Game, ids: string[]): Option[] => ids.map((id) => ({ id, label: spotName(g, loc(g, id)!), code: loc(g, id)!.code, back: !loc(g, id)!.revealed }))
+function nightLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const n = g.night!
+	if (what.startsWith('fire:')) return now(g, testStep(g, i, 'a', 4, 'other', 'Fire!', { onWin: [{ k: 'houseUnattach', uid: Number(what.slice(5)) }] }))
+	switch (what) {
+		case 'defend':
+			i.clues--
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'The Longest Night: you spend 1 clue — place what at your location?',
+				options: [
+					{ id: 'barrier', label: 'A barrier (between here and a connecting location)', code: NIGHT.ref },
+					{ id: 'decoy', label: 'A decoy', code: NIGHT.ref, disabled: !placePrompt(g, i.idx, 'decoy', l.id, '') },
+					{ id: 'trap', label: 'A trap', code: NIGHT.ref, disabled: !placePrompt(g, i.idx, 'trap', l.id, '') },
+				],
+				then: 'nightDefend',
+			}
+			return
+		case 'farmMove':
+			i.resources -= players(g)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The Farmhouse: move to a connecting location', options: locOpts(g, connected(g, l.id)), then: 'pickMove' }
+			return
+		case 'farmClue':
+			n.used.push('farm@round')
+			i.clues++
+			return say(g, `${i.name} gains 1 clue at The Farmhouse.`)
+		case 'fireDraw': {
+			n.used.push(`fire${l.id}@round`)
+			take(g.setAside, NIGHT.fire)
+			const more = g.setAside.includes(NIGHT.fire)
+			if (more) {
+				take(g.setAside, NIGHT.fire)
+				g.encDeck = shuffle([...g.encDeck, NIGHT.fire], rng(g))
+			}
+			say(g, `${i.name} sets the ${nameOf(l.code)} alight${more ? ', and another Fire! is shuffled into the encounter deck' : ''}.`)
+			return now(g, { k: 'revealEnc', inv: i.idx, code: NIGHT.fire })
+		}
+		case 'vineEngage': {
+			n.used.push(`vine${i.idx}@turn`)
+			const opts = g.enemies.filter((e) => e.loc === l.id && e.engaged !== i.idx && !massive(g, e))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Vineyard: engage which enemy?', options: opts.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), then: 'nightEngage' }
+			return
+		}
+		case 'pastureMove':
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Pasture: move to a connecting location', options: locOpts(g, connected(g, l.id)), then: 'pickMove', optional: true }
+			return
+		case 'bloodied': {
+			n.used.push('bloodied@game')
+			const opts = g.enemies.filter((e) => e.loc === l.id)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Bloodied Paths: move which enemy?', options: opts.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), then: 'nightBloodied' }
+			return
+		}
+		case 'hills': {
+			n.used.push('hills@game')
+			if (!n.enemyDeck.length) {
+				n.enemyDeck = shuffle(n.enemyDiscard, rng(g))
+				n.enemyDiscard = []
+			}
+			const top = n.enemyDeck.slice(0, players(g))
+			say(g, `${i.name} looks out from the Desolate Hills at what is coming (${top.length} card${top.length === 1 ? '' : 's'}).`)
+			return now(g, { k: 'nightHills', inv: i.idx, left: top.length, at: 0, seen: 0, of: top.length })
+		}
+		case 'corn':
+			n.used.push(`corn${i.idx}@turn`)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Blighted Cornfields: move which barrier?', options: Object.keys(n.barriers).map((k) => ({ id: k, label: `${edgeLabel(g, k.split('|') as [string, string])} (${n.barriers[k]})`, code: NIGHT.ref })), then: 'nightCornFrom' }
+			return
+		case 'knoll':
+		case 'crops': {
+			n.used.push(`${what}${i.idx}@turn`)
+			const kind = what === 'knoll' ? 'trap' : 'decoy'
+			const from = kind === 'trap' ? n.traps : n.decoys
+			g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(l.code === NIGHT.knoll ? NIGHT.knoll : NIGHT.crops)}: move which ${kind}?`, options: locOpts(g, from), then: 'nightTokenFrom', data: kind }
+			return
+		}
+		case 'ajax': {
+			n.used.push('ajax@round')
+			const fields = g.locs.filter((x) => isField(x) && x.id !== i.loc).map((x) => x.id)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Ajax: ride to a Field location, or move twice (pick the first step)',
+				options: [
+					...fields.map((id) => ({ ...locOpts(g, [id])[0], label: `Ride to ${spotName(g, loc(g, id)!)}` })),
+					...connected(g, l.id).filter((id) => !fields.includes(id)).map((id) => ({ ...locOpts(g, [id])[0], id: 'two:' + id, label: `Move to ${spotName(g, loc(g, id)!)}, then once more` })),
+				],
+				then: 'nightAjax',
+			}
+			return
+		}
+		case 'resign':
+			i.resigned = true
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			say(g, `${i.name} slips away into the cornfields (resigned).`)
+			nightGone(g, i)
+			if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
+			// if each undefeated investigator has resigned: (→R3)
+			if (!active(g).length) {
+				g.steps = []
+				return later(g, { k: 'end', res: 'R3' })
+			}
+			return now(g, { k: 'endTurn', inv: i.idx })
+	}
+}
+function nightDiscovered(g: Game, i: Investigator, l: Location) {
+	const n = g.night!
+	if (l.clues > 0) return
+	// Outer Fields: after you discover the last clue from this location…
+	if (l.code === NIGHT.bloodied && !n.used.includes('bloodiedHeal@game') && n.captives > 0) {
+		n.used.push('bloodiedHeal@game')
+		later(g, { k: 'nightHurtCaptives', n: -2, why: 'Bloodied Paths' })
+	}
+	if (l.code === NIGHT.corn) later(g, { k: 'nightPlace', inv: i.idx, kind: 'barrier', at: l.id, why: 'Blighted Cornfields' })
+	if (l.code === NIGHT.knoll) later(g, { k: 'nightPlace', inv: i.idx, kind: 'trap', at: l.id, why: 'Scorched Knoll' })
+	if (l.code === NIGHT.crops) later(g, { k: 'nightPlace', inv: i.idx, kind: 'decoy', at: l.id, why: 'Rancid Crops' })
+	// Dr. Rosa Marquez: after you discover the last clue at your location (codex Θ)
+	if (controls(g, i, NIGHT.rosa) && !n.codex.includes('theta')) later(g, { k: 'nightTheta', inv: i.idx })
+}
+function nightFogLifts(g: Game, l: Location) {
+	const n = g.night!
+	const f = n.attached.find((a) => a.code === NIGHT.fog && a.loc === l.id)
+	if (!f) return
+	n.attached = n.attached.filter((a) => a !== f)
+	g.encDiscard.push(f.code)
+	say(g, 'The Obscuring Fog lifts.')
+}
+
+// ---------------------------------------------------------------- residents and the codex
+/** An investigator leaves the farm: the residents and Ajax with them leave play. */
+function nightGone(g: Game, i: Investigator) {
+	const n = g.night!
+	for (const a of n.allies.filter((a) => a.owner === i.idx)) if (a.code !== NIGHT.ajax) n.aside.push(a.code)
+	n.allies = n.allies.filter((a) => a.owner !== i.idx)
+}
+function nightHurt(g: Game, code: string, d: number, hh: number) {
+	const n = g.night!
+	const c = card(code) as ECardLike
+	const cur = (n.hurt[code] ??= { d: 0, h: 0 })
+	cur.d += d
+	cur.h += hh
+	if ((c.hp != null && cur.d >= c.hp) || (c.san != null && cur.h >= c.san)) {
+		n.allies = n.allies.filter((a) => a.code !== code)
+		delete n.hurt[code]
+		if (code === NIGHT.ajax) return say(g, 'Ajax is defeated.')
+		n.aside.push(code)
+		const key = RESIDENT_KEY[code]
+		if (key) {
+			g.vale!.rel[key] = Math.max(0, (g.vale!.rel[key] ?? 0) - 1)
+			n.notes.push(`${nameOf(code)} was defeated: their Relationship Level decreases.`)
+		}
+		say(g, `${nameOf(code)} is defeated and set aside${key ? '. Their Relationship Level decreases' : ''}.`)
+	}
+}
+const STOOD: Record<number, [string, string]> = { 2: ['leah', VALE.leah], 3: ['simeon', VALE.simeon], 4: ['william', VALE.william], 5: ['river', VALE.river], 6: ['gideon', VALE.gideon], 7: ['judith', VALE.judith], 8: ['theo', VALE.theo] }
+function nightCodex(g: Game, i: Investigator, num: number) {
+	const n = g.night!
+	const st = STOOD[num]
+	if (!st || n.codex.includes('c' + num)) return
+	n.codex.push('c' + num)
+	const [key, code] = st
+	const S = GUIDE.the_longest_night?.story ?? {}
+	const title = `Codex ${num}: ${nameOf(code)}`
+	say(g, `${title}.`)
+	n.flags.push(`${key}_stood_by_you`)
+	n.notes.push(`In ${nameOf(code)}’s Notes: ${strip(S[`${key}_stood_by_you`]?.text).replace(/^.*record /i, '')}`)
+	notice(g, { kind: 'notice', style: 'story', title, story: `codex_${num}_story`, code, text: strip(S[`codex_${num}_effects`]?.text) })
+	switch (num) {
+		case 2: {
+			// deal 3 damage to the nearest enemy
+			const d = distances(g, i.loc!)
+			const es = g.enemies.filter((e) => e.loc && d[e.loc] != null)
+			const m = Math.min(...es.map((e) => d[e.loc!]))
+			const near = es.filter((e) => d[e.loc!] === m)
+			if (!near.length) return say(g, 'There is no enemy near enough.')
+			if (near.length === 1) return later(g, { k: 'nightHitPick', inv: i.idx, choice: String(near[0].uid), data: 3 })
+			return later(g, { k: 'nightAsk', p: { kind: 'choose', inv: i.idx, title: 'Codex 2: Leah deals 3 damage to the nearest enemy — which one?', options: near.map((e) => ({ id: String(e.uid), label: `${nameOf(e.code)} (${spotName(g, loc(g, e.loc)!)})`, code: e.code })), then: 'nightHitPick', data: 3 } })
+		}
+		case 3:
+			return later(g, { k: 'nightPlace', inv: i.idx, kind: 'decoy', at: null, why: 'Codex 3' })
+		case 4:
+			for (const x of active(g)) x.clues++
+			return say(g, 'Each investigator gains 1 clue.')
+		case 5: {
+			const opts = g.enemies.filter((e) => e.loc && !hasTrait(e.code, 'elite'))
+			if (!opts.length) return say(g, 'There is no non-Elite enemy to draw away.')
+			return later(g, { k: 'nightAsk', p: { kind: 'choose', inv: i.idx, title: 'Codex 5: River draws a non-Elite enemy away — which one?', options: opts.map((e) => ({ id: String(e.uid), label: `${nameOf(e.code)} (${spotName(g, loc(g, e.loc)!)})`, code: e.code })), then: 'nightRiverPick' } })
+		}
+		case 6:
+			n.cancelDraw = true
+			return say(g, 'Gideon sets his trap: the next card drawn from the Enemy deck will be discarded.')
+		case 7:
+			return later(g, { k: 'nightPlace', inv: i.idx, kind: 'trap', at: null, why: 'Codex 7' })
+		case 8: {
+			const here = i.loc!
+			const opts: Option[] = [
+				...Object.keys(n.barriers).filter((k) => k.split('|').includes(here)).map((k) => ({ id: 'b:' + k, label: `The barrier between ${edgeLabel(g, k.split('|') as [string, string])}`, code: NIGHT.ref })),
+				...(n.decoys.includes(here) ? [{ id: 'd:' + here, label: 'The decoy here', code: NIGHT.ref }] : []),
+				...(n.traps.includes(here) ? [{ id: 't:' + here, label: 'The trap here', code: NIGHT.ref }] : []),
+				{ id: 'none', label: 'Move nothing — just ride', code: VALE.theo },
+			]
+			return later(g, { k: 'nightAsk', p: { kind: 'choose', inv: i.idx, title: 'Codex 8: Theo’s truck — you may take 1 barrier, decoy or trap from here along', options: opts, then: 'nightTheoWhat' } })
+		}
+	}
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function nightToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean; again?: boolean } {
+	const d = doomInPlay(g)
+	switch (tok) {
+		case 'skull': {
+			const x = hard ? d : Math.ceil(d / 2)
+			return { v: -x, note: `-X: X is ${hard ? 'the number of doom in play' : 'half the doom in play, rounded up'} (${d} doom).` }
+		}
+		case 'cultist':
+			return { v: hard ? -3 : -2, note: hard ? 'If you succeed, place 1 barrier at your location.' : 'Place 1 barrier at your location.' }
+		case 'tablet':
+			return hard
+				? { v: -4, note: 'The nearest enemy readies, moves and attacks as if it were the enemy phase.' }
+				: { v: -1, note: 'Reveal another token. If you fail, the nearest enemy readies, moves and attacks as if it were the enemy phase.', again: true }
+		case 'elder_thing':
+			return { v: hard ? -5 : -4, note: hard ? 'Remove a barrier, decoy or trap at your location.' : 'If you fail, remove 1 barrier, decoy or trap at your location.' }
+		case 'auto_fail':
+			return { v: 0, note: 'Auto-fail token: skill counts as 0.', auto: true }
+		case 'elder_sign': {
+			const es = elderSign(i.code)
+			return { v: es.n, note: `Elder sign: ${es.text}` }
+		}
+	}
+	return { v: Number(tok), note: '' }
+}
+function nightTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'cultist' && (!hard || success)) return [{ k: 'nightPlace', inv: i.idx, kind: 'barrier', at: i.loc, why: 'The cultist token' }]
+	if (tok === 'tablet' && (hard || !success)) return [{ k: 'nightNearestRush', inv: i.idx }]
+	if (tok === 'elder_thing' && (hard || !success)) return [{ k: 'nightRemoveHere', inv: i.idx }]
+	return []
+}
+/** After a test: Retaliate and Alert. */
+function nightTestDone(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	if ((t.kind === 'fight' || t.kind === 'evade') && typeof t.target === 'number') {
+		const e = enemy(g, t.target)
+		if (e) {
+			const txt = keyText(g, e.code)
+			if (t.kind === 'fight' && !t.success && !e.exhausted && /\bRetaliate\b/.test(txt)) {
+				say(g, `${nameOf(e.code)} retaliates!`)
+				out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+			}
+			if (t.kind === 'evade' && !t.success && /\bAlert\b/.test(txt)) {
+				say(g, `${nameOf(e.code)} is alert — it lashes out!`)
+				out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+			}
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- encounter cards
+function nightTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const n = g.night!
+	const name = nameOf(code)
+	const l = loc(g, i.loc)
+	switch (code) {
+		case NIGHT.endless:
+			g.encDiscard.push(code)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Endless Night: you must decide (Peril)',
+				options: [
+					{ id: 'doom', label: 'Remove 1 doom from the agenda', disabled: g.agenda.doom < 1 },
+					{ id: 'captives', label: 'Deal 2 damage to The Captives', code: NIGHT.captives },
+					{ id: 'self', label: 'Take 3 direct damage and 3 direct horror' },
+				],
+				then: 'nightEndless',
+			}
+			return true
+		case NIGHT.incursion: {
+			g.encDiscard.push(code)
+			const x = Math.ceil(doomInPlay(g) / 2)
+			now(g, testStep(g, i, 'a', x, 'treachery', name, { onFail: [{ k: 'nightIncursion', inv: i.idx }] }))
+			return true
+		}
+		case NIGHT.downpour:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'i', 3, 'treachery', name, { onFail: [{ k: 'houseDownpour', inv: i.idx }] }))
+			return true
+		case NIGHT.mutations:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', Math.max(0, 5 - i.horror), 'treachery', name, { onFail: [{ k: 'houseMutations', inv: i.idx }] }))
+			return true
+		case NIGHT.enervation:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'c', Math.max(0, 5 - i.damage), 'treachery', name, { onFail: [{ k: 'houseEnervation', inv: i.idx }] }))
+			return true
+		case NIGHT.desiccation:
+			n.desiccation++
+			say(g, `Desiccation: as an additional cost to play a card, an investigator must take ${n.desiccation} damage.`)
+			return true
+		case NIGHT.rot: {
+			const items = i.play.filter((c) => hasTrait(c.code, 'item') && PCARDS[c.code]?.type === 'asset' && !blanked(g, c.uid))
+			if (!items.length) {
+				g.encDiscard.push(code)
+				surge()
+				return true
+			}
+			if (items.length === 1) {
+				now(g, { k: 'houseRotPick', inv: i.idx, choice: String(items[0].uid) })
+				return true
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Fungal Rot: attach it to an Item asset you control', options: items.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'houseRotPick' }
+			return true
+		}
+		case NIGHT.fire: {
+			const free = g.locs.filter((x) => !n.attached.some((a) => a.code === NIGHT.fire && a.loc === x.id))
+			if (!free.length) {
+				g.encDiscard.push(code)
+				return true
+			}
+			const burning = n.attached.filter((a) => a.code === NIGHT.fire).map((a) => a.loc)
+			const spread = free.filter((x) => burning.some((b) => connected(g, b).includes(x.id)))
+			const at = nearest(g, i.loc, (spread.length ? spread : free).map((x) => x.id))[0]
+			n.attached.push({ uid: g.uid++, code, loc: at })
+			say(g, `Fire! Flames take hold at ${spotName(g, loc(g, at)!)}.`)
+			return true
+		}
+		case NIGHT.cryptChill:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 4, 'treachery', name, { onFail: [{ k: 'rockCryptChill', inv: i.idx }] }))
+			return true
+		case NIGHT.fog:
+			if (!l || n.attached.some((a) => a.code === NIGHT.fog && a.loc === l.id)) {
+				g.encDiscard.push(code)
+				return true
+			}
+			n.attached.push({ uid: g.uid++, code, loc: l.id })
+			say(g, `Obscuring Fog rolls over ${spotName(g, l)} (+2 shroud).`)
+			return true
+		case NIGHT.hunting:
+			g.encDiscard.push(code)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Hunting Shadow (Peril): you must either',
+				options: [
+					{ id: 'clue', label: 'Spend 1 clue', disabled: i.clues < 1 },
+					{ id: 'damage', label: 'Take 2 damage' },
+				],
+				then: 'nightHunting',
+			}
+			return true
+		case NIGHT.falseLead:
+			g.encDiscard.push(code)
+			if (!i.clues) {
+				surge()
+				return true
+			}
+			now(g, testStep(g, i, 'i', 4, 'treachery', name, { onFail: [{ k: 'nightFalseLead', inv: i.idx }] }))
+			return true
+		case NIGHT.rotting:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'nightByHorror', inv: i.idx, src: name }] }))
+			return true
+		case NIGHT.frozen:
+		case NIGHT.voices:
+			i.threat.push(threatCard(g, code, i.idx))
+			say(g, `${name} takes hold of ${i.name}.`)
+			return true
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- the agenda, the act, the end of the round
+function nightTurnStart(g: Game, i: Investigator) {
+	const n = g.night!
+	n.extra[i.idx] = []
+	const lose = n.lose[i.idx] ?? 0
+	if (lose) {
+		i.actions = Math.max(0, i.actions - lose)
+		delete n.lose[i.idx]
+		say(g, `${i.name} loses ${lose} action${lose > 1 ? 's' : ''} to the downpour.`)
+	}
+}
+function nightAgenda(g: Game) {
+	const n = g.night!
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}. Dawn breaks over Atwood Farm.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	const dancers = n.allies.filter((x) => DANCERS.some(([c]) => c === x.code))
+	g.steps = []
+	nask(g, {
+		kind: 'choose', inv: g.lead, title: 'A Final Sacrifice: the lead investigator must decide',
+		options: [
+			{ id: 'trauma', label: 'Each undefeated investigator suffers 1 mental trauma.' },
+			...dancers.map((x) => ({ id: x.code, label: `${nameOf(x.code)} steps between you and the monstrosity, sacrificing themselves.`, code: x.code })),
+		],
+		then: 'nightSacrifice',
+	})
+}
+function nightAct(g: Game) {
+	const n = g.night!
+	const a = actCard(g)
+	say(g, `The act advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	g.steps = []
+	later(g, { k: 'end', res: n.captives <= 4 ? 'R1' : 'R2' })
+}
+function nightRoundEnds(g: Game) {
+	const n = g.night!
+	n.used = n.used.filter((u) => !u.endsWith('@round'))
+	const steps: Step[] = []
+	// Fire!: each card with health at this location takes 1 direct damage (Slithering Hybrids ignore it)
+	for (const f of n.attached.filter((a) => a.code === NIGHT.fire)) {
+		const l = loc(g, f.loc)
+		if (!l) continue
+		say(g, `The fire at ${spotName(g, l)} burns on.`)
+		for (const x of active(g).filter((x) => x.loc === l.id)) {
+			steps.push({ k: 'damage', inv: x.idx, dmg: 1, hor: 0, direct: true, src: 'Fire!' })
+			for (const c of x.play.filter((c) => (PCARDS[c.code]?.hp ?? 0) > 0)) c.damage++
+			for (const a of n.allies.filter((a) => a.owner === x.idx)) steps.push({ k: 'nightHurtResident', code: a.code, d: 1, h: 0 })
+		}
+		if (l.code === NIGHT.farmhouse) steps.push({ k: 'nightHurtCaptives', n: 1, why: 'Fire!' })
+		for (const e of g.enemies.filter((e) => e.loc === l.id && !ignores(e.code).fire)) steps.push({ k: 'nightBurn', enemy: e.uid })
+	}
+	allyCheck(g)
+	// Dissonant Voices: discard at the end of the round
+	for (const i of g.invs)
+		for (const t of i.threat.filter((t) => t.code === NIGHT.voices)) {
+			i.threat = i.threat.filter((x) => x !== t)
+			g.encDiscard.push(t.code)
+			say(g, `The dissonant voices fade from ${i.name}'s mind.`)
+		}
+	if (n.desiccation > 0) {
+		n.desiccation--
+		g.encDiscard.push(NIGHT.desiccation)
+		say(g, 'One Desiccation dries up and is discarded.')
+	}
+	now(g, ...steps)
+}
+
+const CAPTIVE_XP = [5, 4, 4, 3, 3, 3, 3, 2, 2, 1]
+function nightEnding(g: Game, res: string) {
+	const n = g.night!
+	const log: string[] = [...n.notes]
+	const flags = [...n.flags]
+	const adds: { inv: number; code: string }[] = []
+	const real = res === 'no_resolution' ? 'R3' : res
+	let bonus = 0
+	// each defeated investigator is devoured (killed)
+	for (const i of g.invs.filter((x) => x.defeated)) {
+		log.push(`${i.name} was devoured (killed).`)
+		flags.push(`killed:${i.code}`)
+	}
+	if (!g.invs.some((x) => !x.defeated)) {
+		log.push('There are no surviving investigators to continue the campaign: the investigators lose the campaign.')
+		flags.push('lost_the_campaign')
+	}
+	if (real === 'R1' || real === 'R2') {
+		const dmg = n.captives
+		bonus = CAPTIVE_XP[Math.min(9, dmg)] ?? 1
+		log.push(`${dmg} damage on The Captives: each investigator earns ${bonus} bonus experience.`)
+		log.push(real === 'R1' ? 'The captives were saved.' : 'Many captives were lost.')
+		flags.push(real === 'R1' ? 'captives_were_saved' : 'many_captives_were_lost')
+	} else {
+		log.push('All the captives were lost.')
+		flags.push('all_the_captives_were_lost')
+		// the guilt haunts you forever: a random basic Madness weakness
+		const pool = Object.values(PCARDS).filter((c) => c.subtype === 'basicweakness' && hasTrait(c.code, 'madness')).map((c) => c.code)
+		for (const i of g.invs) {
+			if (!pool.length) break
+			const code = pool[pick(pool.length, rng(g))]
+			adds.push({ inv: i.idx, code })
+			log.push(`${i.name} adds ${nameOf(code)} (a basic Madness weakness) to their deck.`)
+		}
+	}
+	// Ajax, if under an investigator's control; Dr. Rosa Marquez always
+	const ajax = n.allies.find((a) => a.code === NIGHT.ajax)
+	if (ajax) {
+		adds.push({ inv: ajax.owner, code: NIGHT.ajax })
+		log.push(`${g.invs[ajax.owner].name} adds Ajax to their deck (it does not count toward deck size).`)
+	}
+	const rosa = n.allies.find((a) => a.code === NIGHT.rosa)?.owner ?? (g.invs[g.lead] && !g.invs[g.lead].defeated ? g.lead : (g.invs.find((x) => !x.defeated) ?? g.invs[0]).idx)
+	adds.push({ inv: rosa, code: NIGHT.rosa })
+	log.push(`${g.invs[rosa].name} adds Dr. Rosa Marquez to their deck (it does not count toward deck size).`)
+	log.push('Dr. Marquez has a plan.')
+	log.push('Areas surveyed: Southern Fields.')
+	flags.push('dr_marquez_has_a_plan', 'the_longest_night')
+	g.over = { resolution: real, xp: 0, trauma: {}, bonusXp: bonus, log: [...log, ...flags.map((f) => '#' + f)], adds }
+	g.prompt = null
+	g.steps = []
+	return real
+}
+
+// ---------------------------------------------------------------- the scenario's steps
+function nightStep(g: Game, s: Step) {
+	const n = g.night!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const S = GUIDE.the_longest_night?.story ?? {}
+	const story = (id: string, title: string, code?: string, text?: string) => notice(g, { kind: 'notice', style: 'story', title, story: id, code, text })
+	switch (s.k) {
+		case 'nightAsk':
+			if (s.p.kind === 'choose' && !s.p.options.some((o: Option) => !o.disabled)) return
+			g.prompt = s.p
+			return
+		case 'nightAskConfront':
+			g.prompt = {
+				kind: 'choose', inv: g.lead, title: 'Mother Rachel enters with her procession. Do you…',
+				text: 'Your choice adds a token to the chaos bag for the rest of the campaign.',
+				options: [
+					{ id: 'confront', label: 'Confront Mother Rachel. (+1 tablet token)', code: VALE.rachel },
+					{ id: 'hide', label: 'Keep hidden. (+1 skull token)', code: NIGHT.farmhouse },
+				],
+				then: 'nightConfront', data: { dances: s.dances, flags: s.flags },
+			}
+			return
+		case 'nightConfront': {
+			const confront = s.choice === 'confront'
+			const add = (toks: string[]) => {
+				for (const t of toks) (g.vale!.added.push(t), g.bag.push(t))
+				say(g, `${toks.map((t) => `1 ${t.replace('_', ' ')}`).join(' and ')} token${toks.length > 1 ? 's are' : ' is'} added to the chaos bag for the rest of the campaign.`)
+			}
+			add([confront ? 'tablet' : 'skull'])
+			story(confront ? 'intro_2' : 'intro_3', confront ? 'You confront her' : 'You keep hidden', VALE.rachel, strip(S[confront ? 'add_tablet' : 'add_skull']?.text))
+			story('intro_4', 'Mother Rachel', VALE.rachel)
+			const d = s.data.dances as number
+			if (d >= 2) {
+				add(['cultist'])
+				story('intro_5', 'Your friends', VALE.rachel, strip(S.add_cultist?.text))
+			} else if (d === 1) {
+				add(['cultist', 'elder_thing'])
+				story('intro_6', 'A friend', VALE.rachel, strip(S.add_cultist_and_elder_thing?.text))
+			} else {
+				add(['elder_thing'])
+				n.flags.push('faced_the_night_alone')
+				n.notes.push('The investigators faced the longest night alone.')
+				story('intro_7', 'Alone', VALE.rachel, strip(S.add_elder_thing?.text))
+			}
+			story('intro_8', 'The longest night', NIGHT.ursine)
+			notice(g, { kind: 'notice', style: 'card', title: 'Night Two', code: NIGHT.nightTwo, back: true, text: ENC[NIGHT.nightTwo]?.back })
+			const bear = g.enemies.find((e) => e.code === NIGHT.ursine)
+			if (bear?.damage) story('wound_bear', 'The bear was wounded', NIGHT.ursine, strip(S.wound_bear?.text))
+			for (const x of rotate(g)) later(g, { k: 'nightStartAt', inv: x.idx })
+			later(g, { k: 'nightDefenses', flags: s.data.flags })
+			return
+		}
+		case 'nightStartAt':
+			g.prompt = {
+				kind: 'choose', inv: s.inv, title: `${i!.name}: where do you begin? (any location)`,
+				options: locOpts(g, g.locs.map((l) => l.id)),
+				then: 'nightStartPick',
+			}
+			return
+		case 'nightStartPick':
+			i!.loc = s.choice
+			say(g, `${i!.name} begins at ${spotName(g, loc(g, s.choice)!)}.`)
+			return revealLocation(g, s.choice, { k: 'revealLoc', inv: i!.idx })
+		case 'nightDefenses': {
+			// prepare your defenses: 1 decoy, 1 trap and 1 barrier per investigator, anywhere; then the clues and residents
+			const alone = n.flags.includes('faced_the_night_alone')
+			notice(g, { kind: 'notice', style: 'card', title: 'Prepare your defenses!', code: NIGHT.ref, text: `${strip(S.prepare_defenses?.text)}\n\n${strip(alone ? S.alone_clues?.text : S.friend_clues?.text)}` })
+			later(g, { k: 'nightPlace', inv: g.lead, kind: 'decoy', at: null, why: 'Prepare your defenses' }, { k: 'nightPlace', inv: g.lead, kind: 'trap', at: null, why: 'Prepare your defenses' })
+			for (let k = 0; k < players(g); k++) later(g, { k: 'nightPlace', inv: g.lead, kind: 'barrier', at: null, why: 'Prepare your defenses' })
+			for (const x of g.invs) x.clues += alone ? 3 : 2
+			later(g, { k: 'nightResidents', flags: s.flags })
+			return
+		}
+		case 'nightResidents':
+			nightResidents(g, s.flags ?? [])
+			g.invs.forEach((x) => later(g, { k: 'mulligan', inv: x.idx }))
+			later(g, { k: 'phase', p: 'investigation' })
+			return
+		case 'nightPlace': {
+			const p = placePrompt(g, s.inv ?? g.lead, s.kind, s.at ?? null, s.why)
+			if (!p) return say(g, `${s.why}: there is nowhere to place a ${s.kind}.`)
+			g.prompt = p
+			return
+		}
+		case 'nightPlaced':
+			return placeIt(g, s.data.kind, s.choice, s.data.why)
+		case 'nightDefend':
+			return now(g, { k: 'nightPlace', inv: i!.idx, kind: s.choice, at: i!.loc, why: 'The Longest Night' })
+		case 'nightEnemyDraw':
+			if (i && !isOut(i)) nightEnemyDraw(g, i)
+			return
+		case 'nightSpawnAt':
+			return spawnAt(g, s.data, s.choice)
+		case 'nightCaptives': {
+			// The Captives: each ready, unengaged enemy at The Farmhouse attacks as though engaged with them
+			const fh = farmhouse(g)
+			if (!fh) return
+			const steps: Step[] = []
+			for (const e of g.enemies.filter((e) => e.loc === fh.id && !e.exhausted && e.engaged == null)) {
+				if (massive(g, e) && active(g).some((x) => x.loc === fh.id)) continue
+				steps.push({ k: 'nightMaul', enemy: e.uid })
+			}
+			return now(g, ...steps)
+		}
+		case 'nightMaul': {
+			const e = enemy(g, s.enemy)
+			if (e && !e.exhausted && !g.over) maul(g, e)
+			return
+		}
+		case 'nightEnemyEnds':
+			for (const uid of n.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			n.massive = []
+			return
+		case 'nightAfterAttack': {
+			// Lupine Hybrid: after it attacks, heal 1 damage from it
+			const e = enemy(g, s.enemy)
+			if (e && e.code.startsWith('10645')) lupineHeals(g, e)
+			return
+		}
+		case 'nightRoundEnds':
+			return nightRoundEnds(g)
+		case 'nightBurn': {
+			const e = enemy(g, s.enemy)
+			if (e) nightHit(g, e, 1)
+			return
+		}
+		case 'nightHurtResident':
+			return nightHurt(g, s.code, s.d, s.h)
+		case 'nightHurtCaptives':
+			return hurtCaptives(g, s.n, s.why)
+		case 'nightOmega': {
+			if (n.codex.includes('omega')) return
+			n.codex.push('omega')
+			take(g.setAside, NIGHT.ajax)
+			story('codex_omega_story', 'Codex Ω: Ajax', NIGHT.ajax, strip(S.codex_omega_effects?.text))
+			n.allies.push({ code: NIGHT.ajax, owner: i!.idx })
+			return say(g, `${i!.name} takes control of Ajax (he takes up no ally slot).`)
+		}
+		case 'nightTheta': {
+			if (n.codex.includes('theta')) return
+			n.codex.push('theta')
+			story('codex_sigma_story', 'Codex Θ: Dr. Rosa Marquez', NIGHT.rosa, strip(S.codex_sigma_effects?.text))
+			later(g, { k: 'nightPlace', inv: i!.idx, kind: 'barrier', at: i!.loc, why: 'Codex Θ' }, { k: 'nightPlace', inv: i!.idx, kind: 'barrier', at: i!.loc, why: 'Codex Θ' })
+			return
+		}
+		case 'nightHitPick': {
+			const e = enemy(g, Number(s.choice))
+			if (e) nightHit(g, e, s.data, i)
+			return
+		}
+		case 'nightRiverPick': {
+			const e = enemy(g, Number(s.choice))
+			if (!e) return
+			g.prompt = { kind: 'choose', inv: i!.idx, title: `Codex 5: move ${nameOf(e.code)} to which location?`, options: locOpts(g, g.locs.filter((l) => l.id !== e.loc).map((l) => l.id)), then: 'nightMoveEnemyTo', data: e.uid }
+			return
+		}
+		case 'nightBloodied': {
+			const e = enemy(g, Number(s.choice))
+			if (!e || !e.loc) return
+			g.prompt = { kind: 'choose', inv: i!.idx, title: `Bloodied Paths: move ${nameOf(e.code)} to which connecting location?`, options: locOpts(g, connected(g, e.loc)), then: 'nightMoveEnemyTo', data: e.uid }
+			return
+		}
+		case 'nightMoveEnemyTo': {
+			const e = enemy(g, s.data)
+			if (e) moveEnemy(g, e, s.choice)
+			return
+		}
+		case 'nightEngage': {
+			const e = enemy(g, Number(s.choice))
+			if (e && i) engage(g, e, i)
+			return
+		}
+		case 'nightHills': {
+			// look at the next card (left: how many still to look at; at: its index in the Enemy deck)
+			if (!i || s.left < 1 || !n.enemyDeck[s.at]) return
+			const code = n.enemyDeck[s.at]
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Desolate Hills: card ${s.seen + 1} of ${s.of} from the top of the Enemy deck — discard it?`,
+				options: [
+					{ id: 'discard', label: `Discard ${nameOf(code)}`, code },
+					{ id: 'keep', label: 'Put it back on top', code },
+				],
+				then: 'nightHillsPick', data: { left: s.left, at: s.at, seen: s.seen, of: s.of },
+			}
+			return
+		}
+		case 'nightHillsPick': {
+			const d = s.data as { left: number; at: number; seen: number; of: number }
+			let at = d.at
+			if (s.choice === 'discard') {
+				const [code] = n.enemyDeck.splice(at, 1)
+				n.enemyDiscard.push(code)
+				say(g, `${nameOf(code)} is discarded from the Enemy deck.`)
+			} else at++
+			if (d.left > 1) now(g, { k: 'nightHills', inv: i!.idx, left: d.left - 1, at, seen: d.seen + 1, of: d.of })
+			return
+		}
+		case 'nightCornFrom':
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Blighted Cornfields: move the barrier to where?',
+				options: allEdges(g).filter((e) => edgeKey(e[0], e[1]) !== s.choice).map((e) => ({ id: edgeKey(e[0], e[1]), label: edgeLabel(g, e), code: NIGHT.ref })),
+				then: 'nightCornTo', data: s.choice,
+			}
+			return
+		case 'nightCornTo':
+			if (!n.barriers[s.data]) return
+			n.barriers[s.data]--
+			if (!n.barriers[s.data]) delete n.barriers[s.data]
+			return placeIt(g, 'barrier', s.choice, 'Blighted Cornfields')
+		case 'nightTokenFrom': {
+			const kind = s.data as 'decoy' | 'trap'
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: `Move the ${kind} to where?`,
+				options: locOpts(g, g.locs.filter((l) => l.id !== s.choice && canHold(g, l, kind)).map((l) => l.id)),
+				then: 'nightTokenTo', data: { kind, from: s.choice },
+			}
+			return
+		}
+		case 'nightTokenTo': {
+			const { kind, from } = s.data as { kind: 'decoy' | 'trap'; from: string }
+			if (kind === 'decoy') n.decoys = n.decoys.filter((x) => x !== from)
+			else n.traps = n.traps.filter((x) => x !== from)
+			return placeIt(g, kind, s.choice, kind === 'trap' ? 'Scorched Knoll' : 'Rancid Crops')
+		}
+		case 'nightTheoWhat': {
+			const c = String(s.choice)
+			const opts = g.locs.filter((l) => l.id !== i!.loc && (c.startsWith('d:') ? canHold(g, l, 'decoy') : c.startsWith('t:') ? canHold(g, l, 'trap') : true))
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Codex 8: Theo drives you — to which location?', options: locOpts(g, opts.map((l) => l.id)), then: 'nightTheoTo', data: c }
+			return
+		}
+		case 'nightTheoTo': {
+			const c = String(s.data)
+			if (c.startsWith('d:')) (n.decoys = n.decoys.filter((x) => x !== c.slice(2))), placeIt(g, 'decoy', s.choice, 'Codex 8')
+			if (c.startsWith('t:')) (n.traps = n.traps.filter((x) => x !== c.slice(2))), placeIt(g, 'trap', s.choice, 'Codex 8')
+			if (c.startsWith('b:')) {
+				const k = c.slice(2)
+				if (n.barriers[k]) {
+					n.barriers[k]--
+					if (!n.barriers[k]) delete n.barriers[k]
+					later(g, { k: 'nightPlace', inv: i!.idx, kind: 'barrier', at: s.choice, why: 'Codex 8' })
+				}
+			}
+			for (const e of g.enemies) if (e.engaged === i!.idx) e.engaged = null
+			say(g, `${i!.name} hops into the truckbed: Theo guns the engine.`)
+			return moveTo(g, i!, s.choice)
+		}
+		case 'nightAjax': {
+			const c = String(s.choice)
+			if (!c.startsWith('two:')) return moveTo(g, i!, c)
+			moveTo(g, i!, c.slice(4))
+			later(g, { k: 'nightAsk', p: { kind: 'choose', inv: i!.idx, title: 'Ajax: move once more', options: locOpts(g, connected(g, c.slice(4))), then: 'pickMove', optional: true } })
+			return
+		}
+		case 'nightEndless':
+			if (s.choice === 'doom') {
+				g.agenda.doom = Math.max(0, g.agenda.doom - 1)
+				return say(g, `Endless Night: 1 doom is removed from the agenda (${g.agenda.doom}).`)
+			}
+			if (s.choice === 'captives') return hurtCaptives(g, 2, 'Endless Night')
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 3, hor: 3, direct: true, src: 'Endless Night' })
+		case 'nightIncursion': {
+			// for each point you fail by: a different Mutated enemy nearest to The Farmhouse readies, moves, engages and attacks
+			const fh = farmhouse(g)
+			const by = g.test?.by ?? 1
+			if (!fh) return
+			const d = distances(g, fh.id)
+			const es = g.enemies.filter((e) => e.loc && hasTrait(e.code, 'mutated')).sort((a, b) => (d[a.loc!] ?? 99) - (d[b.loc!] ?? 99) || a.uid - b.uid).slice(0, by)
+			if (!es.length) return say(g, 'Incursion: no beast answers the call.')
+			say(g, `Incursion: ${es.map((e) => nameOf(e.code)).join(', ')} surge${es.length === 1 ? 's' : ''} toward The Farmhouse!`)
+			return now(g, ...es.map((e): Step => ({ k: 'nightRush', enemy: e.uid })))
+		}
+		case 'nightRush':
+			return rush(g, s.enemy)
+		case 'nightNearestRush': {
+			const d = distances(g, i!.loc!)
+			const es = g.enemies.filter((e) => e.loc && d[e.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!] || a.uid - b.uid)
+			if (!es.length) return
+			say(g, `The tablet token: ${nameOf(es[0].code)} comes for you!`)
+			return rush(g, es[0].uid)
+		}
+		case 'nightRemoveHere': {
+			const here = i!.loc!
+			const opts: Option[] = [
+				...Object.keys(n.barriers).filter((k) => k.split('|').includes(here)).map((k) => ({ id: 'b:' + k, label: `A barrier between ${edgeLabel(g, k.split('|') as [string, string])}`, code: NIGHT.ref })),
+				...(n.decoys.includes(here) ? [{ id: 'd:' + here, label: 'The decoy here', code: NIGHT.ref }] : []),
+				...(n.traps.includes(here) ? [{ id: 't:' + here, label: 'The trap here', code: NIGHT.ref }] : []),
+			]
+			if (!opts.length) return
+			if (opts.length === 1) return now(g, { k: 'nightRemovePick', inv: i!.idx, choice: opts[0].id })
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'The elder thing token: remove a barrier, decoy or trap at your location', options: opts, then: 'nightRemovePick' }
+			return
+		}
+		case 'nightRemovePick': {
+			const c = String(s.choice)
+			if (c.startsWith('b:')) {
+				const k = c.slice(2)
+				n.barriers[k] = (n.barriers[k] ?? 1) - 1
+				if (!n.barriers[k]) delete n.barriers[k]
+			}
+			if (c.startsWith('d:')) n.decoys = n.decoys.filter((x) => x !== c.slice(2))
+			if (c.startsWith('t:')) n.traps = n.traps.filter((x) => x !== c.slice(2))
+			return say(g, `The elder thing token: ${c.startsWith('b:') ? 'a barrier' : c.startsWith('d:') ? 'the decoy' : 'the trap'} at ${i!.name}'s location is torn away.`)
+		}
+		case 'nightHunting':
+			if (s.choice === 'clue' && i!.clues > 0) {
+				i!.clues--
+				return say(g, `Hunting Shadow: ${i!.name} spends 1 clue.`)
+			}
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 2, hor: 0, direct: false, src: 'Hunting Shadow' })
+		case 'nightFalseLead': {
+			const l = loc(g, i!.loc)
+			const k = Math.min(i!.clues, g.test?.by ?? 1)
+			if (!l || !k) return
+			i!.clues -= k
+			l.clues += k
+			return say(g, `False Lead: ${i!.name} places ${k} clue${k > 1 ? 's' : ''} on their location.`)
+		}
+		case 'nightByHorror':
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: g.test?.by ?? 1, direct: false, src: s.src })
+		case 'nightSacrifice': {
+			if (s.choice === 'trauma') {
+				n.sacrifice = 'trauma'
+				for (const x of g.invs.filter((x) => !x.defeated)) {
+					x.mental++
+					say(g, `${x.name} suffers 1 mental trauma.`)
+				}
+				n.notes.push('A Final Sacrifice: each undefeated investigator suffered 1 mental trauma.')
+			} else {
+				const key = RESIDENT_KEY[s.choice]
+				n.sacrifice = key
+				n.allies = n.allies.filter((a) => a.code !== s.choice)
+				n.aside.push(s.choice)
+				n.flags.push(`${key}_crossed_out`, `${key}_sacrificed_himself`)
+				n.notes.push(`${nameOf(s.choice)}’s name is crossed out: ${nameOf(s.choice)} sacrificed themselves for the investigators.`)
+				say(g, `${nameOf(s.choice)} steps between you and the monstrosity…`)
+				const story0 = S[`${key}_sacrificed`]
+				notice(g, { kind: 'notice', style: 'story', title: 'A Final Sacrifice', code: s.choice, text: strip(story0?.text) })
+			}
+			return later(g, { k: 'advanceAct' })
+		}
 	}
 }

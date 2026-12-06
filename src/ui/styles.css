@@ -1305,3 +1305,134 @@ input.search:focus {
 @media (prefers-reduced-motion: reduce) {
 	.lamps span, .lamps span::after, .dancers span { animation: none; }
 }
+
+/* ---------------------------------------------------------------- The Longest Night */
+/* Atwood Farm under siege: chaff blowing across the fields under a pale moon; barricades between locations, decoys
+ * (horror tokens) and traps (damage tokens) on them, The Captives at The Farmhouse. */
+.chaff {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	background: radial-gradient(90% 80% at 50% 50%, transparent 55%, #0a0306cc 100%);
+}
+.chaff .moon {
+	position: absolute;
+	right: 150px;
+	top: 70px;
+	width: 46px;
+	height: 46px;
+	border-radius: 50%;
+	background: radial-gradient(circle at 40% 38%, #fff3ea, #e8c9b8 55%, #b88e82);
+	box-shadow:
+		0 0 24px #f3d6c8aa,
+		0 0 80px #c0726066;
+	opacity: 0.55;
+}
+.chaff span {
+	position: absolute;
+	left: -20px;
+	border-radius: 50%;
+	background: #d8c08a;
+	opacity: 0;
+	animation: chaff linear infinite;
+}
+@keyframes chaff {
+	0% {
+		transform: translate(0, 0) rotate(0deg);
+		opacity: 0;
+	}
+	10% {
+		opacity: 0.55;
+	}
+	50% {
+		transform: translate(50vw, -26px) rotate(260deg);
+	}
+	90% {
+		opacity: 0.4;
+	}
+	100% {
+		transform: translate(105vw, 14px) rotate(540deg);
+		opacity: 0;
+	}
+}
+.barrier {
+	position: absolute;
+	width: 34px;
+	height: 22px;
+	display: grid;
+	place-items: center;
+	cursor: pointer;
+	z-index: 3;
+	filter: drop-shadow(0 2px 3px #000);
+}
+.barrier .planks {
+	position: absolute;
+	inset: 3px 0;
+	border-radius: 2px;
+	background:
+		linear-gradient(28deg, transparent 44%, #3a2414 45%, #3a2414 55%, transparent 56%),
+		repeating-linear-gradient(90deg, #a87a4a 0 10px, #7c552f 10px 11px);
+	border: 1.5px solid #e2c08a;
+}
+.barrier.across .planks {
+	transform: rotate(90deg);
+}
+.barrier b {
+	position: relative;
+	font-size: 12px;
+	color: #fff2d8;
+	background: #2a1a0ccc;
+	border-radius: 7px;
+	padding: 0 4px;
+}
+.token.decoy {
+	border-radius: 50%;
+	background: radial-gradient(circle at 35% 35%, #6a86c8, #1c2850 75%);
+	color: #e6efff;
+	border: 2px solid #a9c2ff;
+	box-shadow: 0 1px 4px #000;
+}
+.token.trap {
+	border-radius: 4px;
+	background: radial-gradient(circle at 35% 35%, #c84a3a, #4a100a 75%);
+	color: #ffe0d0;
+	border: 2px solid #ffb09a;
+	box-shadow: 0 1px 4px #000;
+}
+.captives .captive-hp {
+	position: absolute;
+	left: 2px;
+	bottom: 2px;
+	font-size: 11px;
+	background: #000c;
+	color: #ffd2c8;
+	padding: 0 4px;
+	border-radius: 2px;
+}
+.captives .captive-hp.bad {
+	color: #ff7a66;
+	font-weight: bold;
+}
+@media (prefers-reduced-motion: reduce) {
+	.chaff span {
+		animation: none;
+		opacity: 0.3;
+	}
+}
+.barrier.pick {
+	animation: pick-glow 1.1s ease-in-out infinite alternate;
+	z-index: 4;
+}
+.barrier.ghost .planks {
+	opacity: 0.55;
+	border-style: dashed;
+}
+@keyframes pick-glow {
+	from {
+		filter: drop-shadow(0 0 2px #f2d58a);
+	}
+	to {
+		filter: drop-shadow(0 0 9px #f2d58a) brightness(1.25);
+	}
+}

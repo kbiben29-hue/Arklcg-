@@ -68,6 +68,19 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   you aside (Madame Pearl's diary, Bertie), and you choose the night ahead: the Atwood Farm or a night survey. Notes,
   decks, locked bonus XP and the dance count go into your campaign log. Its own sounds: a ragtag band, dancing feet,
   laughter and clinking glasses, rain on the roof, and something low and out of tune underneath.
+- **The Feast of Hemlock Vale — Night Two: The Longest Night**, fully automated: start it from The Second Evening's
+  end screen (or the home screen) with your whole decks, trauma as damage and horror, and Dr. Marquez's extra
+  resources. Confront Mother Rachel or keep hidden; the residents who danced with you stand by you (or you face the
+  night alone). Atwood Farm is a cross around The Farmhouse, where The Captives wait (10 health). Pick where each
+  investigator begins, then prepare your defenses on the map: a decoy, a trap and a barrier per investigator. Every
+  mythos phase the agenda makes each of you draw from a separate Enemy deck: hybrids spawn in the Outer Fields and
+  patrol to The Farmhouse to maul The Captives, while the Ursine Hybrid hunts you across the fields. Barriers (planks
+  between locations) stop a beast's move, decoys stall it, traps hurt it — spend clues to put up more. Parley with
+  your residents (codex 2–8), Dr. Marquez's codex Θ, Ajax in the Barn (codex Ω), every farm and field location,
+  every encounter card (Endless Night, Incursion, Fire!, Frozen in Fear, Dissonant Voices…). At dawn, A Final
+  Sacrifice; then Resolution 1 or 2 by the damage on The Captives (or 3 if they fall). Defeated investigators are
+  devoured. The campaign log: bonus XP, notes, Ajax and Dr. Marquez added to decks. A farm under siege at night: wind
+  over the fields, hybrids howling and bleating wrong, boards hammered over windows, the captives behind the barn door.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

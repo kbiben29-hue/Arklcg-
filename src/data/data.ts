@@ -137,9 +137,9 @@ export const PCARDS: Record<string, PCard> = Object.fromEntries(PLAYER.map((c) =
 // let any printing's code find the card
 for (const c of PLAYER) for (const a of c.alt ?? []) if (!PCARDS[a]) PCARDS[a] = c
 export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards }
-/** Hemlock Vale story assets the campaign adds to decks (The First Evening: Worry Rock, Helen Peters; the heirlooms):
- * playable like player cards, but never in the deckbuilding pool. */
-export const STORY_DECK = ['10703', '10713', '10714', '10715']
+/** Hemlock Vale story assets the campaign adds to decks (The First Evening: Worry Rock, Helen Peters; the heirlooms;
+ * The Longest Night: Ajax, Dr. Rosa Marquez): playable like player cards, but never in the deckbuilding pool. */
+export const STORY_DECK = ['10703', '10713', '10714', '10715', '10642', '10702']
 for (const code of STORY_DECK) {
 	const e = F.cards[code]
 	if (!e || PCARDS[code]) continue
@@ -208,6 +208,22 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$codex_rule'],
 			F.rules['$residents_rule'],
 			{ title: 'William and Judith', text: 'William Hemlock waits on the 4th floor (Parley: test Intellect 2, codex 4); Judith Park in the Parlor if she is in your campaign log (Parley: spend 2 resources, codex 7). Take control of one, bring them together, and read codex Σ: The Argument.' },
+		].filter((x): x is Story => !!x?.text)
+	if (scenario === 'the_longest_night')
+		return [
+			{ title: 'Night Two', text: 'This scenario takes place at Night, on Day 2. Each investigator begins with damage and horror equal to their physical and mental trauma, at a location of their choice. Survive until the agenda runs out (dawn) and protect The Captives at The Farmhouse: they have 10 health. At 10 damage they are lost (→R3). When the agenda advances, 4 or less damage on them is Resolution 1, more is Resolution 2.' },
+			{ title: 'The Onslaught', text: F.cards['10628']?.text?.replace(/<[^>]+>/g, '') },
+			{ title: story.enemy_deck_rule?.title ?? 'The Enemy Deck', text: story.enemy_deck_rule?.text },
+			{ title: 'The Captives', text: F.cards['10641']?.text?.replace(/<[^>]+>/g, '') },
+			{ title: story.barriers_rule?.title ?? 'Barriers', text: story.barriers_rule?.text, bullets: story.barriers_rule?.bullets },
+			{ title: story.decoys_rule?.title ?? 'Decoys', text: story.decoys_rule?.text, bullets: story.decoys_rule?.bullets },
+			{ title: story.traps_rule?.title ?? 'Traps', text: story.traps_rule?.text, bullets: story.traps_rule?.bullets },
+			{ title: 'The Act', text: 'During your turn, spend 1 clue to place 1 barrier, decoy or trap at your location (tap your location). The act\'s ➤ Resign: if each undefeated investigator has resigned, the captives are left to their fate (→R3).' },
+			{ title: 'Patrol and Hunter', text: 'Every beast from the Enemy deck patrols toward The Farmhouse in the enemy phase (one location at a time); the Ursine Hybrid hunts the nearest investigator (the lead investigator if tied), and while it moves every Field location connects to the others. Aloof beasts don\'t engage you on their own — engage them to fight them.' },
+			F.rules['$codex_rule'],
+			{ title: 'Residents', text: 'Dr. Rosa Marquez comes along (codex Θ: after you discover the last clue at your location, place 2 barriers there), and so does each resident who shared a dance with you — use their Parley to read their codex entry once. Revealing the Barn brings Ajax (codex Ω).' },
+			F.rules['$alert_rule'],
+			{ title: 'Massive', text: 'The Ursine Hybrid is engaged with each investigator at its location and does not move with them. It attacks each of them in the enemy phase, then exhausts.' },
 		].filter((x): x is Story => !!x?.text)
 	if (scenario === 'the_twisted_hollow')
 		return [

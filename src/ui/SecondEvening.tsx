@@ -22,7 +22,7 @@ function secLog(): SecLog | null {
 	}
 }
 
-export function SecondEvening({ onHome }: { onHome: () => void }) {
+export function SecondEvening({ onHome, onNight }: { onHome: () => void; onNight?: () => void }) {
 	const log = useMemo(secLog, [])
 	const key = useMemo(() => loadValeLog()?.updated ?? 0, [])
 	const [e, setE] = useState<Sec | null>(() => {
@@ -175,12 +175,17 @@ export function SecondEvening({ onHome }: { onHome: () => void }) {
 							</div>
 							<div className="muted" style={{ color: '#5c4a2c', marginTop: 10 }}>
 								{saved ? 'Saved to your campaign log. ' : ''}
-								Next in the campaign: {e.out.next === 'the_longest_night' ? 'Night 2, The Longest Night' : `a night survey (${GUIDE[e.out.next ?? '']?.name ?? ''})`} — still being built.
+								Next in the campaign: {e.out.next === 'the_longest_night' ? 'Night 2, The Longest Night.' : `a night survey (${GUIDE[e.out.next ?? '']?.name ?? ''}) — still being built.`}
 							</div>
-							<div style={{ textAlign: 'center', marginTop: 14 }}>
-								<button className="btn glow" style={{ fontSize: 19 }} onClick={onHome}>
+							<div style={{ textAlign: 'center', marginTop: 14, display: 'flex', gap: 10, justifyContent: 'center' }}>
+								<button className={'btn' + (e.out.next === 'the_longest_night' && onNight && saved ? '' : ' glow')} style={{ fontSize: 19 }} onClick={onHome}>
 									Title screen
 								</button>
+								{e.out.next === 'the_longest_night' && onNight && saved && (
+									<button className="btn glow" style={{ fontSize: 19 }} onClick={onNight}>
+										The Longest Night →
+									</button>
+								)}
 							</div>
 						</div>
 					</div>

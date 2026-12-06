@@ -300,11 +300,61 @@ export interface HouseState {
 	cancelPred?: boolean
 }
 
+/** The Longest Night (Night 2): the siege of Atwood Farm — The Captives, barriers, decoys and traps, the Enemy deck. */
+export interface NightState {
+	/** damage on The Captives story asset (10 health; at 10 they are defeated) and doom placed on it */
+	captives: number
+	captiveDoom: number
+	/** barriers (resource tokens) between two connected locations: key 'idA|idB' (sorted) → how many */
+	barriers: Record<string, number>
+	/** locations with a decoy (horror token) and with a trap (damage token); limit 1 each per location */
+	decoys: string[]
+	traps: string[]
+	/** the Enemy deck (top card first) and its own discard pile */
+	enemyDeck: string[]
+	enemyDiscard: string[]
+	/** codex 6: the next time an investigator would draw from the Enemy deck, that card is discarded instead */
+	cancelDraw?: boolean
+	/** residents (and Ajax) under an investigator's control */
+	allies: { code: string; owner: number }[]
+	/** damage and horror on resident story assets (by code) */
+	hurt: Record<string, { d: number; h: number }>
+	/** residents set aside or removed */
+	aside: string[]
+	/** Judith's extra fight / Theo's extra move, used this turn (by investigator) */
+	extra: Record<number, string[]>
+	/** Massive enemies that attacked this enemy phase (they exhaust when the phase's attacks are done) */
+	massive: number[]
+	/** codex entries read: 'c2'…'c8', 'theta', 'omega' */
+	codex: string[]
+	/** Fire! and Obscuring Fog attached to locations */
+	attached: { uid: number; code: string; loc: string }[]
+	/** Fungal Rot (in a threat area) attached to an asset (uid) */
+	rot: { uid: number; asset: number }[]
+	/** copies of Desiccation next to the agenda deck */
+	desiccation: number
+	/** actions to lose at the start of an investigator's next turn (Downpour outside their turn) */
+	lose: Record<number, number>
+	/** limits: 'farm@round', 'fire<id>@round', 'vine<inv>@turn', 'bloodied@game'… */
+	used: string[]
+	/** enemies a decoy stopped: they cannot ready for the rest of the round */
+	stalled: number[]
+	/** where each location sits around the farmhouse (location id → 'north', 'far west'…) */
+	spots: Record<string, string>
+	/** campaign log lines and keys recorded during the scenario */
+	notes: string[]
+	flags: string[]
+	/** A Final Sacrifice: 'trauma', or the key of the resident who sacrificed themselves */
+	sacrifice?: string
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night'
+	/** The Longest Night (Night 2) */
+	night?: NightState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */
@@ -344,7 +394,15 @@ export interface Game {
 	flashbacks: number[]
 	memories: string[]
 	removedTokens: string[]
-	over: null | { resolution: string; xp: number; trauma: Record<number, { physical: number; mental: number }>; bonusXp?: number; log?: string[] }
+	over: null | {
+		resolution: string
+		xp: number
+		trauma: Record<number, { physical: number; mental: number }>
+		bonusXp?: number
+		log?: string[]
+		/** cards the campaign adds to investigators' decks at the end (Ajax, Dr. Rosa Marquez, a Madness weakness) */
+		adds?: { inv: number; code: string }[]
+	}
 	/** temporary effects: "this attack deals +1 damage" etc. */
 	turnFlags: Record<string, number>
 	/** the table just before the current action was taken, while that action can still be called off

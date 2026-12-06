@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, and the prelude The Second Evening, so far). The home screen
+of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, and Night 2, The Longest Night, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -97,6 +97,25 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   (bertie_had_an_epiphany) → R6 → earn_xp → next: the_longest_night, or a night survey (+tablet, skull, elder thing).
   `secApply` writes flags (+ 'the_second_evening'), notes, decks, `xpLocked` (+bonus), `counts.dance_count`,
   `startResources` (for the next scenario's setup, not read yet), `step`/`nextSurvey`.
+  The Longest Night (Night 2) is the very last section of engine.ts (`isNight(g)`, `NIGHT` codes, `g.night`). A cross
+  of locations (`NIGHT_FARM_AT`/`NIGHT_OUTER_AT`: The Farmhouse at x 3, y 2; `n.spots` names each arm, `spotName`):
+  plain grid adjacency. Setup (`setupNight`): Helen from a deck into play if she shared a dance, `startResources`,
+  trauma, the Ursine Hybrid at the west Outer Fields (wounded), the Enemy deck (`n.enemyDeck`/`enemyDiscard`, 14
+  cards), Fire! ×5 and Ajax set aside. Steps: `nightAskConfront` → `nightConfront` (tokens by `dance_count` — Setup
+  `counts`, else the `_shared_a_dance` flags; faced_the_night_alone) → `nightStartAt` per investigator → `nightDefenses`
+  (decoy, trap, 1 barrier each, clues 2/3) → `nightResidents` (Rosa + dancers, evenly; the others' codex closed).
+  Barriers are `n.barriers[edgeKey(a, b)]`, decoys/traps `n.decoys`/`n.traps` (location ids; not The Farmhouse);
+  `placePrompt`/`nightPlace` (at a location or anywhere; Milkhouse redirect). The enemy phase: `nightMoves` →
+  `keywordStep`/`keywordMove` (Hunter: nearest investigator, lead on ties; Patrol: The Farmhouse; the Ursine Hybrid's
+  Fields all connect; barriers cancel the move, `enters` springs traps/decoys — `ignores()` — and the Vineyard heals;
+  Pasture moves again), `nightCaptives` (ready unengaged enemies at The Farmhouse `maul`: damage + horror), Massive.
+  `n.stalled` (decoys) re-exhaust in upkeep. The Onslaught: `totalDoom` subtracts other doom (`doomInPlay`), each
+  mythos `nightEnemyDraw` (spawn by direction / fewest / most; `cancelDraw` = codex 6). `nightAgenda` (A Final
+  Sacrifice: trauma or a dancer crossed out) → `nightAct` (R1 ≤ 4 damage / R2). `rush` = "readies, moves, engages
+  and attacks" (Incursion, tablet). Codex 2–8 (`nightCodex`, `STOOD`), Θ (`nightTheta`), Ω (`nightOmega`, Barn).
+  `nightEnding`: devoured (`#killed:<code>`), bonus XP by damage (`CAPTIVE_XP`), Madness weakness on R3, `adds`
+  (Ajax, Rosa — both in `STORY_DECK`). Shared with Hemlock House: Downpour, Fungal Rot, Desiccation, Fire! test
+  (`houseUnattach`), via `g.house ?? g.night`. Frozen in Fear (`frozen`/`frozenPay`), Dissonant Voices (`playable`).
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -128,7 +147,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `before`, so a reload doesn't count the prelude twice. Picking Hemlock House offers "Hemlock House →"
   (`startHouse` in App.tsx: carry, decks, flags, trauma, removed). Hemlock House's end screen (`HouseEnd`) saves rel,
   the bag, areas + `hemlock_house`, xp (+ xpLocked unlocked), notes, trauma, and step `the_second_evening`, and offers
-  "The Second Evening →" (screen 'second'); its end saves step `the_longest_night` (not built yet) or a night survey. The home screen offers whichever is next. `loadValeLog` fills in flags/step
+  "The Second Evening →" (screen 'second'); its end saves step `the_longest_night` or a night survey, and offers "The
+  Longest Night →" (`startNight` in App.tsx: decks, flags, `counts`, `startResources`, trauma, removed). Its end screen
+  (`NightEnd`) saves rel, the bag, decks (+ `over.adds`), areas + southern_fields, xp (+ xpLocked unlocked), notes,
+  flags (`#` lines), trauma, `day: 3`, step `dawn_of_the_final_day` (not built yet). The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
@@ -142,6 +164,12 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   room to fight/evade it), seals are red wax tokens, fire flickers on the tile, passages are violet dotted lines; the
   Day Two marker opens the predation bag; `house` ambience (storm on the roof, the house breathing, creaks, scratching,
   slithering, groans) and `groan`/`hammer`/`collapse`/`scratch`/`slither` effects; a `Storm` vignette with lightning.
+  The Longest Night: compact art tiles named by `spotName(…, true)` (arrows), barricades drawn on the gaps between
+  locations (`.barrier`), decoy ◎ / trap ✴ tokens, The Captives chip with health at The Farmhouse, the Night Two
+  marker (Enemy deck, counts; tap = the token reference card); location / gap choices are made on the map
+  (`nightPick` → map banner, glowing tiles and ghost barricades); `Chaff` (blowing chaff, a pale moon); `farm`
+  ambience (wind gusts, howls, `bleat`, `hammer`, `captives` behind the barn door, the bear's wheeze) and `snap`
+  (trap), `gust`. Its locations, agenda and act use arkham.build only (ArkhamDB swaps the sides).
 
 ## Hard rules
 
@@ -153,8 +181,9 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale, next: Night 2, The Longest Night (`the_longest_night`, after The Second Evening — give each
-   investigator `startResources` more at setup); the other Day 2 surveys chosen at
+0. Hemlock Vale, next: Day 3's prelude, Dawn of the Final Day (`dawn_of_the_final_day`, after The Longest Night —
+   the log has `killed:<code>` flags for devoured investigators); The Longest Night by hand: Helen's evade reaction,
+   Gideon's accessory slot, residents soaking damage; the other Day 2 surveys chosen at
    Dawn's end (the_silent_heath, the_lost_sister, the_thing_in_the_depths — use `carry`, `removed`, `curse_opening:<code>`
    like `setupHouse`); Hemlock House by Day 1/3 and by night (Gideon, Little Sylvie, Theo, Judith remodeling, v.I
    agenda, Bedroom start) isn't built; and a Spend XP step between scenarios (the log has `xp`, spendable, and `xpLocked`).

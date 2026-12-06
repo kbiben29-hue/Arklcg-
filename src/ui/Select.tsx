@@ -16,6 +16,7 @@ export function Home({
 	onDawn,
 	onHouse,
 	onSecond,
+	onNight,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -33,6 +34,8 @@ export function Home({
 	onHouse?: () => void
 	/** The Feast of Hemlock Vale: Prelude, The Second Evening (after the Day 2 survey) */
 	onSecond?: () => void
+	/** The Feast of Hemlock Vale: Night 2, The Longest Night (after The Second Evening) */
+	onNight?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -76,6 +79,11 @@ export function Home({
 				{onSecond && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onSecond}>
 						Hemlock Vale · Prelude: The Second Evening
+					</button>
+				)}
+				{onNight && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onNight}>
+						Hemlock Vale · Night Two: The Longest Night
 					</button>
 				)}
 				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>

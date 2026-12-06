@@ -20,6 +20,10 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (tr.includes('cultist')) return ['chant']
 		if (tr.includes('hound') || name.includes('wolf') || name.includes('dog')) return ['howl']
 		if (name.includes('ursine')) return ['growl', 0, 1]
+		// The Longest Night's hybrids: the wolf-thing howls, the goat- and horse-things bleat wrong, one slithers
+		if (name.includes('lupine')) return ['howl']
+		if (name.includes('capra') || name.includes('equine')) return ['bleat']
+		if (name.includes('slithering')) return ['slither']
 		if (tr.includes('flora') && !tr.includes('monster')) return ['rustle']
 		if (tr.includes('insect') || tr.includes('mutated')) return ['chitter']
 		return ['growl', 0, tr.includes('elite') ? 1 : 0]
@@ -28,6 +32,8 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (name === 'cave-in') return ['rumble']
 		if (name === 'fire!') return ['crackle', 0, 1.4]
 		if (name === 'downpour') return ['patter']
+		if (name === 'incursion') return ['howl']
+		if (name === 'endless night') return ['captives']
 		if (name === 'out of the walls' || name === 'pulled in') return ['slither']
 		if (name === 'locked door') return ['thud']
 		if (name === 'wild ride') return ['cart']
@@ -254,6 +260,31 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				return o && (o.x !== l.x || o.y !== l.y)
 			})
 			if (moved) play('grind', 0.5)
+		}
+
+		// The Longest Night: boards hammered up and smashed, a trap snapping shut, a decoy taken, The Captives mauled,
+		// another beast coming out of the dark
+		if (g.night && a.night) {
+			const bars = (x: Game) => Object.values(x.night!.barriers).reduce((n, v) => n + v, 0)
+			if (bars(g) > bars(a)) play('hammer')
+			if (bars(g) < bars(a) && !g.over) {
+				play('thud')
+				shake(5)
+			}
+			if (g.night.traps.length < a.night.traps.length && g.log.slice(a.log.length).some((l) => l.startsWith('SNAP!'))) {
+				play('snap')
+				flash('hit', 600)
+			}
+			if (g.night.decoys.length < a.night.decoys.length && g.log.slice(a.log.length).some((l) => l.includes('decoy'))) play('bleat', 0.2)
+			if (g.night.captives > a.night.captives) {
+				play('captives', 0, 1.2)
+				play('shriek', 0.3)
+				flash('hit', 900)
+				shake(6)
+			}
+			if (g.night.captives < a.night.captives) play('chime', 0.2)
+			if (g.night.enemyDeck.length < a.night.enemyDeck.length) play('howl', 0.2, 0.6)
+			if (g.night.allies.length > a.night.allies.length && g.night.allies.some((x) => x.code === '10642') && !a.night.allies.some((x) => x.code === '10642')) play('steps', 0.3)
 		}
 
 		// Written in Rock: the cart rolls, crashes; tunnels grind into new places; rocks come down
