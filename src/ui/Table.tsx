@@ -69,7 +69,7 @@ import { addTrauma, loadValeLog, saveValeLog } from '../store'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -160,7 +160,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -2283,7 +2283,7 @@ function Storm() {
 }
 
 /** Hemlock House is over: the resolution (and Resolution 2), seals and the victory display, the campaign log. */
-function HouseEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function HouseEnd({ g, onHome, onNew, onSecond }: { g: Game; onHome: () => void; onNew: () => void; onSecond?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const res = guide.resolutions.find((r) => r.id === o.resolution)
@@ -2336,17 +2336,22 @@ function HouseEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: ()
 							</div>
 						))}
 						<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
-							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: the prelude, The Second Evening (still being built).
+							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: the prelude, The Second Evening — a dance in the Commons.
 						</div>
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn glow" onClick={onHome}>
+					<button className={'btn' + (onSecond && saved ? '' : ' glow')} onClick={onHome}>
 						Title screen
 					</button>
 					<button className="btn" onClick={onNew}>
 						Play again
 					</button>
+					{onSecond && saved && (
+						<button className="btn glow" onClick={onSecond}>
+							The Second Evening →
+						</button>
+					)}
 				</div>
 			</Parch>
 		</div>
@@ -2373,8 +2378,8 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void }) {
-	if (g.house) return <HouseEnd g={g} onHome={onHome} onNew={onNew} />
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void }) {
+	if (g.house) return <HouseEnd g={g} onHome={onHome} onNew={onNew} onSecond={onSecond} />
 	if (g.dawn) return <DawnEnd g={g} onHome={onHome} onNew={onNew} onHouse={onHouse} />
 	if (g.hollow) return <HollowEnd g={g} onHome={onHome} onNew={onNew} onDawn={onDawn} />
 	if (g.rock) return <RockEnd g={g} onHome={onHome} onNew={onNew} onEvening={onEvening} />

@@ -10,10 +10,11 @@ import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
 import { Table } from './ui/Table'
 import { Evening } from './ui/Evening'
+import { SecondEvening } from './ui/SecondEvening'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second'
 
 export default function App() {
 	const saved = loadSaved()
@@ -47,7 +48,7 @@ export default function App() {
 	const rain = game?.scenario === 'dawn_of_the_second_day'
 	const house = game?.scenario === 'hemlock_house'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : vale ? 'vale' : 'caves') : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : vale ? 'vale' : 'caves') : 'menu'),
 		[screen, vale, mine, woods, rain, house],
 	)
 
@@ -110,6 +111,7 @@ export default function App() {
 	const hollowReady = !!log?.decks && log.step === 'the_twisted_hollow'
 	const dawnReady = !!log?.decks && log.step === 'dawn_of_the_second_day'
 	const houseReady = !!log?.decks && log.step === 'hemlock_house'
+	const secondReady = !!log?.decks && log.step === 'the_second_evening'
 	/** Day 2, Hemlock House: what Dawn kept (opening hand, an asset, resources, clues), the whole decks, the log's flags,
 	 * trauma and the bag (fatigue) */
 	const startHouse = () => {
@@ -208,6 +210,7 @@ export default function App() {
 				onHollow={hollowReady ? startHollow : undefined}
 				onDawn={dawnReady ? startDawn : undefined}
 				onHouse={houseReady ? startHouse : undefined}
+				onSecond={secondReady ? () => setScreen('second') : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -255,9 +258,11 @@ export default function App() {
 				onEvening={() => setScreen('evening')}
 				onDawn={startDawn}
 				onHouse={startHouse}
+				onSecond={() => setScreen('second')}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
+	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} />
 	else
 		body = (
 			<Home
@@ -271,7 +276,7 @@ export default function App() {
 		)
 
 	return (
-		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' ? 'sky' : 'tentacles'}>
+		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' || screen === 'second' ? 'sky' : 'tentacles'}>
 			{body}
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			<ZoomLayer />

@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'dance' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -506,6 +506,54 @@ const SFX = {
 		noise(c, o, { t, a: 0.6, hold: 0.9, rel: 3.2, peak: 0.9, brown: true, type: 'lowpass', f: 160, to: 60, trem: 5 })
 		for (let i = 0; i < 4; i++) tone(c, o, { f: rnd(38, 60), to: 30, t: t + rnd(0.2, 1.8), a: 0.2, rel: 1.4, peak: 0.35 })
 	},
+	/** the ragtag band in the corner of the Commons: oom-pah bass, piano stabs, a muted cornet (a little out of tune) */
+	band(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.12 * vol, 0.55, rnd(-0.4, 0.4))
+		const beat = rnd(0.27, 0.32)
+		// C, A7, D7, G7 — four bars, two beats each (oom on 1, pah on 2)
+		const bars: [number, number[]][] = [
+			[65.4, [261.6, 329.6, 392]],
+			[55, [277.2, 329.6, 392]],
+			[73.4, [293.7, 370, 440]],
+			[49, [246.9, 293.7, 349.2]],
+		]
+		const start = Math.floor(Math.random() * 4)
+		for (let b = 0; b < 4; b++) {
+			const [bass, chord] = bars[(start + b) % 4]
+			const s = t + b * beat * 2
+			tone(c, o, { f: bass, t: s, a: 0.01, rel: beat * 0.9, peak: 0.6, type: 'triangle' })
+			for (const f of chord) tone(c, o, { f: f * rnd(0.997, 1.004), t: s + beat, a: 0.005, rel: beat * 0.7, peak: 0.14, type: 'square', lp: 1600 })
+			// the cornet: a few syncopated notes from the chord, now and then one that slides flat
+			for (let k = 0; k < 3; k++) {
+				if (Math.random() < 0.3) continue
+				const f = chord[Math.floor(Math.random() * 3)] * 2
+				const at = s + k * beat * 0.66
+				tone(c, o, { f, to: Math.random() < 0.15 ? f * 0.94 : undefined, t: at, a: 0.03, hold: beat * 0.3, rel: beat * 0.4, peak: 0.22, type: 'sawtooth', lp: 1300, vib: 5, vibRate: 6, glide: beat * 0.6 })
+			}
+		}
+	},
+	/** dancing feet on the wooden floor: a stamp, a shuffle, a heel-click */
+	feet(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.4 * vol, 0.35, rnd(-0.5, 0.5))
+		const beat = rnd(0.13, 0.17)
+		for (let i = 0; i < 12; i++) {
+			if (Math.random() < 0.2) continue
+			const at = t + i * beat + rnd(-0.015, 0.015)
+			if (i % 3 === 2) noise(c, o, { t: at, a: 0.01, hold: 0.04, rel: 0.08, peak: 0.25, type: 'highpass', f: 2500, q: 0.6 })
+			else {
+				tone(c, o, { f: rnd(70, 95), to: 45, t: at, a: 0.003, rel: 0.12, peak: 0.6 })
+				noise(c, o, { t: at, a: 0.002, rel: 0.05, peak: 0.35, type: 'bandpass', f: 600, q: 1.2 })
+			}
+		}
+	},
+	/** something off underneath the music: a low, slow, out-of-tune swell that doesn't belong to the band */
+	offkey(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.16 * vol, 0.9)
+		tone(c, o, { f: 51.9, t, a: 1.6, hold: 1.2, rel: 2.2, peak: 0.6, type: 'triangle' })
+		tone(c, o, { f: 55.6, t, a: 1.8, hold: 1, rel: 2.2, peak: 0.5, type: 'triangle' })
+		tone(c, o, { f: 415.3, to: 392, t: t + 0.8, a: 1.2, hold: 0.6, rel: 1.6, peak: 0.07, type: 'sine', glide: 3 })
+		SFX.whispers(c, t + 1, 0.25, 2.2)
+	},
 	/** a gust of heavier rain across the roofs */
 	patter(c: AudioContext, t: number, vol = 1) {
 		const o = out(c, 0.35 * vol, 0.3, rnd(-0.6, 0.6))
@@ -791,7 +839,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -849,6 +897,35 @@ function startBed(a: Ambience) {
 		s.connect(bp).connect(sg).connect(g)
 		s.start(t)
 		nodes.push(s)
+	} else if (a === 'dance') {
+		// a crowded hall on a rainy night: the murmur of the dancers, the rain on the roof beyond the open doors
+		const s = c.createBufferSource()
+		s.buffer = brown
+		s.loop = true
+		const bp = c.createBiquadFilter()
+		bp.type = 'bandpass'
+		bp.frequency.value = 460
+		bp.Q.value = 1.2
+		const sg = c.createGain()
+		sg.gain.value = 0.15
+		lfo(0.17, 0.06, sg.gain)
+		lfo(0.06, 140, bp.frequency)
+		s.connect(bp).connect(sg).connect(g)
+		s.start(t)
+		nodes.push(s)
+		const r = c.createBufferSource()
+		r.buffer = white
+		r.loop = true
+		const hp = c.createBiquadFilter()
+		hp.type = 'bandpass'
+		hp.frequency.value = 4800
+		hp.Q.value = 0.5
+		const rg = c.createGain()
+		rg.gain.value = 0.03
+		lfo(0.05, 0.01, rg.gain)
+		r.connect(hp).connect(rg).connect(g)
+		r.start(t)
+		nodes.push(r)
 	} else if (a === 'forest') {
 		// wind high in the canopy, and the forest floor breathing below it
 		const s = c.createBufferSource()
@@ -1012,6 +1089,19 @@ function startBed(a: Ambience) {
 				} else if (r < 0.86) SFX.laugh(ctx, t, 0.8)
 				else if (r < 0.94) SFX.bell(ctx, t, 196, 2, 0.2)
 				else SFX.whispers(ctx, t, 0.22, 2.5)
+			} else if (a === 'dance') {
+				// the band, dancing feet, laughter, glasses, the rain; and underneath, something off
+				const r = Math.random()
+				if (r < 0.4) {
+					SFX.band(ctx, t, 0.9)
+					if (Math.random() < 0.5) SFX.feet(ctx, t + rnd(0.3, 1.2), 0.7)
+				} else if (r < 0.55) SFX.feet(ctx, t, 0.8)
+				else if (r < 0.7) SFX.laugh(ctx, t, 0.8)
+				else if (r < 0.78) SFX.clink(ctx, t, 0.8)
+				else if (r < 0.86) SFX.patter(ctx, t, 0.6)
+				else if (r < 0.9) quiet(ctx, () => SFX.thunder(ctx!, t), 0.35)
+				else if (r < 0.97) SFX.offkey(ctx, t, 0.8)
+				else SFX.whispers(ctx, t, 0.2, 2.2)
 			} else if (a === 'forest') {
 				// crickets and an owl; twigs snap, leaves rustle; wolves far off; and, now and then, the bear
 				const r = Math.random()
@@ -1067,7 +1157,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' ? rnd(2500, 8000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
+		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' ? rnd(2500, 8000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
 	}
 	next()
 }

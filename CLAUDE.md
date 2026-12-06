@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, so far). The home screen
+of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, and the prelude The Second Evening, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -86,15 +86,29 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `EveLog.flags` (simeon_disappeared, the_peters_family_was_reunited, leah_searched_the_pearl_ruins). `eveApply`
   writes the result into the campaign log: relationships, notes, flags, decks (Worry Rock / Helen Peters),
   `xpLocked` (prelude bonus XP — spendable only after the next scenario), `step` (the_twisted_hollow or a night survey).
+  `secondevening.ts` is The Second Evening (same pattern: `secStart(log)`/`secAnswer(s, id)`, `secApply`): intro_1 →
+  intro_2 if simeon_survived, else intro_3 + leah_is_searching_for_simeon + `simeon_crossed_out` → intro_4 → each
+  investigator picks a different `DANCES` codex (1–8 residents, 9 alone, Ω Helen, Θ Marquez; a lone investigator picks
+  two). A resident's codex needs `inLog` and not `crossedOut` (tonight's flags count); 3–8 dance only at Relationship
+  3+ (`<key>_shared_a_dance`, `out.dances` = the hidden dance_count), else `<key>_refused`. Codex 2: leah_busy while
+  she searches. Ω: helen_joined → helen_shared_a_dance; the_peters_family_was_reunited → helen_peters_joined_the_survey
+  + Helen (10703) to a chosen deck (or no one); else theo_rejected_his_family. Θ: `out.resources` 2. Resolutions:
+  R1 → (madame_pearls_diary_was_recovered: R2 + The Pearl Diary 10715) → R3 → R4 (bertie_was_rescued) or R5
+  (bertie_had_an_epiphany) → R6 → earn_xp → next: the_longest_night, or a night survey (+tablet, skull, elder thing).
+  `secApply` writes flags (+ 'the_second_evening'), notes, decks, `xpLocked` (+bonus), `counts.dance_count`,
+  `startResources` (for the next scenario's setup, not read yet), `step`/`nextSurvey`.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
-  running tally on the left; progress is saved as `ark.eve` so a reload resumes), `Stage.tsx` (1280×720 stage scaled into the safe area), `Select.tsx` (home, investigator selection),
+  running tally on the left; progress is saved as `ark.eve` so a reload resumes), `SecondEvening.tsx` (The Second
+  Evening: the Commons by night, `.lamps` swaying on ribbons, `.dancers` shadows (one out of step), faint rain; dance
+  partners as cards in two rows, dancing alone shows your own investigator card; saved as `ark.sec`), `Stage.tsx` (1280×720 stage scaled into the safe area), `Select.tsx` (home, investigator selection),
   `Builder.tsx` (deck builder), `Intro.tsx` (scenario tableau + story), `Table.tsx` (the table, skill test panel,
   prompts, pop menus, tools, end screen), `Card.tsx` (`CardView`, `Art` crops via `CROP`, hold-to-read zoom).
 - `src/ui/sound.ts` — all audio synthesized with Web Audio (no files): ambience beds (`menu` wind/wolves, `caves` surf/drips,
   `vale` breeze, birdsong and the chapel bell, `feast` the murmuring Commons with clinking cutlery, the hearth, crickets
-  and a laugh that goes on a little too long),
+  and a laugh that goes on a little too long, `dance` the Second Evening: murmur + rain hiss, the `band` (oom-pah
+  ragtime, a slightly flat cornet), `feet` on the boards, laughs, glasses, and `offkey`, a low detuned swell),
   `play(sfx)`, heartbeat. Starts on the first tap; on/off saved as `ark.sound`. `src/ui/fx.tsx` — `useGameFx` diffs
   the previous and next game and fires sounds + screen effects (shake, red hit flash, horror ink flicker, rising tide,
   dread vignette); revealed enemies loom in (`.creep.enemy`) before their text appears.
@@ -113,8 +127,8 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   notes, trauma, `day: 2`, and `nextSurvey`/`step` = the day survey picked; it keeps the log as it was before in
   `before`, so a reload doesn't count the prelude twice. Picking Hemlock House offers "Hemlock House →"
   (`startHouse` in App.tsx: carry, decks, flags, trauma, removed). Hemlock House's end screen (`HouseEnd`) saves rel,
-  the bag, areas + `hemlock_house`, xp (+ xpLocked unlocked), notes, trauma, and step `the_second_evening` (not built
-  yet). The home screen offers whichever is next. `loadValeLog` fills in flags/step
+  the bag, areas + `hemlock_house`, xp (+ xpLocked unlocked), notes, trauma, and step `the_second_evening`, and offers
+  "The Second Evening →" (screen 'second'); its end saves step `the_longest_night` (not built yet) or a night survey. The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
@@ -139,7 +153,8 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale, next: The Second Evening (`the_second_evening`, after Hemlock House); the other Day 2 surveys chosen at
+0. Hemlock Vale, next: Night 2, The Longest Night (`the_longest_night`, after The Second Evening — give each
+   investigator `startResources` more at setup); the other Day 2 surveys chosen at
    Dawn's end (the_silent_heath, the_lost_sister, the_thing_in_the_depths — use `carry`, `removed`, `curse_opening:<code>`
    like `setupHouse`); Hemlock House by Day 1/3 and by night (Gideon, Little Sylvie, Theo, Judith remodeling, v.I
    agenda, Bedroom start) isn't built; and a Spend XP step between scenarios (the log has `xp`, spendable, and `xpLocked`).

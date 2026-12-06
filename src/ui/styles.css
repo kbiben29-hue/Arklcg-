@@ -1228,3 +1228,80 @@ input.search:focus {
 		animation: none;
 	}
 }
+
+/* ---------------------------------------------------------------- The Second Evening */
+/* The dance in the Commons on a rainy night: lamps on colorful ribbons, dancers' shadows on the boards. */
+.dusk.night {
+	background:
+		radial-gradient(70% 45% at 50% 30%, rgba(255, 180, 100, 0.2), transparent 70%),
+		linear-gradient(180deg, rgba(40, 50, 90, 0.35), rgba(10, 6, 14, 0.15) 45%, rgba(4, 6, 10, 0.8));
+}
+.lamps {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	height: 120px;
+	pointer-events: none;
+	z-index: 1;
+}
+.lamps span {
+	position: absolute;
+	top: 0;
+	width: 0;
+	border-left: 2px solid;
+	transform-origin: top center;
+	animation: lampsway ease-in-out infinite alternate;
+}
+.lamps span::after {
+	content: '';
+	position: absolute;
+	left: -8px;
+	bottom: -14px;
+	width: 14px;
+	height: 16px;
+	border-radius: 40% 40% 50% 50%;
+	background: radial-gradient(circle at 50% 40%, #fff3c4, #ffb24a 60%, #a85a1a);
+	box-shadow: 0 0 18px 8px #ffb24a55, 0 0 50px 20px #ff9a3a22;
+	animation: flicker 3.1s steps(5) infinite;
+}
+@keyframes lampsway {
+	from { transform: rotate(-4deg); }
+	to { transform: rotate(4deg); }
+}
+@keyframes flicker {
+	0%, 100% { opacity: 1; }
+	40% { opacity: 0.86; }
+	70% { opacity: 0.95; }
+}
+.dancers {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 170px;
+	pointer-events: none;
+	overflow: hidden;
+	opacity: 0.55;
+}
+.dancers span {
+	position: absolute;
+	bottom: -10px;
+	border-radius: 45% 45% 20% 20% / 30% 30% 10% 10%;
+	background: radial-gradient(ellipse at 50% 12%, #000 18%, transparent 19%), linear-gradient(180deg, transparent 18%, #05060a 26%, #05060aee 80%, transparent);
+	filter: blur(1.5px);
+	animation: dancer ease-in-out infinite alternate;
+}
+.dancers span.off {
+	filter: blur(2.5px);
+	opacity: 0.8;
+	animation-timing-function: steps(3);
+}
+@keyframes dancer {
+	0% { transform: translateX(-14px) rotate(-5deg); }
+	50% { transform: translate(0, -6px) rotate(0deg); }
+	100% { transform: translateX(14px) rotate(5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.lamps span, .lamps span::after, .dancers span { animation: none; }
+}

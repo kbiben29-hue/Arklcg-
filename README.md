@@ -59,6 +59,15 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   passages, the Parlor's ability, seal and victory display bonus XP, the campaign log. Creepy-house sounds: the storm on
   the roof, the house breathing, creaking timbers, scratching in the walls, something slithering upstairs, hammering
   planks over a sealed room, rooms crashing down.
+- **The Feast of Hemlock Vale — Prelude: The Second Evening**: start it from Hemlock House's end screen (or the home
+  screen). A dance in the Commons on a rainy night, told in parchment windows like The First Evening: if Simeon didn't
+  make it out of the mine, Leah is searching for him and his name is crossed out. Then each investigator picks a
+  different dance partner from the cards — Mother Rachel, Leah, Simeon, William, River, Gideon, Judith, Theo (they only
+  dance with you at Relationship Level 3 or higher), dancing alone (1 bonus XP), the woman in hunting clothes (Helen
+  Peters may join the survey and your deck), or Dr. Marquez (2 extra resources next scenario). Dr. Marquez then takes
+  you aside (Madame Pearl's diary, Bertie), and you choose the night ahead: the Atwood Farm or a night survey. Notes,
+  decks, locked bonus XP and the dance count go into your campaign log. Its own sounds: a ragtag band, dancing feet,
+  laughter and clinking glasses, rain on the roof, and something low and out of tune underneath.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

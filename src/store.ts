@@ -89,6 +89,10 @@ export interface ValeLog {
 	removed?: string[]
 	/** the current day (1–3) */
 	day?: number
+	/** hidden campaign log counts (dance_count: residents who shared a dance at The Second Evening) */
+	counts?: Record<string, number>
+	/** extra resources each investigator starts the next scenario with (The Second Evening, codex Θ) */
+	startResources?: number
 	/** the log as it was before the last prelude's end screen saved it (so saving again doesn't count it twice) */
 	before?: ValeLog
 }
@@ -117,5 +121,9 @@ export const saveValeLog = (l: ValeLog) => write('ark.fhv', l)
 /** The First Evening in progress (so a reload picks up at the same story window). */
 export const loadEvening = <T,>(): T | null => read<T | null>('ark.eve', null)
 export const saveEvening = (e: unknown) => write('ark.eve', e)
+
+/** The Second Evening in progress (so a reload picks up at the same story window). */
+export const loadSecond = <T,>(): T | null => read<T | null>('ark.sec', null)
+export const saveSecond = (e: unknown) => write('ark.sec', e)
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
