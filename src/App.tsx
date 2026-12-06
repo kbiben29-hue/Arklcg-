@@ -43,9 +43,10 @@ export default function App() {
 	}, [])
 	const vale = game?.campaign === 'fhv'
 	const mine = game?.scenario === 'written_in_rock'
+	const woods = game?.scenario === 'the_twisted_hollow'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : vale ? 'vale' : 'caves') : 'menu'),
-		[screen, vale, mine],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : vale ? 'vale' : 'caves') : 'menu'),
+		[screen, vale, mine, woods],
 	)
 
 	const setParty = (p: Party) => {
@@ -104,6 +105,23 @@ export default function App() {
 	const log = loadValeLog()
 	const surveyReady = !!log?.carry && !!log.decks && log.nextSurvey === 'written_in_rock' && !log.areas?.includes('north_point_mine')
 	const eveningReady = !!log?.decks && log.step === 'the_first_evening'
+	const hollowReady = !!log?.decks && log.step === 'the_twisted_hollow'
+	/** Night 1, The Twisted Hollow: the whole decks, the campaign log, and each investigator's trauma. */
+	const startHollow = () => {
+		const l = loadValeLog()
+		if (!l?.decks) return
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: l.decks![k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'the_twisted_hollow',
+			vale: { rel: l.rel, added: l.added, why: l.why, day: 1 },
+			trauma: l.trauma,
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	const startSurvey = () => {
 		const l = loadValeLog()
 		if (!l?.carry || !l.decks) return
@@ -146,6 +164,7 @@ export default function App() {
 				onContinue={() => setScreen('play')}
 				onSurvey={surveyReady ? startSurvey : undefined}
 				onEvening={eveningReady ? () => setScreen('evening') : undefined}
+				onHollow={hollowReady ? startHollow : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -193,7 +212,7 @@ export default function App() {
 				onEvening={() => setScreen('evening')}
 			/>
 		)
-	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} />
+	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
 	else
 		body = (
 			<Home

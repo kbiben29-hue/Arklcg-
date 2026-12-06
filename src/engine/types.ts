@@ -91,6 +91,8 @@ export interface Option {
 	code?: string
 	sub?: string
 	disabled?: boolean
+	/** show the card's other side (an unrevealed location) */
+	back?: boolean
 }
 
 export type Prompt =
@@ -188,13 +190,53 @@ export interface RockState {
 	notes: string[]
 }
 
+/** The Twisted Hollow (Night 1): darkness, the Woods deck, the pursuit area and the Vale Lantern. */
+export interface HollowState {
+	/** resources under "Darkness Level" on the scenario reference card */
+	dark: number
+	/** the Woods deck, top card first (Western Woods side faceup) */
+	woods: string[]
+	/** enemies in the pursuit area (out of play; they keep their tokens) */
+	pursuit: Enemy[]
+	/** the Vale Lantern: with or without the Boon trait, Lit or Unlit, controlled or lying at a location */
+	lantern: { boon: boolean; lit: boolean; owner: number | null; loc: string | null; exhausted: boolean }
+	/** residents under an investigator's control (Dr. Rosa Marquez, Bertie, Judith, Theo) */
+	allies: { code: string; owner: number }[]
+	/** damage and horror on resident story assets (by code) */
+	hurt: Record<string, { d: number; h: number }>
+	/** residents set aside, out of play */
+	aside: string[]
+	/** Wall of Thorns attached to locations */
+	attached: { uid: number; code: string; loc: string }[]
+	/** overgrowth on each Poisonblossom (by uid) */
+	growth: Record<number, number>
+	/** codex entries read ('omega', 'theta', 'sigma') and limits ('meadow0@round', 'bertie@round') */
+	used: string[]
+	/** campaign log keys recorded during the scenario */
+	notes: string[]
+	/** unrevealed locations whose revealed side the investigators have looked at */
+	peeked: string[]
+	/** investigators who have drawn from their deck this round (Psychotropic Spores) */
+	drew: number[]
+	/** Judith's extra fight / Theo's extra move, used this turn (by investigator) */
+	extra: Record<number, string[]>
+	/** Massive enemies that attacked this enemy phase (they exhaust when the phase's attacks are done) */
+	massive: number[]
+	/** the investigator who read codex Σ */
+	bravest?: number
+	/** an investigator resigned with Bertie Musgrave under their control */
+	bertieOut?: boolean
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow'
 	/** Written in Rock */
 	rock?: RockState
+	/** The Twisted Hollow */
+	hollow?: HollowState
 	/** missing in games saved before Hemlock Vale: The Innsmouth Conspiracy */
 	campaign?: 'tic' | 'fhv'
 	vale?: ValeState

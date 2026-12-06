@@ -21,7 +21,7 @@ function eveLog(): EveLog | null {
 	}
 }
 
-export function Evening({ onHome }: { onHome: () => void }) {
+export function Evening({ onHome, onHollow }: { onHome: () => void; onHollow?: () => void }) {
 	const log = useMemo(eveLog, [])
 	const key = useMemo(() => loadValeLog()?.updated ?? 0, [])
 	const [e, setE] = useState<Eve | null>(() => {
@@ -160,12 +160,18 @@ export function Evening({ onHome }: { onHome: () => void }) {
 							</div>
 							<div className="muted" style={{ color: '#5c4a2c', marginTop: 10 }}>
 								{saved ? 'Saved to your campaign log. ' : ''}
-								Next in the campaign: {e.out.next === 'the_twisted_hollow' ? 'Night 1, The Twisted Hollow' : `a night survey (${GUIDE[e.out.next ?? '']?.name ?? ''})`} — still being built.
+								Next in the campaign:{' '}
+								{e.out.next === 'the_twisted_hollow' ? 'Night 1, The Twisted Hollow.' : `a night survey (${GUIDE[e.out.next ?? '']?.name ?? ''}) — still being built.`}
 							</div>
-							<div style={{ textAlign: 'center', marginTop: 14 }}>
-								<button className="btn glow" style={{ fontSize: 19 }} onClick={onHome}>
+							<div style={{ textAlign: 'center', marginTop: 14, display: 'flex', gap: 10, justifyContent: 'center' }}>
+								<button className={'btn' + (e.out.next === 'the_twisted_hollow' && onHollow ? '' : ' glow')} style={{ fontSize: 19 }} onClick={onHome}>
 									Title screen
 								</button>
+								{e.out.next === 'the_twisted_hollow' && onHollow && saved && (
+									<button className="btn glow" style={{ fontSize: 19 }} onClick={onHollow}>
+										Into the Western Woods →
+									</button>
+								)}
 							</div>
 						</div>
 					</div>

@@ -83,6 +83,15 @@ export interface ValeLog {
 	xpLocked?: number[]
 	/** the next step of the campaign (the_first_evening, the_twisted_hollow, …) */
 	step?: string
+	/** each investigator's trauma so far (they start each scenario with that much damage / horror) */
+	trauma?: { physical: number; mental: number }[]
+}
+/** Add a scenario's new trauma to the campaign log's. */
+export function addTrauma(log: ValeLog, n: number, t: Record<number, { physical: number; mental: number }>) {
+	return Array.from({ length: n }, (_, k) => ({
+		physical: (log.trauma?.[k]?.physical ?? 0) + (t[k]?.physical ?? 0),
+		mental: (log.trauma?.[k]?.mental ?? 0) + (t[k]?.mental ?? 0),
+	}))
 }
 export const loadValeLog = (): ValeLog | null => {
 	const l = read<ValeLog | null>('ark.fhv', null)

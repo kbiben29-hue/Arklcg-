@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, and the prelude The First Evening, so far). The home screen
+of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, and Night 1, The Twisted Hollow, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -41,6 +41,19 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `cartStep`, `faceCart`, `crash`), resident allies (`g.rock.allies`, codex 3 Simeon / 5 River), Prismatic Shard,
   every encounter card (`rockTreachery`), `rockHunters` (Dangerous Ride: grid adjacency, twice), `rockEnding` (Day 1
   log: R1 Simeon survived / R3, River, bonus XP). Steps named `rock*` go to `rockStep`. Day 1 only for now.
+  The Twisted Hollow (Night 1) is the very last section (`isHollow(g)`, `HOLLOW` codes, `g.hollow`: `dark` level,
+  `woods` deck, `pursuit` enemies (out of play, keep their tokens), `lantern` {boon, lit, owner, loc, exhausted},
+  resident `allies` (Rosa, Bertie, Judith, Theo) with `hurt`, Wall of Thorns `attached`, Poisonblossom `growth`,
+  `peeked` locations, Judith/Theo `extra` actions, `massive` attackers). Setup asks truth/lie (`hollowIntro`: Boon
+  lantern + cultist + Meadow start, or faint lantern + elder thing + random start, Meadow in the deck), then
+  `woodsAround` places 4. `isDark` (unrevealed always Dark; the lit lantern lights its location, with the Boon also
+  connecting ones), `hollowRevealed` (Deepening Dark places woods around every reveal; location forced effects,
+  which the Boon lantern may cancel), `gather` (Gathering Darkness), `hollowAct` (act 1 → codex Σ steps
+  `hollowBear*`, `hollowRemake` puts the Twisted Hollow in the bottom 4; act 2 → `relayout` by `HOLLOW_DIAGRAM`,
+  12 / 13 woods), Back to the Vale! is act 3 + agenda 2 at once. `keyText` drops the other time of day's keywords;
+  `massive`/`engagedWith` (Black Amanita), Elusive/Alert/Retaliate in `hollowTestDone`/`hollowAfterAttack`,
+  `compact` slides a lonely location next to the others. Prompts that must follow a story window go through `ask`
+  (a queued `hollowAsk` step). `hollowEnding` writes the log (`#flag` lines are campaign keys).
   `evening.ts` is The First Evening (no table, no engine Game): `eveStart(log)`/`eveAnswer(e, id)` step through pages
   (`story` = a guide story id, `choose` = options, residents' cards as `code`), each investigator decides to eat,
   then picks a different seat (codex Θ Δ Σ Ω Γ Π; a lone investigator picks two, Π not first); the branches read
@@ -67,12 +80,16 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   what they kept from the prelude — hand, one asset, resources, clues — areas surveyed, XP, notes, `flags` for the
   guide's branches, `xpLocked`, and `step`, the next campaign step). The prelude's end screen picks the kept asset and
   starts Written in Rock; Written in Rock's end screen saves the Day 1 log (step `the_first_evening`, the prelude XP
-  unlocked) and starts The First Evening; the home screen offers whichever is next. `loadValeLog` fills in flags/step
+  unlocked, `trauma` per investigator) and starts The First Evening; The First Evening's end screen starts The Twisted
+  Hollow (step `the_twisted_hollow`); its end screen saves trauma, XP (the evening's locked XP unlocked), flags and
+  step `dawn_of_the_second_day`. The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
-- Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); Written in Rock's locations use arkham.build only
-  (ArkhamDB has their sides swapped). The rail maze is drawn as compact art tiles with SVG track stubs.
+- Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); Written in Rock's and The Twisted Hollow's
+  locations use arkham.build only (ArkhamDB has their sides swapped), as do 10607b, 10610b and 10611b. In the woods
+  Dark tiles are dimmed (`.loc.dark`), the lantern casts `.lantern-glow`, fireflies drift, and the `forest` ambience
+  plays (crickets, owl, twigs, rustles, wolves, the bear's `wheeze`). The rail maze is drawn as compact art tiles with SVG track stubs.
 
 ## Hard rules
 
@@ -84,10 +101,9 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale, next: Night 1, The Twisted Hollow (`the_twisted_hollow`; The First Evening's "search for Bertie"
-   choice sets `step: 'the_twisted_hollow'`). Its setup needs the trauma from Written in Rock, which isn't saved in
-   `ark.fhv` yet (add `trauma` per investigator to ValeLog in RockEnd). Then a Spend XP step between scenarios (the
-   log has `xp`, spendable, and `xpLocked`). Then the other surveys (Hemlock House, The Silent Heath, The Lost
+0. Hemlock Vale, next: Dawn of the Second Day (`dawn_of_the_second_day`, set by The Twisted Hollow's end screen), and
+   a Spend XP step between scenarios (the log has `xp`, spendable, and `xpLocked`). Residents under control don't
+   soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
 1. Scenario II, The Vanishing of Elina Harper (suspects/hideouts), then the rest of the campaign with the campaign

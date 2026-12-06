@@ -17,6 +17,8 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (tr.includes('nightgaunt')) return ['wings']
 		if (tr.includes('cultist')) return ['chant']
 		if (tr.includes('hound') || name.includes('wolf') || name.includes('dog')) return ['howl']
+		if (name.includes('ursine')) return ['growl', 0, 1]
+		if (tr.includes('flora') && !tr.includes('monster')) return ['rustle']
 		if (tr.includes('insect') || tr.includes('mutated')) return ['chitter']
 		return ['growl', 0, tr.includes('elite') ? 1 : 0]
 	}
@@ -95,6 +97,17 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				flash('dread', 2400)
 			} else if (p.style === 'act') play('swell')
 			else if (p.style === 'story') play('swell')
+		}
+
+		// The Twisted Hollow: the lantern gutters out or flares up again
+		if (a.hollow && g.hollow) {
+			if (a.hollow.lantern.lit && !g.hollow.lantern.lit) {
+				play('whoosh')
+				flash('dread', 1800)
+			}
+			if (!a.hollow.lantern.lit && g.hollow.lantern.lit) play('chime')
+			if (g.hollow.dark > a.hollow.dark) play('wheeze', 0.6)
+			if (g.hollow.peeked.length > a.hollow.peeked.length) play('rustle')
 		}
 
 		// phases

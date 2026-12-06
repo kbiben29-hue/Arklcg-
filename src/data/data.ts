@@ -175,6 +175,19 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$codex_rule'],
 			F.rules['$residents_rule'],
 		].filter((x): x is Story => !!x)
+	if (scenario === 'the_twisted_hollow')
+		return [
+			{ title: 'Night One', text: 'This scenario takes place at Night: text after (Night) on the encounter cards is active, text after (Day) is not. Each investigator begins with damage and horror equal to their physical and mental trauma.' },
+			story.darkness_level_rule,
+			{ title: 'Dark locations and the Vale Lantern', text: 'Every Western Woods location is Dark, and an unrevealed one always counts as Dark. The Vale Lantern, while Lit, takes away the Dark trait: from its own location only (A Faint Hope), or from its location and each connecting location (Beacon of Hope, with the Boon trait). Lose the lantern and it lies Unlit where it fell until someone at that location picks it up and lights it again. With more than one investigator it takes up a hand slot.' },
+			{ title: 'The Woods Deck', text: 'Whenever a location is revealed (while Deepening Dark is the agenda), locations from the top of the Woods deck are put into play above, below, left and right of it, unrevealed. ' + (story.location_adjacency_rule?.text ?? ''), bullets: story.location_adjacency_rule?.bullets },
+			story.pursuit_rule,
+			{ title: 'Looking at the revealed side', text: 'Some abilities let you look at the revealed side of a location without revealing it. The game shows you the card and marks the location with an eye on the map so you remember what you saw.' },
+			F.rules['$codex_rule'],
+			F.rules['$elusive_rule'],
+			F.rules['$alert_rule'],
+			{ title: 'Massive', text: 'An enemy with massive (Black Amanita, at Night) is engaged with each investigator at its location and does not move with them. It attacks each of them in the enemy phase, then exhausts.' },
+		].filter((x): x is Story => !!x)
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }
 

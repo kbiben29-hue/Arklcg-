@@ -2,10 +2,14 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { play } from './sound'
 import { ENC, PCARDS, card, img, imgBuild } from '../data/data'
 
-/** Written in Rock's locations: ArkhamDB has some sides swapped or missing; arkham.build has both sides right. */
+/** Written in Rock's and The Twisted Hollow's locations: ArkhamDB has their sides swapped (or missing); arkham.build
+ * has both sides right. The Ursine Hybrid and the unlit Vale Lanterns exist only on arkham.build. */
+const BUILD_ONLY_SETS = ['written_in_rock', 'horrors_in_the_rock', 'the_twisted_hollow']
+const BUILD_ONLY_CODES = ['10607b', '10610b', '10611b']
 const buildOnly = (code: string) => {
+	if (BUILD_ONLY_CODES.includes(code)) return true
 	const c = ENC[code]
-	return !!c && c.type === 'location' && (c.set === 'written_in_rock' || c.set === 'horrors_in_the_rock')
+	return !!c && c.type === 'location' && BUILD_ONLY_SETS.includes(c.set)
 }
 
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */

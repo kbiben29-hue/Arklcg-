@@ -25,6 +25,16 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   children, or alone — and what to say. Your answers raise Relationship Levels, write residents' Notes and earn bonus
   experience; what happened in the mine (did Simeon survive?) changes the story. Then choose the night ahead. It all
   goes into your campaign log, with its own sounds of the feast.
+- **The Feast of Hemlock Vale — Night One: The Twisted Hollow**, fully automated: start it from The First Evening's
+  end screen (or the home screen) with your whole decks; each investigator starts with damage and horror equal to their
+  trauma. Tell Mother Rachel the truth or lie (which Vale Lantern you carry, which token joins the bag), then search the
+  Western Woods by night for Bertie: the forest grows out of the Woods deck around every location you reveal, Dark
+  locations sink into shadow while the lantern keeps its light around you, enemies wait in the pursuit area (tap the
+  Night One marker to see them) and the darkness level climbs each time the agenda turns. Meet the bear at a Lair
+  (codex Σ — Judith or Theo may come to your aid), find the Twisted Hollow, then run for Glimmering Meadow before the
+  darkness reaches 6. Peek at locations' hidden sides (marked with an eye), Dr. Marquez and Bertie as allies, every
+  encounter card (Massive, Elusive, Alert, Retaliate), the campaign log with trauma and XP. Night-forest sounds:
+  crickets, an owl, snapping twigs, wolves far off, and the bear's wheezing cough.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

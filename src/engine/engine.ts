@@ -86,6 +86,8 @@ export interface Setup {
 	carry?: { hand: string[]; asset?: string; resources: number; clues: number }[]
 	/** Hemlock Vale surveys: the campaign log so far */
 	vale?: { rel: Record<string, number>; added: string[]; why?: 'work' | 'feast'; day?: number }
+	/** Hemlock Vale: each investigator's trauma so far (they start with that much damage and horror) */
+	trauma?: { physical: number; mental: number }[]
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -138,19 +140,34 @@ export function shroud(g: Game, l: Location): number {
 	if (l.code === PIT.tidalPool) s += l.flood
 	if (l.code === PIT.bonePit) s -= g.invs.filter((i) => i.loc === l.id && !isOut(i)).reduce((n, i) => n + i.keys.length, 0)
 	if (isRock(g)) s = rockShroud(g, l, s)
+	if (g.hollow) s = hollowShroud(g, l, s)
 	return Math.max(0, s)
 }
 export function enemyHp(g: Game, e: Enemy) {
+	if (g.hollow && e.code === HOLLOW.stalking) return Math.max(1, g.hollow.dark)
+	if (g.hollow && e.code === HOLLOW.ursine) return 5 + 2 * players(g)
 	const c = card(e.code) as { hp?: number; hpPer?: boolean }
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
 }
 export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	// Frenzied Miner: X is its column number
 	if (e.code === ROCK.miner) return loc(g, e.loc)?.x ?? 0
-	return (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
+	const v = (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
+	// Poisonblossom (Night): +1 fight for each overgrowth on it
+	if (g.hollow && e.code === HOLLOW.poison && s === 'fight' && g.vale?.time === 'night') return v + (g.hollow.growth[e.uid] ?? 0)
+	return v
+}
+/** An enemy's damage value (Poisonblossom grows). */
+export function enemyDmg(g: Game, e: Enemy) {
+	const d = (card(e.code) as { dmg?: number }).dmg ?? 0
+	if (g.hollow && e.code === HOLLOW.poison) return d + (g.hollow.growth[e.uid] ?? 0)
+	return d
 }
 export function maxSan(g: Game, i: Investigator) {
-	return i.san - i.threat.filter((t) => t.code === DREAMS).length
+	return i.san - i.threat.filter((t) => t.code === DREAMS).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
+}
+export function maxHp(g: Game, i: Investigator) {
+	return i.hp + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
 }
 export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest['kind']): number {
 	let v = i.skills[s]
@@ -160,6 +177,7 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 		if (card(t.code).name === 'Haunted') v -= 1
 	}
 	if (g.rock) for (const a of g.rock.allies) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
+	if (g.hollow) v += hollowSkill(g, i, s)
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
@@ -168,6 +186,7 @@ function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 	if (n < 1 || isOut(i)) return
 	const steps: Step[] = []
 	if (!cont && g.rock) chromaBlight(g, i)
+	if (!cont && g.hollow) spores(g, i)
 	if (!i.deck.length) {
 		if (!i.discard.length) return
 		i.deck = shuffle(i.discard, rng(g))
@@ -191,7 +210,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' ? 'fhv' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -277,6 +296,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'written_in_rock') {
 		setupRock(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'the_twisted_hollow') {
+		setupHollow(g, s)
 		run(g)
 		return g
 	}
@@ -503,7 +527,7 @@ function exec(g: Game, s: Step) {
 		case 'enemyAttacksFor':
 			return enemyAttacksFor(g, s.inv, s.attacks)
 		case 'attack':
-			return attack(g, s.enemy, s.inv, s.exhaust, s.aoo)
+			return attack(g, s.enemy, s.inv, s.exhaust, s.aoo, s.force)
 		case 'exhaustEnemy': {
 			const e = enemy(g, s.enemy)
 			if (e) e.exhausted = true
@@ -556,7 +580,7 @@ function exec(g: Game, s: Step) {
 		case 'weakness':
 			return weakness(g, g.invs[s.inv], s.uid, s.code)
 		case 'revealLoc':
-			return revealLocation(g, s.loc)
+			return revealLocation(g, s.loc, s)
 		case 'placeAround':
 			return placeAround(g, s.loc)
 		case 'advanceAgenda':
@@ -577,6 +601,7 @@ function exec(g: Game, s: Step) {
 		default:
 			if (s.k.startsWith('vale')) return valeStep(g, s)
 			if (s.k.startsWith('rock')) return rockStep(g, s)
+			if (s.k.startsWith('hollow')) return hollowStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -601,7 +626,15 @@ function phase(g: Game, p: Game['phase']) {
 		later(g, { k: 'nextTurn' })
 	} else if (p === 'enemy') {
 		say(g, '— Enemy phase —')
-		later(g, { k: 'enemyMoves' }, { k: 'enemyAttacks' }, ...(g.rock ? [{ k: 'rockEnemyPhaseEnds' }] : []), { k: 'phase', p: 'upkeep' })
+		later(
+			g,
+			...(g.hollow ? [{ k: 'hollowInvEnds' }] : []),
+			{ k: 'enemyMoves' },
+			{ k: 'enemyAttacks' },
+			...(g.rock ? [{ k: 'rockEnemyPhaseEnds' }] : []),
+			...(g.hollow ? [{ k: 'hollowEnemyEnds' }] : []),
+			{ k: 'phase', p: 'upkeep' },
+		)
 	} else if (p === 'upkeep') {
 		say(g, '— Upkeep phase —')
 		later(g, { k: 'upkeep' })
@@ -622,6 +655,7 @@ function nextTurn(g: Game) {
 function turnStart(g: Game, i: Investigator) {
 	g.active = i.idx
 	i.actions = 3
+	if (g.hollow) g.hollow.extra[i.idx] = []
 	const l = loc(g, i.loc)
 	i.gasping = !!l && l.flood === 2
 	i.breathed = false
@@ -663,6 +697,7 @@ function upkeep(g: Game) {
 		...order.map((i) => ({ k: 'gain', inv: i.idx, n: 1 })),
 		...order.map((i) => ({ k: 'handSize', inv: i.idx })),
 		...(g.rock ? [{ k: 'rockRoundEnds' }] : []),
+		...(g.hollow ? [{ k: 'hollowRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -677,10 +712,10 @@ export function totalDoom(g: Game) {
 	)
 }
 export function agendaCard(g: Game) {
-	return ENC[(isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : PIT.agendas)[g.agenda.stage - 1]]
+	return ENC[(isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
-	return ENC[(isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : PIT.acts)[g.act.stage - 1]]
+	return ENC[(isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
 	if (totalDoom(g) >= (agendaCard(g).doom ?? 99)) now(g, { k: 'advanceAgenda' })
@@ -690,7 +725,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -698,6 +733,7 @@ export function canAdvanceAct(g: Game) {
 function advanceAgenda(g: Game) {
 	if (isVale(g)) return valeAgendaEnds(g)
 	if (isRock(g)) return rockAgenda(g)
+	if (isHollow(g)) return hollowAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -725,6 +761,7 @@ function advanceAgenda(g: Game) {
 
 function advanceAct(g: Game) {
 	if (isRock(g)) return rockAct(g)
+	if (isHollow(g)) return hollowAct(g)
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -779,7 +816,7 @@ function setFlood(g: Game, l: Location, lvl: 1 | 2) {
 	say(g, `${nameOf(l.code)} is now ${to === 2 ? 'fully' : 'partially'} flooded.`)
 }
 
-function revealLocation(g: Game, id: string) {
+function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	const l = loc(g, id)
 	if (!l || l.revealed) return
 	l.revealed = true
@@ -787,6 +824,7 @@ function revealLocation(g: Game, id: string) {
 	say(g, `${nameOf(l.code)} is revealed.`)
 	notice(g, { kind: 'notice', style: 'location', title: nameOf(l.code), code: l.code })
 	if (isRock(g)) return rockRevealed(g, l)
+	if (isHollow(g)) return hollowRevealed(g, l, !!s.ignore, s.inv, s.from)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -849,6 +887,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (!l || !l.revealed) return []
 	if (isVale(g)) return valeLocAbilities(g, i, l)
 	if (isRock(g)) return rockLocAbilities(g, i, l)
+	if (isHollow(g)) return hollowLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -892,7 +931,7 @@ const ACTION_COST = 1
 function spendAction(g: Game, i: Investigator, n = ACTION_COST, provoke = true) {
 	i.actions -= n
 	if (provoke) {
-		const attacks = g.enemies.filter((e) => e.engaged === i.idx && !e.exhausted).map((e) => e.uid)
+		const attacks = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted).map((e) => e.uid)
 		if (attacks.length) now(g, { k: 'enemyAttacksFor', inv: i.idx, attacks })
 	}
 }
@@ -906,6 +945,8 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 	if (pc.type === 'asset') {
 		const slots = slotsOf(c.code)
 		const fixed = i.play.filter((x) => PCARDS[x.code]?.permanent).flatMap((x) => slotsOf(x.code))
+		// The Twisted Hollow: the Vale Lantern takes up a hand slot (unless you play alone)
+		if (g.hollow?.lantern.owner === i.idx && players(g) > 1) fixed.push('hand')
 		if (slots.some((slot) => [...fixed, ...slots].filter((s) => s === slot).length > (SLOT_LIMIT[slot] ?? 1))) {
 			return { ok: false, why: 'No available slot', fast }
 		}
@@ -915,11 +956,30 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 }
 
 export function fightTargets(g: Game, i: Investigator) {
-	return g.enemies.filter((e) => e.loc === i.loc && (e.engaged != null || !/\bAloof\b/.test(card(e.code).text ?? '')))
+	return g.enemies.filter((e) => e.loc === i.loc && (e.engaged != null || !/\bAloof\b/.test(keyText(g, e.code))))
+}
+/** Card text with the other time of day's keywords left out ((Day) Aloof. (Night) Massive.). */
+export function keyText(g: Game, code: string) {
+	const t = card(code).text ?? ''
+	if (!g.vale) return t
+	return g.vale.time === 'night' ? t.replace(/<b>\(Day \[day\]\)<\/b>[^<\n]*/g, '') : t.replace(/<b>\(Night \[night\]\)<\/b>[^<\n]*/g, '')
+}
+/** Massive (Night): engaged with each investigator at its location. */
+export function massive(g: Game, e: Enemy) {
+	return !!g.hollow && /\bMassive\b/.test(keyText(g, e.code))
+}
+/** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
+export function engagedWith(g: Game, e: Enemy, i: Investigator) {
+	return e.engaged === i.idx || (massive(g, e) && !!e.loc && e.loc === i.loc)
 }
 
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 	const l = loc(g, i.loc)!
+	// The Twisted Hollow: Judith's extra action can only fight, Theo's can only move
+	if (g.hollow && i.actions < 1 && (it.t === 'fight' || it.t === 'move') && bonusAction(g, i, it.t)) {
+		i.actions += 1
+		g.hollow.extra[i.idx] = [...(g.hollow.extra[i.idx] ?? []), it.t]
+	}
 	const needAction = (n = 1) => i.actions >= n
 	switch (it.t) {
 		case 'investigate': {
@@ -971,7 +1031,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		}
 		case 'evade': {
 			const e = enemy(g, it.enemy)
-			if (!needAction() || !e || e.engaged !== i.idx) return false
+			if (!needAction() || !e || !engagedWith(g, e, i)) return false
 			g.prompt = null
 			spendAction(g, i, 1, false)
 			later(g, evadeStep(g, i, e, 0, 'a'))
@@ -1016,6 +1076,20 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				}
 				return
 			}
+			if (t.code === HOLLOW.spores) {
+				if (!needAction()) return false
+				g.prompt = null
+				spendAction(g, i)
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: 'Psychotropic Spores: test Intellect (3) to discard it',
+					options: [
+						{ id: 'test', label: `Test Intellect (${skillValue(g, i, 'i')}) vs 3` },
+						{ id: 'auto', label: 'Take 1 direct horror: succeed automatically' },
+					],
+					then: 'hollowSporesTest', data: t.uid,
+				}
+				return
+			}
 			if (t.code === DREAMS) {
 				if (!needAction()) return false
 				g.prompt = null
@@ -1042,7 +1116,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			const ab = locAbilities(g, i).find((x) => x.what === it.what)
 			if (!ab || (ab.action && !needAction())) return false
 			g.prompt = null
-			if (ab.action) spendAction(g, i, 1, it.what !== 'exit')
+			if (ab.action) spendAction(g, i, 1, it.what !== 'exit' && it.what !== 'resign')
 			later(g, { k: 'locAbility', inv: i.idx, what: it.what })
 			return
 		}
@@ -1298,6 +1372,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	const l = loc(g, i.loc)!
 	if (isVale(g)) return valeLocAbility(g, i, l, what)
 	if (isRock(g)) return rockLocAbility(g, i, l, what)
+	if (isHollow(g)) return hollowLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1333,17 +1408,18 @@ function locAbility(g: Game, i: Investigator, what: string) {
 }
 
 // ---------------------------------------------------------------- movement and engagement
-function moveTo(g: Game, i: Investigator, id: string) {
+function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	const to = loc(g, id)
 	if (!to) return
 	const from = i.loc
+	if (g.hollow && from !== id) thorns(g, i, from, id)
 	i.loc = id
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
 	for (const e of g.enemies) if (e.engaged === i.idx) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : isRock(g) ? 'an unexplored cavern' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
-	if (!to.revealed) now(g, { k: 'revealLoc', loc: id })
+	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
 	if (u && from !== id) {
@@ -1356,8 +1432,11 @@ function moveTo(g: Game, i: Investigator, id: string) {
 
 function engageAll(g: Game) {
 	for (const e of g.enemies) {
-		if (e.engaged != null || e.exhausted || !e.loc || /\bAloof\b/.test(card(e.code).text ?? '')) continue
-		const here = active(g).filter((i) => i.loc === e.loc)
+		if (e.engaged != null || e.exhausted || !e.loc || /\bAloof\b/.test(keyText(g, e.code))) continue
+		if (massive(g, e)) continue
+		let here = active(g).filter((i) => i.loc === e.loc)
+		// Stalking Hybrid — Prey: the investigator with the Vale Lantern only
+		if (g.hollow && e.code === HOLLOW.stalking) here = here.filter((i) => g.hollow!.lantern.owner === i.idx)
 		if (!here.length) continue
 		engage(g, e, prey(g, e, here))
 	}
@@ -1400,6 +1479,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 
 function hunters(g: Game) {
 	if (isRock(g)) return rockHunters(g)
+	if (isHollow(g)) return hollowHunters(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
 		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
@@ -1439,8 +1519,10 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 		say(g, `${c.name} gains surge.`)
 		now(g, { k: 'surge', inv: i.idx })
 	}
+	if (c.type === 'enemy' && isHollow(g)) return hollowEnemyDrawn(g, i, code)
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
+	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
 	switch (code) {
 		case UNDERTOW:
 			if (!l || l.flood === 0) {
@@ -1622,7 +1704,7 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 function enemyAttacksFor(g: Game, idx: number, attacks?: number[]) {
 	const i = g.invs[idx]
 	if (isOut(i)) return
-	const enemies = g.enemies.filter((e) => e.engaged === idx && !e.exhausted && (!attacks || attacks.includes(e.uid)))
+	const enemies = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && (!attacks || attacks.includes(e.uid)))
 	if (!enemies.length) return
 	if (enemies.length === 1) return now(g, { k: 'attack', enemy: enemies[0].uid, inv: idx, exhaust: !attacks, aoo: !!attacks })
 	g.prompt = {
@@ -1632,18 +1714,22 @@ function enemyAttacksFor(g: Game, idx: number, attacks?: number[]) {
 	}
 }
 
-function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false) {
+function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false, force = false) {
 	const e = enemy(g, uid)
 	const i = g.invs[idx]
-	if (!e || isOut(i) || e.engaged !== idx || ((exhaust || aoo) && e.exhausted)) return
+	if (!e || isOut(i) || (!force && !engagedWith(g, e, i)) || ((exhaust || aoo) && e.exhausted)) return
 	const c = card(e.code) as { dmg?: number; hor?: number }
-	say(g, `${nameOf(e.code)} attacks ${i.name}: ${c.dmg ?? 0} damage, ${c.hor ?? 0} horror.`)
-	if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
+	const dmg = enemyDmg(g, e)
+	say(g, `${nameOf(e.code)} attacks ${i.name}: ${dmg} damage, ${c.hor ?? 0} horror.`)
+	if (g.hollow) now(g, { k: 'hollowAfterAttack', enemy: uid, inv: idx })
+	// a Massive enemy attacks everyone it is engaged with, then exhausts at the end of the enemy phase
+	if (exhaust && massive(g, e)) g.hollow!.massive.push(uid)
+	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte') {
 		g.agenda.doom++
 		later(g, { k: 'checkDoom' })
 	}
-	now(g, { k: 'damage', inv: idx, dmg: c.dmg ?? 0, hor: c.hor ?? 0, direct: false, src: nameOf(e.code) })
+	now(g, { k: 'damage', inv: idx, dmg, hor: c.hor ?? 0, direct: false, src: nameOf(e.code) })
 	if (isRock(g)) rockAfterAttack(g, e, i)
 }
 
@@ -1724,7 +1810,7 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 function checkDefeat(g: Game) {
 	for (const i of g.invs) {
 		if (isOut(i)) continue
-		const dead = i.damage >= i.hp
+		const dead = i.damage >= maxHp(g, i)
 		const mad = i.horror >= maxSan(g, i)
 		if (!dead && !mad) continue
 		i.defeated = true
@@ -1741,16 +1827,18 @@ function checkDefeat(g: Game) {
 		for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
 		if (g.active === i.idx) g.active = null
 		if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
+		if (g.hollow) hollowGone(g, i)
 	}
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isRock(g) ? 'no_resolution' : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isRock(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
 function endScenario(g: Game, res: string) {
 	if (isRock(g)) res = rockEnding(g, res)
+	if (isHollow(g)) res = hollowEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -1758,7 +1846,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g)) return say(g, `${GUIDE.written_in_rock.resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -1773,6 +1861,7 @@ function discover(g: Game, i: Investigator, n: number) {
 	say(g, `${i.name} discovers ${k} clue${k > 1 ? 's' : ''} at ${nameOf(l.code)}.`)
 	// The Old Mill: after you discover a clue here, (codex 12)
 	if (isVale(g) && l.code === VALE.mill && !g.vale!.codex.includes('12')) later(g, { k: 'valeCodex', inv: i.idx, n: 12 })
+	if (g.hollow) hollowDiscovered(g, i, l)
 }
 
 // ---------------------------------------------------------------- playing cards
@@ -1854,7 +1943,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			return
 		case 'fight':
 		case 'evade': {
-			const opts = e.k === 'fight' ? fightTargets(g, i) : g.enemies.filter((x) => x.engaged === i.idx)
+			const opts = e.k === 'fight' ? fightTargets(g, i) : g.enemies.filter((x) => engagedWith(g, x, i))
 			if (!opts.length) return say(g, 'There is no enemy to target.')
 			if (opts.length === 1) {
 				if (e.k === 'fight') now(g, fightStep(g, i, opts[0], e.bonus, e.dmg, e.skill ?? 'c', nameOf(src)))
@@ -2013,6 +2102,7 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
 	if (isVale(g)) return valeToken(g, tok, i, parley, hard)
 	if (isRock(g)) return rockToken(g, tok, i, parley, hard)
+	if (isHollow(g)) return hollowToken(g, tok, i, hard)
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2067,9 +2157,12 @@ function revealToken(g: Game) {
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
 	const l = loc(g, i.loc)
 	if (isRock(g)) t.after.push(...rockTokenAfter(g, tok, t.success!, hard, i))
-	else if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
-	if (!isRock(g) && tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
-	if (!isRock(g) && tok === 'elder_thing' && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
+	else if (isHollow(g)) t.after.push(...hollowTokenAfter(g, tok, t.success!, hard, i))
+	else {
+		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
+		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
+		if (tok === 'elder_thing' && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
+	}
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 
@@ -2102,6 +2195,7 @@ function testDone(g: Game) {
 		steps.push(...t.onFail)
 		if (isRock(g)) steps.push(...rockFailed(g, t))
 	}
+	if (g.hollow) steps.push(...hollowTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
 	steps.push({ k: 'clearTest' })
@@ -2114,6 +2208,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number) {
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (e.damage < enemyHp(g, e)) return
+	if (g.hollow && hollowDefeat(g, e)) return
 	say(g, `${nameOf(e.code)} is defeated!`)
 	if (e.code === PIT.amalgam) return toDepths(g, e, i)
 	g.enemies = g.enemies.filter((x) => x !== e)
@@ -3850,6 +3945,1396 @@ function rockHunters(g: Game) {
 			}
 		}
 		engageAll(g)
+	}
+}
+
+// ================================================================ The Twisted Hollow (The Feast of Hemlock Vale, Night 1)
+// Searching the Western Woods for Bertie by night. The forest grows out of the Woods deck around every location that
+// is revealed; enemies wait in the pursuit area; the Vale Lantern pushes back the Dark. Act 1: gather at a Lair with
+// 3 clues each (the bear: codex Σ). Act 2: find the Twisted Hollow. Then Back to the Vale!: find Glimmering Meadow and
+// resign there (R1) before the darkness reaches 6 (R2).
+export const HOLLOW = {
+	scenario: '10605',
+	agendas: ['10606', '10609'],
+	acts: ['10607a', '10608', '10609'],
+	ursine: '10607b',
+	lanternBoon: '10610a',
+	lanternBoonOut: '10610b',
+	lantern: '10611a',
+	lanternOut: '10611b',
+	meadow: '10612',
+	glade: '10613',
+	marsh: '10614',
+	thicket: '10615',
+	grove: '10616',
+	clearing: '10617',
+	path: '10618',
+	corpse: '10619',
+	den: '10620',
+	hollow: '10621',
+	shadows: '10622',
+	fear: '10623',
+	stolen: '10624',
+	stalking: '10625',
+	nightOne: '10675',
+	swarm: '10676',
+	poison: '10732',
+	watcher: '10733',
+	stag: '10734',
+	bloom: '10735',
+	thorns: '10736',
+	wild: '10737',
+	amanita: '10738',
+	lichen: '10739',
+	spores: '10740',
+	rachel: '10693',
+	judith: '10699',
+	theo: '10700',
+	bertie: '10701',
+	rosa: '10702',
+}
+/** The Western Woods (Twisted Hollow and Glimmering Meadow are set aside at setup). */
+const WOODS = [HOLLOW.glade, HOLLOW.glade, HOLLOW.marsh, HOLLOW.marsh, HOLLOW.thicket, HOLLOW.grove, HOLLOW.grove, HOLLOW.clearing, HOLLOW.path, HOLLOW.path, HOLLOW.path, HOLLOW.corpse, HOLLOW.den]
+/** Locations with a "Forced – After you reveal" effect. */
+const REVEAL_FORCED = [HOLLOW.glade, HOLLOW.marsh, HOLLOW.thicket, HOLLOW.grove, HOLLOW.clearing, HOLLOW.corpse, HOLLOW.den]
+/** Act 2b's diagram, relative to the Twisted Hollow: 12 Western Woods for 1–2 investigators, 13 for 3–4. */
+export const HOLLOW_DIAGRAM: Record<'small' | 'big', [number, number][]> = {
+	small: [[-2, -1], [-1, -1], [0, -1], [1, -1], [2, -1], [-1, 0], [1, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1]],
+	big: [[0, -2], [-2, -1], [-1, -1], [0, -1], [1, -1], [2, -1], [-1, 0], [1, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1]],
+}
+const AROUND: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]]
+
+export const isHollow = (g: Game) => g.scenario === 'the_twisted_hollow'
+/** Ask once the windows already queued (stories, cards) have been read. */
+const askStep = (p: Prompt): Step => ({ k: 'hollowAsk', p })
+const ask = (g: Game, p: Prompt) => now(g, askStep(p))
+/** Does this investigator control a resident (Rosa, Bertie, Judith, Theo)? */
+export function controls(g: Game, i: Investigator, code: string) {
+	return !!g.hollow?.allies.some((a) => a.code === code && a.owner === i.idx)
+}
+/** Judith's extra action (fight only) / Theo's (move only), if not used yet this turn. */
+export function bonusAction(g: Game, i: Investigator, kind: 'fight' | 'move') {
+	const h = g.hollow
+	if (!h || (h.extra[i.idx] ?? []).includes(kind)) return false
+	return controls(g, i, kind === 'fight' ? HOLLOW.judith : HOLLOW.theo)
+}
+/** Where the Vale Lantern is (its controller's location, or where it lies). */
+export function lanternLoc(g: Game): string | null {
+	const L = g.hollow?.lantern
+	if (!L) return null
+	return L.owner != null ? g.invs[L.owner].loc : L.loc
+}
+/** The lantern card as it lies now (side and version). */
+export function lanternCode(g: Game) {
+	const L = g.hollow!.lantern
+	return L.boon ? (L.lit ? HOLLOW.lanternBoon : HOLLOW.lanternBoonOut) : L.lit ? HOLLOW.lantern : HOLLOW.lanternOut
+}
+/** Is this location Dark? (Every Western Woods location is; unrevealed ones count as Dark; the lit lantern lights its
+ * location — and, with the Boon, each connecting location.) */
+export function isDark(g: Game, l: Location) {
+	if (!g.hollow) return false
+	if (l.revealed && !hasTrait(l.code, 'dark')) return false
+	const L = g.hollow.lantern
+	const at = lanternLoc(g)
+	if (!L.lit || !at) return true
+	if (at === l.id) return false
+	if (L.boon && connected(g, at).includes(l.id)) return false
+	return true
+}
+const empty = (g: Game, l: Location) => !active(g).some((i) => i.loc === l.id) && !g.enemies.some((e) => e.loc === l.id)
+
+function setupHollow(g: Game, s: Setup) {
+	const sv = s.vale
+	g.vale = { day: sv?.day ?? 1, time: 'night', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	for (const t of g.vale.added) g.bag.push(t)
+	g.hollow = {
+		dark: 1,
+		woods: [],
+		pursuit: [],
+		lantern: { boon: true, lit: true, owner: null, loc: null, exhausted: false },
+		allies: [],
+		hurt: {},
+		aside: [],
+		attached: [],
+		growth: {},
+		used: [],
+		notes: [],
+		peeked: [],
+		drew: [],
+		extra: {},
+		massive: [],
+	}
+	// residents: Theo and Judith wait in the woods if you're good friends; Bertie is lost; Dr. Marquez comes along
+	if ((g.vale.rel.theo ?? 0) >= 2) g.hollow.aside.push(HOLLOW.theo)
+	if ((g.vale.rel.judith ?? 0) >= 2) g.hollow.aside.push(HOLLOW.judith)
+	g.hollow.aside.push(HOLLOW.bertie)
+	g.setAside = [HOLLOW.hollow]
+	// encounter deck: The First Day, The Twisted Hollow, The Forest, Myconids
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!['the_first_day', 'the_twisted_hollow', 'the_forest', 'myconids'].includes(c.set)) continue
+		if (!['enemy', 'treachery'].includes(c.type) || c.code === HOLLOW.ursine) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	// trauma: each investigator starts with damage and horror equal to their physical and mental trauma
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		drawOpening(g, i)
+	})
+	say(g, 'Night One. The Twisted Hollow: the search for Bertie begins.')
+	notice(g, { kind: 'notice', style: 'story', title: 'Intro', story: 'intro', code: HOLLOW.rachel })
+	g.steps = [{ k: 'hollowAskIntro' }]
+}
+
+/** "Put locations from the top of the Woods deck into play above, below, to the left, and to the right." */
+function woodsAround(g: Game, l: Location) {
+	const h = g.hollow!
+	let n = 0
+	for (const [dx, dy] of AROUND) {
+		if (!h.woods.length) break
+		if (locAt(g, l.x + dx, l.y + dy)) continue
+		addLoc(g, h.woods.shift()!, l.x + dx, l.y + dy)
+		n++
+	}
+	if (n) say(g, `${n === 1 ? 'Another stretch' : `${n} more stretches`} of the Western Woods loom${n === 1 ? 's' : ''} out of the dark.`)
+}
+/** A location with no shared edges slides (straight up, down, left or right) until it is next to another. */
+function compact(g: Game) {
+	for (let pass = 0; pass < 40 && g.locs.length > 1; pass++) {
+		const lonely = g.locs.find((l) => !gridNeighbours(g, l).length)
+		if (!lonely) return
+		let best: [number, number, number] | null = null
+		for (const [dx, dy] of AROUND)
+			for (let k = 1; k < 30; k++) {
+				const x = lonely.x + dx * k
+				const y = lonely.y + dy * k
+				if (locAt(g, x, y)) break
+				if (AROUND.some(([ax, ay]) => { const o = locAt(g, x + ax, y + ay); return !!o && o !== lonely })) {
+					if (!best || k < best[2]) best = [x, y, k]
+					break
+				}
+			}
+		if (!best) return
+		;[lonely.x, lonely.y] = [best[0], best[1]]
+	}
+}
+
+function hollowShroud(g: Game, l: Location, s: number) {
+	const dark = g.hollow!.dark
+	if (l.code === HOLLOW.thicket) return s - dark
+	if (l.code === HOLLOW.path) return dark
+	if (l.code === HOLLOW.grove && !isDark(g, l)) return s + 2
+	return s
+}
+function hollowSkill(g: Game, i: Investigator, s: Skill) {
+	let v = 0
+	if (controls(g, i, HOLLOW.rosa) && (s === 'i' || s === 'a')) v += 1
+	// Cochleal Stag: -2 to all skills during the mythos phase at its location and each connecting location
+	if (g.phase === 'mythos' && i.loc)
+		for (const e of g.enemies.filter((e) => e.code === HOLLOW.stag && e.loc))
+			if (e.loc === i.loc || connected(g, e.loc!).includes(i.loc)) v -= 2
+	return v
+}
+/** Psychotropic Spores: the first time you draw from your deck each round, 1 direct horror. */
+function spores(g: Game, i: Investigator) {
+	const h = g.hollow!
+	if (h.drew.includes(i.idx)) return
+	h.drew.push(i.idx)
+	if (i.threat.some((t) => t.code === HOLLOW.spores)) {
+		say(g, `Psychotropic Spores: ${i.name}'s vision swims.`)
+		later(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: 'Psychotropic Spores' })
+	}
+}
+function thorns(g: Game, i: Investigator, from: string | null, to: string) {
+	if (g.vale?.time !== 'night') return
+	const n = g.hollow!.attached.filter((a) => a.code === HOLLOW.thorns && (a.loc === from || a.loc === to)).length
+	if (!n) return
+	say(g, `Wall of Thorns tears at ${i.name}.`)
+	later(g, { k: 'damage', inv: i.idx, dmg: n, hor: 0, direct: false, src: 'Wall of Thorns' })
+}
+
+// ---------------------------------------------------------------- the pursuit area
+function enterPlay(g: Game, e: Enemy) {
+	g.enemies.push(e)
+	if (e.code === HOLLOW.watcher) {
+		e.doom += 1
+		say(g, 'Forest Watcher: 1 doom is placed on it.')
+	}
+}
+function toPursuit(g: Game, e: Enemy) {
+	g.enemies = g.enemies.filter((x) => x !== e)
+	e.engaged = null
+	e.loc = null
+	e.exhausted = false
+	g.hollow!.pursuit.push(e)
+}
+const printedHp = (g: Game, e: Enemy) => (e.code === HOLLOW.stalking ? g.hollow!.dark : (card(e.code) as { hp?: number }).hp ?? 0)
+/** The enemy in pursuit with the highest evade / fight / printed health (or the lowest fight). */
+export function pursuitBest(g: Game, by: 'evade' | 'fight' | 'hp' | 'lowfight'): Enemy | undefined {
+	const p = g.hollow?.pursuit ?? []
+	const val = (e: Enemy) => (by === 'hp' ? printedHp(g, e) : enemyStat(g, e, by === 'evade' ? 'evade' : 'fight'))
+	return [...p].sort((a, b) => (by === 'lowfight' ? val(a) - val(b) : val(b) - val(a)))[0]
+}
+function fromPursuit(g: Game, e: Enemy, at: string, engaged?: Investigator) {
+	const h = g.hollow!
+	h.pursuit = h.pursuit.filter((x) => x !== e)
+	e.loc = at
+	e.engaged = null
+	e.exhausted = false
+	enterPlay(g, e)
+	say(g, `${nameOf(e.code)} emerges from the dark${engaged ? ` and engages ${engaged.name}` : ''}.`)
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(e.code), code: e.code, text: card(e.code).text })
+	if (engaged && !isOut(engaged)) engage(g, e, engaged)
+	else engageAll(g)
+}
+/** Nearest Dark location to an investigator (for The Hungering Forest). */
+function nearestDark(g: Game, i: Investigator): string {
+	const d = distances(g, i.loc!)
+	const dark = g.locs.filter((l) => d[l.id] != null && isDark(g, l)).sort((a, b) => d[a.id] - d[b.id])
+	return dark[0]?.id ?? i.loc!
+}
+/** Moonlit Clearing: while an enemy is moving, its location is connected to Moonlit Clearing. */
+function hollowHunters(g: Game) {
+	const h = g.hollow!
+	const clearings = g.locs.filter((l) => l.revealed && l.code === HOLLOW.clearing).map((l) => l.id)
+	const near = (id: string) => [...new Set([...connected(g, id), ...clearings.filter((c) => c !== id)])]
+	const dist = (from: string) => {
+		const d: Record<string, number> = { [from]: 0 }
+		const q = [from]
+		while (q.length) {
+			const cur = q.shift()!
+			for (const n of near(cur)) if (d[n] == null) (d[n] = d[cur] + 1), q.push(n)
+		}
+		return d
+	}
+	for (const e of g.enemies) {
+		if (e.engaged != null || e.exhausted || !e.loc || massive(g, e)) continue
+		if (!/\bHunter\b/.test(keyText(g, e.code))) continue
+		let targets = active(g)
+		// Prey — the investigator with the Vale Lantern only
+		if (e.code === HOLLOW.stalking) targets = targets.filter((i) => h.lantern.owner === i.idx)
+		const d = dist(e.loc)
+		targets = targets.filter((i) => i.loc && d[i.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!])
+		if (!targets.length || d[targets[0].loc!] === 0) continue
+		const back = dist(targets[0].loc!)
+		const step = near(e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (step) {
+			e.loc = step
+			say(g, `${nameOf(e.code)} stalks toward ${targets[0].name}.`)
+		}
+	}
+	engageAll(g)
+}
+/** Elusive: after it attacks or is attacked, it disengages, slips to a connecting location (an empty one if able) and exhausts. */
+function elusive(g: Game, e: Enemy) {
+	if (!e.loc) return
+	const opts = connected(g, e.loc).map((id) => loc(g, id)!).filter(Boolean)
+	const quiet = opts.filter((l) => !active(g).some((i) => i.loc === l.id))
+	const pool = quiet.length ? quiet : opts
+	e.engaged = null
+	e.exhausted = true
+	if (pool.length) e.loc = pool[pick(pool.length, rng(g))].id
+	say(g, `${nameOf(e.code)} melts back into the trees.`)
+}
+function douse(g: Game, at: string | null, why: string) {
+	const L = g.hollow!.lantern
+	L.lit = false
+	L.owner = null
+	L.loc = at
+	L.exhausted = false
+	say(g, `${why}: the Vale Lantern goes out and falls${at ? ` at ${loc(g, at)?.revealed ? nameOf(loc(g, at)!.code) : 'the Western Woods'}` : ''}.`)
+}
+/** Taking the lantern in a group game takes a hand slot: discard a hand asset if both are full. */
+function lanternHand(g: Game, i: Investigator) {
+	if (players(g) < 2) return
+	const hands = i.play.filter((c) => slotsOf(c.code).includes('hand'))
+	const used = hands.reduce((n, c) => n + slotsOf(c.code).filter((s) => s === 'hand').length, 0)
+	if (used + 1 <= (SLOT_LIMIT.hand ?? 2)) return
+	g.prompt = {
+		kind: 'choose', inv: i.idx, title: 'The Vale Lantern takes a hand slot: discard a hand asset',
+		options: hands.filter((c) => !PCARDS[c.code]?.permanent).map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })),
+		then: 'riptide',
+	}
+}
+/** An investigator leaves the game (defeated or resigned): the lantern falls; residents with them leave play. */
+function hollowGone(g: Game, i: Investigator) {
+	const h = g.hollow!
+	if (h.lantern.owner === i.idx) douse(g, i.loc, `${i.name} is gone`)
+	if (controls(g, i, HOLLOW.bertie) && i.resigned) h.bertieOut = true
+	for (const a of h.allies.filter((a) => a.owner === i.idx)) h.aside.push(a.code)
+	h.allies = h.allies.filter((a) => a.owner !== i.idx)
+}
+function hollowHurt(g: Game, code: string, d: number, hh: number) {
+	const h = g.hollow!
+	const c = ENC[code] as ECardLike
+	const cur = (h.hurt[code] ??= { d: 0, h: 0 })
+	cur.d += d
+	cur.h += hh
+	if ((c.hp != null && cur.d >= c.hp) || (c.san != null && cur.h >= c.san)) {
+		h.allies = h.allies.filter((a) => a.code !== code)
+		h.aside.push(code)
+		delete h.hurt[code]
+		const key = RESIDENT_KEY[code]
+		if (key) g.vale!.rel[key] = Math.max(0, (g.vale!.rel[key] ?? 0) - 1)
+		say(g, `${nameOf(code)} is defeated and set aside${key ? '. Their Relationship Level decreases' : ''}.`)
+	}
+}
+
+// ---------------------------------------------------------------- locations
+function hollowRevealed(g: Game, l: Location, ignore: boolean, invIdx?: number, from?: string | null) {
+	const h = g.hollow!
+	h.peeked = h.peeked.filter((x) => x !== l.id)
+	const i = invIdx != null ? g.invs[invIdx] : active(g).find((x) => x.loc === l.id)
+	// agenda 1a, Deepening Dark: after a location is revealed, the woods grow around it
+	const tail: Step[] = g.act.stage < 3 && g.agenda.stage === 1 ? [{ k: 'hollowAround', loc: l.id }] : []
+	if (ignore || !i || isOut(i) || !REVEAL_FORCED.includes(l.code)) return now(g, ...tail)
+	const L = h.lantern
+	const owner = L.owner != null ? g.invs[L.owner] : null
+	if (L.boon && L.lit && !L.exhausted && owner && !isOut(owner) && (owner === i || owner.loc === from)) {
+		return now(
+			g,
+			askStep({
+				kind: 'choose', inv: owner.idx, title: `Vale Lantern: exhaust it so ${i.name} ignores ${nameOf(l.code)}'s forced effect?`,
+				text: strip(card(l.code).text),
+				options: [
+					{ id: 'ignore', label: 'Exhaust the lantern: ignore it', code: HOLLOW.lanternBoon },
+					{ id: 'let', label: 'Let it happen', code: l.code },
+				],
+				then: 'hollowLanternIgnore', data: { loc: l.id, who: i.idx },
+			}),
+			...tail,
+		)
+	}
+	now(g, { k: 'hollowForced', loc: l.id, inv: i.idx }, ...tail)
+}
+const strip = (t?: string) => (t ?? '').replace(/<[^>]+>/g, '').replace(/\[\[([^\]]+)\]\]/g, '$1')
+
+function hollowForced(g: Game, l: Location, i: Investigator) {
+	const x = g.hollow!.dark
+	switch (l.code) {
+		case HOLLOW.glade: {
+			const e = pursuitBest(g, 'lowfight')
+			if (e) fromPursuit(g, e, l.id)
+			return
+		}
+		case HOLLOW.marsh: {
+			const allies = [...i.play.filter((c) => hasTrait(c.code, 'ally')).map((c) => nameOf(c.code)), ...g.hollow!.allies.filter((a) => a.owner === i.idx && hasTrait(a.code, 'ally')).map((a) => nameOf(a.code))]
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Poisoned Marsh: the fumes burn…',
+				options: [
+					{ id: 'direct', label: 'Take 1 direct damage' },
+					{ id: 'allies', label: `Deal 1 damage to each Ally you control${allies.length ? ` (${allies.join(', ')})` : ''}`, disabled: !allies.length },
+				],
+				then: 'hollowMarsh',
+			}
+			return
+		}
+		case HOLLOW.thicket:
+			return now(g, testStep(g, i, 'a', x, 'treachery', 'Fecund Thicket', { onFail: [{ k: 'hollowSpawnBest', by: 'hp', loc: l.id, inv: i.idx }] }))
+		case HOLLOW.grove:
+			return now(g, testStep(g, i, 'i', x, 'treachery', 'Mushroom Grove', { onFail: [{ k: 'hollowPursuitAttack', by: 'evade', inv: i.idx }] }))
+		case HOLLOW.clearing:
+			return now(g, testStep(g, i, 'w', x, 'treachery', 'Moonlit Clearing', { onFail: [{ k: 'hollowSpawnBest', by: 'fight', loc: l.id, inv: i.idx }] }))
+		case HOLLOW.corpse:
+			return now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Corpse Grove' })
+		case HOLLOW.den: {
+			const e = pursuitBest(g, 'fight')
+			if (e) return fromPursuit(g, e, l.id, i)
+			say(g, 'Bear Den: nothing is in pursuit — something else stirs.')
+			return drawEncounter(g, i)
+		}
+	}
+}
+
+export function hollowLocAbilities(g: Game, i: Investigator, l: Location) {
+	const h = g.hollow!
+	const L = h.lantern
+	const out: { what: string; label: string; action: boolean; code?: string }[] = []
+	const adj = connected(g, l.id).map((id) => loc(g, id)!)
+	if (l.code === HOLLOW.meadow) {
+		out.push({ what: 'resign', label: 'Resign. “I’m sure Bertie’s fine!”', action: true, code: HOLLOW.meadow })
+		if (!h.used.includes('meadow@round') && i.horror > 0) out.push({ what: 'meadowHeal', label: 'Heal 1 horror (once per round)', action: true, code: HOLLOW.meadow })
+	}
+	if (!L.lit && lanternLoc(g) === l.id)
+		out.push({ what: 'lanternTake', label: 'Take the Vale Lantern and light it', action: L.boon, code: lanternCode(g) })
+	if (!L.boon && L.lit && L.owner === i.idx && !L.exhausted && adj.length)
+		out.push({ what: 'lanternLook', label: 'Exhaust the Vale Lantern: look at a connecting location; you may move there, ignoring its forced effects', action: true, code: HOLLOW.lantern })
+	if (g.act.stage === 2 && i.clues >= 1 && adj.some((x) => !x.revealed && !h.peeked.includes(x.id)))
+		out.push({ what: 'actPeek', label: 'Spend 1 clue: look at the revealed side of an adjacent location', action: false, code: HOLLOW.acts[1] })
+	if (g.act.stage === 3 && adj.length) {
+		if (L.owner === i.idx && L.lit && !L.exhausted) out.push({ what: 'vtvLantern', label: 'Exhaust the Vale Lantern: look at an adjacent location; you may move there', action: false, code: HOLLOW.acts[2] })
+		const pi = players(g)
+		if (active(g).reduce((n, x) => n + x.clues, 0) >= pi) out.push({ what: 'vtvClues', label: `Spend ${pi} clue${pi > 1 ? 's' : ''} as a group: look at an adjacent location; you may move there`, action: false, code: HOLLOW.acts[2] })
+	}
+	if (controls(g, i, HOLLOW.bertie) && !h.used.includes('bertie@round'))
+		out.push({ what: 'bertie', label: 'Bertie: take 1 damage or 1 horror and exhaust him — Parley: draw 1 card (codex Ω)', action: false, code: HOLLOW.bertie })
+	return out
+}
+
+function hollowLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const h = g.hollow!
+	const L = h.lantern
+	switch (what) {
+		case 'resign': {
+			i.resigned = true
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			say(g, `${i.name} resigns at Glimmering Meadow.${controls(g, i, HOLLOW.bertie) ? ' Bertie comes with them.' : ''}`)
+			hollowGone(g, i)
+			if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
+			if (!active(g).length) {
+				g.steps = []
+				return later(g, { k: 'end', res: hollowOutcome(g) })
+			}
+			return now(g, { k: 'endTurn', inv: i.idx })
+		}
+		case 'meadowHeal':
+			h.used.push('meadow@round')
+			i.horror = Math.max(0, i.horror - 1)
+			return say(g, `${i.name} rests among the glowing flowers and heals 1 horror.`)
+		case 'lanternTake':
+			L.owner = i.idx
+			L.loc = null
+			L.lit = true
+			say(g, `${i.name} takes the Vale Lantern and lights it.`)
+			return lanternHand(g, i)
+		case 'lanternLook':
+			L.exhausted = true
+			return now(g, { k: 'hollowPeek', inv: i.idx, mode: 'ignore', title: 'Vale Lantern: look at a connecting location' })
+		case 'actPeek':
+			i.clues -= 1
+			return now(g, { k: 'hollowPeek', inv: i.idx, mode: 'look', title: 'Where’s Bertie?: look at an adjacent location' })
+		case 'vtvLantern':
+			L.exhausted = true
+			return now(g, { k: 'hollowPeek', inv: i.idx, mode: 'move', title: 'Back to the Vale!: look at an adjacent location' })
+		case 'vtvClues': {
+			let need = players(g)
+			for (const x of [i, ...active(g).filter((x) => x !== i)]) {
+				const k = Math.min(need, x.clues)
+				x.clues -= k
+				need -= k
+			}
+			return now(g, { k: 'hollowPeek', inv: i.idx, mode: 'move', title: 'Back to the Vale!: look at an adjacent location' })
+		}
+		case 'bertie':
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Bertie Musgrave: take 1 damage or 1 horror to parley',
+				options: [
+					{ id: 'damage', label: 'Take 1 damage' },
+					{ id: 'horror', label: 'Take 1 horror' },
+				],
+				then: 'hollowBertie',
+			}
+			return
+	}
+}
+
+function hollowDiscovered(g: Game, i: Investigator, l: Location) {
+	const h = g.hollow!
+	// Black Amanita: after you discover a clue at its location or a connecting one, if it is ready
+	for (const e of g.enemies.filter((e) => e.code === HOLLOW.amanita && !e.exhausted && e.loc))
+		if (e.loc === l.id || connected(g, e.loc!).includes(l.id)) {
+			say(g, 'Black Amanita releases a cloud of spores.')
+			now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: 'Black Amanita' })
+		}
+	if (l.code === HOLLOW.path && connected(g, l.id).length) later(g, { k: 'hollowPeek', inv: i.idx, mode: 'move', optional: true, title: 'Crooked Path: look at a connecting location (you may move there)' })
+	if (l.clues === 0 && controls(g, i, HOLLOW.rosa) && !h.used.includes('theta')) later(g, { k: 'hollowThetaAsk', inv: i.idx })
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function hollowToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean } {
+	const x = g.hollow!.dark
+	switch (tok) {
+		case 'skull':
+			return { v: -(hard ? 2 * x : x), note: `-X: X is ${hard ? 'twice ' : ''}the current darkness level (${x}).` }
+		case 'cultist':
+			return hard ? { v: -3, note: 'If you succeed, heal 1 damage from your investigator.' } : { v: -1, note: 'Heal 1 damage from your investigator.' }
+		case 'tablet':
+			return hard ? { v: -4, note: 'The enemy in pursuit with the highest evade spawns at your location.' } : { v: -3, note: 'If you fail, the enemy in pursuit with the highest evade spawns at your location.' }
+		case 'elder_thing':
+			return hard ? { v: -5, note: 'Take 1 horror.' } : { v: -4, note: 'If you fail, take 1 horror.' }
+		case 'auto_fail':
+			return { v: 0, note: 'Auto-fail token: skill counts as 0.', auto: true }
+		case 'elder_sign': {
+			const es = elderSign(i.code)
+			return { v: es.n, note: `Elder sign: ${es.text}` }
+		}
+	}
+	return { v: Number(tok), note: '' }
+}
+function hollowTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'cultist' && (!hard || success)) return [{ k: 'hollowHeal', inv: i.idx, dmg: 1 }]
+	if (tok === 'tablet' && (hard || !success)) return [{ k: 'hollowSpawnBest', by: 'evade', inv: i.idx }]
+	if (tok === 'elder_thing' && (hard || !success)) return [{ k: 'tokenDamage', inv: i.idx, hor: 1 }]
+	return []
+}
+
+/** After a test: Retaliate, Alert, Elusive, Corpse Grove. */
+function hollowTestDone(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	if ((t.kind === 'fight' || t.kind === 'evade') && typeof t.target === 'number') {
+		const e = enemy(g, t.target)
+		if (e) {
+			const txt = keyText(g, e.code)
+			if (t.kind === 'fight' && !t.success && !e.exhausted && /\bRetaliate\b/.test(txt)) {
+				say(g, `${nameOf(e.code)} retaliates!`)
+				out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+			}
+			if (t.kind === 'evade' && !t.success && /\bAlert\b/.test(txt)) {
+				say(g, `${nameOf(e.code)} is alert — it lashes out!`)
+				out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+			}
+			if (t.kind === 'fight' && !e.exhausted && /\bElusive\b/.test(txt)) out.push({ k: 'hollowElusive', enemy: e.uid })
+		}
+	}
+	if (t.kind === 'investigate' && t.success && loc(g, g.invs[t.inv].loc)?.code === HOLLOW.corpse)
+		out.push({ k: 'damage', inv: t.inv, dmg: 0, hor: 1, direct: false, src: 'Corpse Grove' })
+	return out
+}
+
+/** Ursine Hybrid: when it would be defeated during act 2, it heals and retreats into pursuit. */
+function hollowDefeat(g: Game, e: Enemy): boolean {
+	if (e.code === HOLLOW.ursine && g.act.stage === 2) {
+		e.damage = 0
+		toPursuit(g, e)
+		say(g, 'The Ursine Hybrid crashes away into the dark, wounded but alive — it is in pursuit.')
+		return true
+	}
+	delete g.hollow!.growth[e.uid]
+	return false
+}
+
+// ---------------------------------------------------------------- encounter cards
+function hollowEnemyDrawn(g: Game, i: Investigator, code: string) {
+	if (code === HOLLOW.watcher) {
+		const free = g.locs.filter((l) => empty(g, l))
+		const opts = free.length ? free : g.locs
+		if (opts.length === 1) return now(g, { k: 'hollowWatcherAt', inv: i.idx, choice: opts[0].id })
+		return ask(g, {
+			kind: 'choose', inv: i.idx, title: 'Forest Watcher: choose where it spawns (an empty location)',
+			options: opts.map((l) => ({ id: l.id, label: l.revealed ? nameOf(l.code) : 'Western Woods', code: l.code, back: !l.revealed })),
+			then: 'hollowWatcherAt',
+		})
+	}
+	// act 1, Desperate Search: enemies without spawn instructions go to the pursuit area
+	if (g.act.stage === 1) {
+		g.hollow!.pursuit.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: null, keys: [] })
+		return say(g, `${nameOf(code)} slinks into the trees: it is in pursuit.`)
+	}
+	spawnEngaged(g, code, i)
+}
+function nearestFrom(g: Game, from: string, ids: string[]) {
+	const d = distances(g, from)
+	return ids.filter((x) => d[x] != null).sort((a, b) => d[a] - d[b])[0]
+}
+
+function hollowTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const h = g.hollow!
+	const l = loc(g, i.loc)
+	const dark = !!l && isDark(g, l)
+	void surge
+	switch (code) {
+		case HOLLOW.swarm:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 3, 'treachery', 'Swarm', { onFail: [{ k: 'hollowSwarm', inv: i.idx }] }))
+			return true
+		case HOLLOW.shadows:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3 + (dark ? 2 : 0), 'treachery', `Deep Shadows${dark ? ' (Dark: +2)' : ''}`, { onFail: [{ k: 'hollowShadows', inv: i.idx }] }))
+			return true
+		case HOLLOW.fear:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 3 + (dark ? 2 : 0), 'treachery', `Lurking Fear${dark ? ' (Dark: +2)' : ''}`, { onFail: [{ k: 'hollowFear', inv: i.idx }] }))
+			return true
+		case HOLLOW.stolen:
+			g.encDiscard.push(code)
+			ask(g, {
+				kind: 'choose', inv: i.idx, title: 'Stolen Light: you must either…',
+				options: [
+					{ id: 'doom', label: 'Place 1 doom on the current agenda (it can advance)' },
+					{ id: 'lantern', label: 'The Vale Lantern goes out, at the empty location farthest from everyone', code: lanternCode(g), disabled: !h.lantern.lit },
+				],
+				then: 'hollowStolen',
+			})
+			return true
+		case HOLLOW.bloom: {
+			g.encDiscard.push(code)
+			const flora = g.enemies.filter((e) => hasTrait(e.code, 'flora') && e.loc)
+			const near = nearestFrom(g, i.loc!, [...new Set(flora.map((e) => e.loc!))])
+			const e = flora.find((x) => x.loc === near)
+			if (e && e.damage > 0) {
+				say(g, `Bloom: ${nameOf(e.code)} heals ${e.damage} damage.`)
+				e.damage = 0
+				return true
+			}
+			for (let k = 0; k < 60; k++) {
+				if (!g.encDeck.length) {
+					if (!g.encDiscard.length) return true
+					g.encDeck = shuffle(g.encDiscard, rng(g))
+					g.encDiscard = []
+				}
+				const c = g.encDeck.shift()!
+				if (hasTrait(c, 'flora')) {
+					say(g, `Bloom: the forest sprouts ${nameOf(c)}.`)
+					now(g, { k: 'revealEnc', inv: i.idx, code: c })
+					return true
+				}
+				g.encDiscard.push(c)
+			}
+			return true
+		}
+		case HOLLOW.thorns: {
+			const free = g.locs.filter((x) => !h.attached.some((a) => a.code === HOLLOW.thorns && a.loc === x.id)).map((x) => x.id)
+			const at = nearestFrom(g, i.loc!, free)
+			if (!at) {
+				g.encDiscard.push(code)
+				return true
+			}
+			h.attached.push({ uid: g.uid++, code, loc: at })
+			say(g, `A Wall of Thorns grows across ${loc(g, at)!.revealed ? nameOf(loc(g, at)!.code) : 'the Western Woods'}.`)
+			return true
+		}
+		case HOLLOW.wild:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 3, 'treachery', 'Call of the Wild', { onFail: [{ k: 'hollowWild', inv: i.idx }] }))
+			return true
+		case HOLLOW.spores:
+			if (i.threat.some((t) => t.code === code)) {
+				g.encDiscard.push(code)
+				say(g, 'Psychotropic Spores: limit 1 per investigator — it is discarded.')
+				return true
+			}
+			i.threat.push(threatCard(g, code, i.idx))
+			return true
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- agenda and act
+function hollowAgenda(g: Game) {
+	const h = g.hollow!
+	const a = agendaCard(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	h.dark++
+	say(g, `The darkness deepens (darkness level ${h.dark}).`)
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) for (const c of [...i.play, ...i.threat]) c.doom = 0
+	if (h.dark >= 6) {
+		g.steps = []
+		for (const i of active(g)) {
+			i.defeated = true
+			i.physical++
+			say(g, `${i.name} is lost in the night and suffers 1 physical trauma.`)
+			hollowGone(g, i)
+		}
+		return later(g, { k: 'end', res: g.agenda.stage === 2 ? 'R2' : 'no_resolution' })
+	}
+	if (g.agenda.stage === 1) return now(g, { k: 'hollowGather' })
+	// The Hungering Forest: each player spawns an enemy from pursuit at the nearest Dark location
+	now(g, ...rotate(g).map((i) => ({ k: 'hollowHunger', inv: i.idx })))
+}
+
+/** Gathering Darkness: the forest shifts around the investigators. */
+function gather(g: Game) {
+	const h = g.hollow!
+	for (const e of [...g.enemies]) {
+		const l = loc(g, e.loc)
+		if (!l || !isDark(g, l) || e.engaged != null) continue
+		if (massive(g, e) && active(g).some((i) => i.loc === l.id)) continue
+		toPursuit(g, e)
+		say(g, `${nameOf(e.code)} withdraws into the dark (in pursuit).`)
+	}
+	const gone = g.locs.filter((l) => !l.revealed && isDark(g, l) && empty(g, l))
+	const stay = g.locs.filter((l) => !gone.includes(l))
+	if (h.lantern.loc && gone.some((l) => l.id === h.lantern.loc) && stay.length) {
+		const from = loc(g, h.lantern.loc)!
+		h.lantern.loc = [...stay].sort((a, b) => Math.abs(a.x - from.x) + Math.abs(a.y - from.y) - (Math.abs(b.x - from.x) + Math.abs(b.y - from.y)))[0].id
+	}
+	const ids = gone.map((l) => l.id)
+	for (const a of h.attached.filter((a) => ids.includes(a.loc))) g.encDiscard.push(a.code)
+	h.attached = h.attached.filter((a) => !ids.includes(a.loc))
+	h.peeked = h.peeked.filter((x) => !ids.includes(x))
+	g.locs = stay
+	const top2 = h.woods.splice(0, 2)
+	h.woods = [...shuffle([...gone.map((l) => l.code), ...top2], rng(g)), ...h.woods]
+	let flipped = 0
+	for (const l of g.locs)
+		if (l.revealed && isDark(g, l) && empty(g, l)) {
+			l.revealed = false
+			l.clues = 0
+			l.doom = 0
+			flipped++
+		}
+	say(g, `The forest shifts: ${gone.length} unexplored stretch${gone.length === 1 ? '' : 'es'} sink back into the Woods deck, ${flipped} empty clearing${flipped === 1 ? '' : 's'} go${flipped === 1 ? 'es' : ''} dark again.`)
+	compact(g)
+	for (const l of [...g.locs]) if (active(g).some((i) => i.loc === l.id)) woodsAround(g, l)
+	const owner = h.lantern.owner != null ? g.invs[h.lantern.owner] : null
+	if (owner && !isOut(owner))
+		now(g, testStep(g, owner, 'w', h.dark, 'treachery', 'Gathering Darkness: the lantern flickers', { onFail: [{ k: 'hollowLanternFail', inv: owner.idx }] }))
+}
+
+function hollowAct(g: Game) {
+	const h = g.hollow!
+	const spend = (n: number) => {
+		for (const x of active(g)) {
+			const k = Math.min(n, x.clues)
+			x.clues -= k
+			n -= k
+		}
+	}
+	if (g.act.stage === 1) {
+		spend(actClues(g))
+		const a = actCard(g)
+		say(g, `The act advances: ${a.name} — something enormous is coming.`)
+		notice(g, { kind: 'notice', style: 'card', title: nameOf(HOLLOW.ursine), code: HOLLOW.ursine, text: card(HOLLOW.ursine).text })
+		h.used.push('sigma')
+		const opts = active(g)
+		if (opts.length === 1) return now(g, { k: 'hollowBear', choice: String(opts[0].idx) })
+		return ask(g, {
+			kind: 'choose', inv: g.lead, title: 'Codex Σ: choose the bravest investigator to read on',
+			options: opts.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })),
+			then: 'hollowBear',
+		})
+	}
+	if (g.act.stage === 2) {
+		spend(2 * players(g))
+		const a = actCard(g)
+		say(g, `The act advances: ${a.backName}.`)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: (a as { backFlavor?: string }).backFlavor })
+		h.aside = h.aside.filter((c) => c !== HOLLOW.bertie)
+		const opts = active(g)
+		if (opts.length === 1) return now(g, { k: 'hollowBertieTo', choice: String(opts[0].idx) })
+		ask(g, {
+			kind: 'choose', inv: g.lead, title: 'Out of the Frying Pan…: who takes Bertie Musgrave under their control?',
+			options: opts.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })),
+			then: 'hollowBertieTo',
+		})
+	}
+}
+
+/** Act 2b: the woods are laid out again around the Twisted Hollow (the campaign guide's diagram). */
+function relayout(g: Game) {
+	const h = g.hollow!
+	const th = g.locs.find((l) => l.code === HOLLOW.hollow)!
+	for (const e of [...g.enemies]) if (e.engaged == null && !(massive(g, e) && active(g).some((i) => i.loc === e.loc))) toPursuit(g, e)
+	const gone = g.locs.filter((l) => l !== th)
+	const ids = gone.map((l) => l.id)
+	for (const a of h.attached.filter((a) => ids.includes(a.loc))) g.encDiscard.push(a.code)
+	h.attached = h.attached.filter((a) => !ids.includes(a.loc))
+	if (h.lantern.loc && ids.includes(h.lantern.loc)) h.lantern.loc = th.id
+	h.peeked = []
+	g.locs = [th]
+	h.woods = shuffle([...gone.map((l) => l.code), ...h.woods], rng(g))
+	for (const [dx, dy] of HOLLOW_DIAGRAM[players(g) <= 2 ? 'small' : 'big']) {
+		if (!h.woods.length) break
+		addLoc(g, h.woods.shift()!, th.x + dx, th.y + dy)
+	}
+	for (const i of active(g)) i.loc = th.id
+	for (const e of g.enemies) if (e.loc && !g.locs.some((l) => l.id === e.loc)) e.loc = th.id
+	say(g, 'The woods close in around the Twisted Hollow.')
+	// the bear: wherever it is, it heals and comes for you
+	let bear = g.enemies.find((e) => e.code === HOLLOW.ursine) ?? h.pursuit.find((e) => e.code === HOLLOW.ursine)
+	if (bear) {
+		g.enemies = g.enemies.filter((e) => e !== bear)
+		h.pursuit = h.pursuit.filter((e) => e !== bear)
+	} else if (!g.victory.includes(HOLLOW.ursine)) bear = { uid: g.uid++, code: HOLLOW.ursine, damage: 0, doom: 0, exhausted: false, engaged: null, loc: null, keys: [] }
+	if (bear) {
+		bear.damage = 0
+		bear.engaged = null
+		bear.exhausted = false
+		bear.loc = th.id
+		enterPlay(g, bear)
+		say(g, 'The Ursine Hybrid, healed and furious, bursts into the Twisted Hollow!')
+		engageAll(g)
+	}
+	g.act.stage = 3
+	g.agenda.stage = 2
+	const v = ENC[HOLLOW.agendas[1]]
+	notice(g, { kind: 'notice', style: 'card', title: v.name, code: v.code, text: v.text })
+}
+
+/** Resolution when nobody is left: R1 if, during Back to the Vale!, the undefeated investigators resigned. */
+function hollowOutcome(g: Game) {
+	return g.act.stage === 3 && g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution'
+}
+
+function hollowEnding(g: Game, res: string) {
+	const h = g.hollow!
+	const log: string[] = []
+	const flags: string[] = []
+	let bonus = 0
+	for (const n of h.notes) {
+		const text: Record<string, string> = {
+			mother_rachel_showed_the_way: 'Mother Rachel showed the way.',
+			lost_the_path: 'The investigators lost the path.',
+			judith_saved_your_ass: 'In Judith Park’s Notes: Judith saved your ass.',
+			theo_distracted_the_bear: 'In Theo Peters’ Notes: Theo distracted the bear.',
+			mother_rachel_intervened: 'In Mother Rachel’s Notes: Mother Rachel intervened.',
+		}
+		if (text[n]) log.push(text[n])
+		flags.push(n)
+	}
+	if (res === 'R1') {
+		log.push('Bertie was rescued.')
+		flags.push('bertie_was_rescued')
+	} else {
+		log.push('Bertie was lost in the woods.')
+		flags.push('bertie_was_lost_in_the_woods')
+	}
+	bonus += 1
+	log.push('Each investigator earns 1 bonus experience as they gain insight into Hemlock Isle’s unique ecosystem.')
+	if (h.bertieOut) {
+		bonus += 1
+		log.push('An investigator resigned with Bertie Musgrave: each investigator earns 1 additional experience.')
+	}
+	if (g.victory.includes(HOLLOW.ursine)) {
+		log.push('The bear was wounded.')
+		flags.push('the_bear_was_wounded')
+	}
+	log.push('Areas surveyed: Western Woods.')
+	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: bonus, log: [...log, ...flags.map((f) => '#' + f)] }
+	g.prompt = null
+	g.steps = []
+	return res
+}
+
+// ---------------------------------------------------------------- the scenario's steps
+function hollowStep(g: Game, s: Step) {
+	const h = g.hollow!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const story = (id: string, title: string, code?: string, text?: string) => notice(g, { kind: 'notice', style: 'story', title, story: id, code, text })
+	switch (s.k) {
+		case 'hollowAsk':
+			g.prompt = s.p
+			return
+		case 'hollowAskIntro':
+			g.prompt = {
+				kind: 'choose', inv: g.lead, title: 'Mother Rachel: “Is there something I can help you find?”',
+				text: 'Your answer decides which Vale Lantern lights your way, and adds a token to the chaos bag for the rest of the campaign.',
+				options: [
+					{ id: 'truth', label: 'Tell the truth.', code: HOLLOW.rachel },
+					{ id: 'lie', label: 'Lie to her.', code: HOLLOW.rosa },
+				],
+				then: 'hollowIntro',
+			}
+			return
+		case 'hollowIntro': {
+			const truth = s.choice === 'truth'
+			const tok = truth ? 'cultist' : 'elder_thing'
+			h.notes.push(truth ? 'mother_rachel_showed_the_way' : 'lost_the_path')
+			h.lantern.boon = truth
+			g.vale!.added.push(tok)
+			g.bag.push(tok)
+			say(g, `${truth ? 'Mother Rachel showed the way' : 'The investigators lost the path'}. 1 ${tok.replace('_', ' ')} token is added to the chaos bag for the rest of the campaign.`)
+			story(truth ? 'intro_2' : 'intro_3', truth ? 'The truth' : 'A paper-thin story', truth ? HOLLOW.lanternBoon : HOLLOW.lantern, `Add 1 ${tok.replace('_', ' ')} token to the chaos bag for the remainder of the campaign.`)
+			notice(g, { kind: 'notice', style: 'card', title: 'Night One', code: HOLLOW.nightOne, back: true, text: ENC[HOLLOW.nightOne]?.back })
+			// the woods: 2 (1–2 investigators) or 1 (3–4) Western Woods are removed from the game
+			const woods = shuffle(WOODS, rng(g)).slice(players(g) <= 2 ? 2 : 1)
+			let start: Location
+			if (truth) {
+				start = addLoc(g, HOLLOW.meadow, 0, 0)
+				h.woods = woods
+			} else {
+				start = addLoc(g, woods[0], 0, 0)
+				h.woods = shuffle([...woods.slice(1), HOLLOW.meadow], rng(g))
+			}
+			start.revealed = true
+			start.clues = clueValue(g, start.code)
+			for (const x of g.invs) x.loc = start.id
+			woodsAround(g, start)
+			later(g, { k: 'hollowGive', what: 'lantern' }, { k: 'hollowGive', what: 'rosa' })
+			g.invs.forEach((x) => later(g, { k: 'mulligan', inv: x.idx }))
+			later(g, { k: 'phase', p: 'investigation' })
+			return
+		}
+		case 'hollowGive': {
+			const name = s.what === 'lantern' ? 'the Vale Lantern' : 'Dr. Rosa Marquez'
+			if (players(g) === 1) return now(g, { k: 'hollowGiven', what: s.what, choice: '0' })
+			g.prompt = {
+				kind: 'choose', inv: g.lead, title: `Who takes ${name}?`,
+				text: s.what === 'lantern' ? 'The lantern lights its location (with the Boon, each connecting location too) and takes a hand slot.' : 'Dr. Marquez gives +1 intellect and +1 agility, and does not take up an ally slot.',
+				options: g.invs.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })),
+				then: 'hollowGiven', data: s.what,
+			}
+			return
+		}
+		case 'hollowGiven': {
+			const what = s.what ?? s.data
+			const x = g.invs[Number(s.choice)]
+			if (what === 'lantern') {
+				h.lantern.owner = x.idx
+				h.lantern.lit = true
+				say(g, `${x.name} carries the Vale Lantern${h.lantern.boon ? ' (Beacon of Hope)' : ' (A Faint Hope)'}.`)
+				return lanternHand(g, x)
+			}
+			h.allies.push({ code: HOLLOW.rosa, owner: x.idx })
+			return say(g, `Dr. Rosa Marquez goes with ${x.name}.`)
+		}
+		case 'hollowAround': {
+			const l = loc(g, s.loc)
+			if (l) woodsAround(g, l)
+			return
+		}
+		case 'hollowLanternIgnore': {
+			const d = s.data as { loc: string; who: number }
+			if (s.choice === 'ignore') {
+				h.lantern.exhausted = true
+				return say(g, `The Vale Lantern blazes: ${g.invs[d.who].name} ignores ${nameOf(loc(g, d.loc)!.code)}'s forced effect.`)
+			}
+			return now(g, { k: 'hollowForced', loc: d.loc, inv: d.who })
+		}
+		case 'hollowForced': {
+			const l = loc(g, s.loc)
+			if (l && i && !isOut(i)) hollowForced(g, l, i)
+			return
+		}
+		case 'hollowMarsh':
+			if (s.choice === 'direct') return now(g, { k: 'damage', inv: i!.idx, dmg: 1, hor: 0, direct: true, src: 'Poisoned Marsh' })
+			for (const c of i!.play.filter((c) => hasTrait(c.code, 'ally'))) c.damage++
+			allyCheck(g)
+			for (const a of h.allies.filter((a) => a.owner === i!.idx && hasTrait(a.code, 'ally'))) hollowHurt(g, a.code, 1, 0)
+			return say(g, `Poisoned Marsh: ${i!.name}'s allies choke on the fumes.`)
+		case 'hollowSpawnBest': {
+			const e = pursuitBest(g, s.by)
+			if (!e) return say(g, 'Nothing is in pursuit.')
+			const at = s.loc ?? i?.loc
+			if (!at) return
+			return fromPursuit(g, e, at, s.engaged && i ? i : undefined)
+		}
+		case 'hollowPursuitAttack': {
+			const e = pursuitBest(g, s.by)
+			if (!e || !i) return
+			say(g, `${nameOf(e.code)} lunges out of the dark at ${i.name}!`)
+			return now(g, { k: 'damage', inv: i.idx, dmg: enemyDmg(g, e), hor: (card(e.code) as { hor?: number }).hor ?? 0, direct: false, src: nameOf(e.code) })
+		}
+		case 'hollowHeal':
+			if (i && i.damage > 0) {
+				i.damage--
+				say(g, `${i.name} heals 1 damage.`)
+			}
+			return
+		case 'hollowAfterAttack': {
+			const e = enemy(g, s.enemy)
+			if (!e) return
+			const x = g.invs[s.inv]
+			if (e.code === HOLLOW.stalking && h.lantern.owner === x.idx) douse(g, x.loc, 'The Stalking Hybrid knocks it from your hand')
+			if (e.code === HOLLOW.lichen && e.damage > 0) {
+				e.damage--
+				say(g, 'The Corpse Lichen feeds and heals 1 damage.')
+			}
+			if (s.ready && /\bElusive\b/.test(keyText(g, e.code))) elusive(g, e)
+			return
+		}
+		case 'hollowElusive': {
+			const e = enemy(g, s.enemy)
+			if (e && !e.exhausted) elusive(g, e)
+			return
+		}
+		case 'hollowInvEnds': {
+			// Deepening Dark: each investigator at a Dark location draws an enemy in pursuit or takes 1 horror
+			if (g.act.stage === 3 || g.agenda.stage !== 1) return
+			const steps: Step[] = []
+			for (const x of rotate(g)) {
+				const l = loc(g, x.loc)
+				if (l && isDark(g, l)) steps.push({ k: 'hollowDarkAsk', inv: x.idx })
+			}
+			return now(g, ...steps)
+		}
+		case 'hollowDarkAsk': {
+			if (!i || isOut(i)) return
+			const e = pursuitBest(g, 'evade')
+			if (!e) return now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Deepening Dark' })
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Deepening Dark: ${i.name} is in the dark…`,
+				options: [
+					{ id: 'draw', label: `${nameOf(e.code)} finds you (it spawns engaged with you)`, code: e.code },
+					{ id: 'horror', label: 'Take 1 horror' },
+				],
+				then: 'hollowDarkPick',
+			}
+			return
+		}
+		case 'hollowDarkPick':
+			if (s.choice === 'draw') return now(g, { k: 'hollowSpawnBest', by: 'evade', inv: i!.idx, engaged: true })
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 1, direct: false, src: 'Deepening Dark' })
+		case 'hollowEnemyEnds':
+			for (const uid of h.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			h.massive = []
+			return
+		case 'hollowRoundEnds': {
+			h.used = h.used.filter((u) => !u.endsWith('@round'))
+			h.drew = []
+			h.lantern.exhausted = false
+			for (const e of g.enemies.filter((e) => e.code === HOLLOW.poison)) {
+				h.growth[e.uid] = (h.growth[e.uid] ?? 0) + 1
+				say(g, `Poisonblossom grows (${h.growth[e.uid]} overgrowth).`)
+			}
+			const all = active(g)
+			if (!all.length) return
+			const at = loc(g, all[0].loc)
+			const together = !!at && all.every((x) => x.loc === at.id) && at.revealed
+			const clues = all.reduce((n, x) => n + x.clues, 0)
+			if (g.act.stage === 1 && together && hasTrait(at!.code, 'lair') && clues >= actClues(g)) return now(g, { k: 'hollowAskAct' })
+			if (g.act.stage === 2 && together && at!.code === HOLLOW.hollow && clues >= 2 * players(g)) return now(g, { k: 'hollowAskAct' })
+			return
+		}
+		case 'hollowAskAct': {
+			const n = g.act.stage === 1 ? actClues(g) : 2 * players(g)
+			g.prompt = {
+				kind: 'choose', inv: g.lead,
+				title: g.act.stage === 1 ? `Everyone is at the ${nameOf(loc(g, active(g)[0].loc)!.code)}: spend ${n} clues to advance?` : `Everyone is at the Twisted Hollow: spend ${n} clues to advance to act 2b?`,
+				options: [
+					{ id: 'yes', label: 'Advance', code: g.act.stage === 1 ? HOLLOW.acts[0] : HOLLOW.hollow },
+					{ id: 'no', label: 'Not yet' },
+				],
+				then: 'hollowActAnswer',
+			}
+			return
+		}
+		case 'hollowActAnswer':
+			if (s.choice === 'yes') now(g, { k: 'advanceAct' })
+			return
+		case 'hollowBear': {
+			const b = g.invs[Number(s.choice)]
+			h.bravest = b.idx
+			story('bear_1', 'Codex Σ: The Bear', HOLLOW.ursine)
+			const help = h.aside.filter((c) => c === HOLLOW.judith || c === HOLLOW.theo)
+			if (help.length)
+				return ask(g, {
+					kind: 'choose', inv: b.idx, title: 'Someone is out here with you. Who comes to your aid?',
+					options: help.map((c) => ({ id: c, label: nameOf(c), code: c })),
+					then: 'hollowRescue',
+				})
+			story('bear_2', 'Codex Σ: The Bear', HOLLOW.ursine)
+			return ask(g, {
+				kind: 'choose', inv: b.idx, title: `${b.name}, you must either…`,
+				options: [
+					{ id: 'physical', label: 'Suffer 1 physical trauma and take 1 direct damage' },
+					{ id: 'mental', label: 'Suffer 1 mental trauma and take 1 direct horror' },
+				],
+				then: 'hollowBearTrauma',
+			})
+		}
+		case 'hollowRescue': {
+			const code = s.choice as string
+			h.aside = h.aside.filter((c) => c !== code)
+			h.allies.push({ code, owner: i!.idx })
+			if (code === HOLLOW.judith) {
+				story('codex_7_story', 'Codex 7: Judith Park', code, 'Deal 2 damage to Judith Park. In Judith Park’s Notes, record Judith saved your ass.')
+				h.notes.push('judith_saved_your_ass')
+				hollowHurt(g, code, 2, 0)
+			} else {
+				story('codex_8_story', 'Codex 8: Theo Peters', code, 'Deal 2 horror to Theo Peters. In Theo Peters’ Notes, record Theo distracted the Bear.')
+				h.notes.push('theo_distracted_the_bear')
+				hollowHurt(g, code, 0, 2)
+			}
+			say(g, `${nameOf(code)} joins ${i!.name}.`)
+			return now(g, { k: 'hollowBearEnd' })
+		}
+		case 'hollowBearTrauma': {
+			const physical = s.choice === 'physical'
+			if (physical) i!.physical++
+			else i!.mental++
+			say(g, `${i!.name} suffers 1 ${physical ? 'physical' : 'mental'} trauma.`)
+			story('bear_2_cont', 'Codex Σ: The Bear', HOLLOW.rachel, 'In Mother Rachel’s Notes, record Mother Rachel intervened.')
+			h.notes.push('mother_rachel_intervened')
+			return now(g, { k: 'damage', inv: i!.idx, dmg: physical ? 1 : 0, hor: physical ? 0 : 1, direct: true, src: 'The Bear' }, { k: 'hollowBearEnd' })
+		}
+		case 'hollowBearEnd': {
+			story('bear_3', 'Codex Σ: The Bear')
+			for (const e of [...g.enemies]) if (e.engaged == null && !(massive(g, e) && active(g).some((x) => x.loc === e.loc))) toPursuit(g, e)
+			const b = g.invs[h.bravest ?? g.lead]
+			const at = (b && !isOut(b) ? b : active(g)[0])?.loc
+			if (at) {
+				const bear: Enemy = { uid: g.uid++, code: HOLLOW.ursine, damage: 1, doom: 0, exhausted: true, engaged: null, loc: at, keys: [] }
+				enterPlay(g, bear)
+				say(g, 'The Ursine Hybrid crashes out of the trees — wounded, it staggers (exhausted, 1 damage).')
+			}
+			if (h.lantern.owner == null && active(g).length) {
+				if (active(g).length === 1) return now(g, { k: 'hollowLanternTo', choice: String(active(g)[0].idx) })
+				return ask(g, {
+					kind: 'choose', inv: g.lead, title: 'Who takes control of the Vale Lantern?',
+					options: active(g).map((x) => ({ id: String(x.idx), label: x.name, code: x.code })),
+					then: 'hollowLanternTo',
+				})
+			}
+			return now(g, { k: 'hollowRemake' })
+		}
+		case 'hollowLanternTo': {
+			const x = g.invs[Number(s.choice)]
+			h.lantern.owner = x.idx
+			h.lantern.loc = null
+			say(g, `${x.name} takes control of the Vale Lantern${h.lantern.lit ? '' : ' (still unlit)'}.`)
+			now(g, { k: 'hollowRemake' })
+			return lanternHand(g, x)
+		}
+		case 'hollowRemake': {
+			// set aside each empty Dark location: the Twisted Hollow and 3 random Western Woods go to the bottom of the Woods deck
+			const gone = g.locs.filter((l) => isDark(g, l) && empty(g, l))
+			const ids = gone.map((l) => l.id)
+			for (const a of h.attached.filter((a) => ids.includes(a.loc))) g.encDiscard.push(a.code)
+			h.attached = h.attached.filter((a) => !ids.includes(a.loc))
+			h.peeked = h.peeked.filter((x) => !ids.includes(x))
+			g.locs = g.locs.filter((l) => !ids.includes(l.id))
+			const pool = shuffle([...gone.map((l) => l.code), ...h.woods], rng(g))
+			take(g.setAside, HOLLOW.hollow)
+			const bottom = shuffle([HOLLOW.hollow, ...pool.slice(0, 3)], rng(g))
+			h.woods = [...pool.slice(3), ...bottom]
+			compact(g)
+			const here = loc(g, active(g)[0]?.loc ?? null)
+			if (here) woodsAround(g, here)
+			g.act.stage = 2
+			const a = actCard(g)
+			notice(g, { kind: 'notice', style: 'card', title: a.name, code: a.code, text: a.text })
+			return say(g, 'Act 2: Where’s Bertie? The Twisted Hollow waits at the bottom of the Woods deck.')
+		}
+		case 'hollowBertieTo': {
+			const x = g.invs[Number(s.choice)]
+			h.allies.push({ code: HOLLOW.bertie, owner: x.idx })
+			say(g, `Bertie Musgrave sticks close to ${x.name}.`)
+			return relayout(g)
+		}
+		case 'hollowGather':
+			return gather(g)
+		case 'hollowLanternFail': {
+			const opts = h.pursuit
+			if (!opts.length || !i || isOut(i)) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'The lantern gutters: choose an enemy in pursuit to spawn engaged with you',
+				options: opts.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })),
+				then: 'hollowPursuitPick', data: 'engaged',
+			}
+			return
+		}
+		case 'hollowPursuitPick': {
+			const e = h.pursuit.find((x) => x.uid === Number(s.choice))
+			if (!e || !i) return
+			if (s.data === 'engaged') return fromPursuit(g, e, i.loc!, i)
+			return fromPursuit(g, e, nearestDark(g, i))
+		}
+		case 'hollowHunger': {
+			if (!i || isOut(i)) return
+			if (h.pursuit.length) {
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: 'The Hungering Forest: choose an enemy in pursuit to spawn at the nearest Dark location',
+					options: h.pursuit.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })),
+					then: 'hollowPursuitPick', data: 'dark',
+				}
+				return
+			}
+			for (let k = 0; k < 60; k++) {
+				if (!g.encDeck.length) {
+					if (!g.encDiscard.length) return
+					g.encDeck = shuffle(g.encDiscard, rng(g))
+					g.encDiscard = []
+				}
+				const c = g.encDeck.shift()!
+				if (ENC[c]?.type === 'enemy') {
+					const e: Enemy = { uid: g.uid++, code: c, damage: 0, doom: 0, exhausted: false, engaged: null, loc: nearestDark(g, i), keys: [] }
+					enterPlay(g, e)
+					say(g, `The Hungering Forest: ${nameOf(c)} comes out of the dark.`)
+					notice(g, { kind: 'notice', style: 'card', title: nameOf(c), code: c, text: card(c).text })
+					return engageAll(g)
+				}
+				g.encDiscard.push(c)
+			}
+			return
+		}
+		case 'hollowWatcherAt': {
+			const e: Enemy = { uid: g.uid++, code: HOLLOW.watcher, damage: 0, doom: 0, exhausted: false, engaged: null, loc: s.choice, keys: [] }
+			enterPlay(g, e)
+			return say(g, `A Forest Watcher takes root at ${loc(g, s.choice)?.revealed ? nameOf(loc(g, s.choice)!.code) : 'the Western Woods'}.`)
+		}
+		case 'hollowSwarm': {
+			const n = s.n ?? g.test?.by ?? 1
+			if (!i || isOut(i) || n <= 0) return
+			if (i.resources <= 0) return now(g, { k: 'damage', inv: i.idx, dmg: n, hor: 0, direct: false, src: 'Swarm' })
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Swarm: ${n} more — lose 1 resource or take 1 damage?`,
+				options: [
+					{ id: 'res', label: 'Lose 1 resource' },
+					{ id: 'dmg', label: 'Take 1 damage' },
+				],
+				then: 'hollowSwarmPick', data: n,
+			}
+			return
+		}
+		case 'hollowSwarmPick': {
+			const n = s.data as number
+			const rest: Step[] = n > 1 ? [{ k: 'hollowSwarm', inv: i!.idx, n: n - 1 }] : []
+			if (s.choice === 'res') {
+				i!.resources--
+				say(g, `${i!.name} loses 1 resource to the swarm.`)
+				return now(g, ...rest)
+			}
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 1, hor: 0, direct: false, src: 'Swarm' }, ...rest)
+		}
+		case 'hollowShadows': {
+			const L = h.lantern
+			const owner = L.owner != null ? g.invs[L.owner] : null
+			const can = !!owner && L.lit && connected(g, owner.loc!).length > 0
+			if (!can) return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 2, direct: false, src: 'Deep Shadows' })
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Deep Shadows: you must either…',
+				options: [
+					{ id: 'horror', label: 'Take 2 horror' },
+					{ id: 'lantern', label: `${owner!.name} drops the Vale Lantern (unlit) at a connecting location`, code: lanternCode(g) },
+				],
+				then: 'hollowShadowsPick',
+			}
+			return
+		}
+		case 'hollowShadowsPick': {
+			if (s.choice === 'horror') return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 2, direct: false, src: 'Deep Shadows' })
+			const owner = g.invs[h.lantern.owner!]
+			const opts = connected(g, owner.loc!).map((id) => loc(g, id)!)
+			if (opts.length === 1) return douse(g, opts[0].id, 'Deep Shadows')
+			g.prompt = {
+				kind: 'choose', inv: owner.idx, title: 'Deep Shadows: where does the lantern fall?',
+				options: opts.map((l) => ({ id: l.id, label: l.revealed ? nameOf(l.code) : 'Western Woods', code: l.code, back: !l.revealed })),
+				then: 'hollowDouseAt',
+			}
+			return
+		}
+		case 'hollowDouseAt':
+			return douse(g, s.choice, 'Deep Shadows')
+		case 'hollowFear': {
+			const e = pursuitBest(g, 'fight')
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Lurking Fear: you must either…',
+				options: [
+					{ id: 'damage', label: 'Take 2 damage' },
+					{ id: 'spawn', label: e ? `${nameOf(e.code)} (highest fight in pursuit) spawns engaged with you` : 'Spawn an enemy from pursuit (none in pursuit)', code: e?.code, disabled: !e },
+				],
+				then: 'hollowFearPick',
+			}
+			return
+		}
+		case 'hollowFearPick':
+			if (s.choice === 'spawn') return now(g, { k: 'hollowSpawnBest', by: 'fight', inv: i!.idx, engaged: true })
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 2, hor: 0, direct: false, src: 'Lurking Fear' })
+		case 'hollowStolen': {
+			if (s.choice === 'doom') {
+				g.agenda.doom++
+				say(g, 'Stolen Light: 1 doom is placed on the agenda.')
+				return now(g, { k: 'checkDoom' })
+			}
+			// the empty location farthest from all investigators
+			const invLocs = active(g).map((x) => x.loc!).filter(Boolean)
+			const ds = invLocs.map((id) => distances(g, id))
+			const far = (l: Location) => Math.min(...ds.map((d) => d[l.id] ?? 99))
+			const opts = g.locs.filter((l) => empty(g, l))
+			const pool = opts.length ? opts : g.locs
+			const best = [...pool].sort((a, b) => far(b) - far(a))[0]
+			return douse(g, best?.id ?? null, 'Stolen Light')
+		}
+		case 'hollowWild': {
+			const ids = g.enemies.filter((e) => e.loc).map((e) => e.loc!)
+			const near = nearestFrom(g, i!.loc!, [...new Set(ids)])
+			const e = g.enemies.find((x) => x.loc === near)
+			if (!e) return now(g, { k: 'damage', inv: i!.idx, dmg: 2, hor: 0, direct: false, src: 'Call of the Wild' })
+			say(g, `Call of the Wild: ${nameOf(e.code)} answers.`)
+			return now(g, { k: 'attack', enemy: e.uid, inv: i!.idx, exhaust: false, force: true })
+		}
+		case 'hollowSporesTest':
+			if (s.choice === 'auto') return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 1, direct: true, src: 'Psychotropic Spores' }, { k: 'discardThreat', inv: i!.idx, uid: s.data })
+			return now(g, testStep(g, i!, 'i', 3, 'treachery', 'Psychotropic Spores', { onWin: [{ k: 'discardThreat', inv: i!.idx, uid: s.data }] }))
+		case 'hollowPeek': {
+			if (!i || isOut(i) || !i.loc) return
+			const mode = s.mode as 'look' | 'move' | 'ignore'
+			const opts = connected(g, i.loc).map((id) => loc(g, id)!).filter((l) => mode !== 'look' || (!l.revealed && !h.peeked.includes(l.id)))
+			if (!opts.length) return say(g, 'There is nothing to look at.')
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: s.title ?? 'Look at the revealed side of an adjacent location',
+				options: opts.map((l) => ({ id: l.id, label: l.revealed ? nameOf(l.code) : h.peeked.includes(l.id) ? `Western Woods (${nameOf(l.code)})` : 'Western Woods', code: l.code, back: !l.revealed })),
+				then: 'hollowPeeked', data: mode, optional: !!s.optional,
+			}
+			return
+		}
+		case 'hollowPeeked': {
+			if (s.choice === 'skip') return
+			const l = loc(g, s.choice)
+			if (!l || !i) return
+			if (!l.revealed && !h.peeked.includes(l.id)) h.peeked.push(l.id)
+			if (!l.revealed) {
+				say(g, `${i.name} peers into the trees: it is ${nameOf(l.code)}.`)
+				notice(g, { kind: 'notice', style: 'location', title: nameOf(l.code), code: l.code })
+			}
+			if (s.data === 'look') return
+			return ask(g, {
+				kind: 'choose', inv: i.idx, title: `Move to ${nameOf(l.code)}${s.data === 'ignore' ? ', ignoring its forced effects' : ''}?`,
+				options: [
+					{ id: 'go', label: 'Move there', code: l.code },
+					{ id: 'stay', label: 'Stay here' },
+				],
+				then: 'hollowPeekMove', data: { loc: l.id, ignore: s.data === 'ignore' },
+			})
+		}
+		case 'hollowPeekMove':
+			if (s.choice === 'go' && i && !isOut(i)) moveTo(g, i, s.data.loc, s.data.ignore)
+			return
+		case 'hollowThetaAsk':
+			if (h.used.includes('theta') || !i || isOut(i)) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Dr. Rosa Marquez: read codex Θ?',
+				options: [{ id: 'yes', label: 'Read codex Θ', code: HOLLOW.rosa }],
+				then: 'hollowTheta', optional: true,
+			}
+			return
+		case 'hollowTheta': {
+			if (s.choice !== 'yes') return
+			h.used.push('theta')
+			story('codex_theta_story', 'Codex Θ: Dr. Rosa Marquez', HOLLOW.rosa)
+			const opts = g.locs.filter((l) => !l.revealed)
+			if (!opts.length) return
+			return ask(g, {
+				kind: 'choose', inv: i!.idx, title: 'Codex Θ: you may reveal a location, ignoring its forced effect',
+				options: opts.map((l) => ({ id: l.id, label: h.peeked.includes(l.id) ? nameOf(l.code) : 'Western Woods', code: l.code, back: true })),
+				then: 'hollowThetaReveal', optional: true,
+			})
+		}
+		case 'hollowThetaReveal':
+			if (s.choice === 'skip') return
+			return revealLocation(g, s.choice, { k: 'revealLoc', ignore: true })
+		case 'hollowBertie': {
+			h.used.push('bertie@round')
+			const omega = !h.used.includes('omega')
+			return now(
+				g,
+				{ k: 'damage', inv: i!.idx, dmg: s.choice === 'damage' ? 1 : 0, hor: s.choice === 'damage' ? 0 : 1, direct: false, src: 'Bertie Musgrave' },
+				{ k: 'draw', inv: i!.idx, n: 1 },
+				...(omega ? [{ k: 'hollowOmega', inv: i!.idx }] : []),
+			)
+		}
+		case 'hollowOmega':
+			if (!i || isOut(i) || h.used.includes('omega')) return
+			h.used.push('omega')
+			story('codex_omega_story', 'Codex Ω: Bertie Musgrave', HOLLOW.bertie)
+			return ask(g, {
+				kind: 'choose', inv: i.idx, title: 'Codex Ω: either…',
+				options: [
+					{ id: 'clues', label: 'Each investigator gains 1 clue' },
+					{ id: 'lantern', label: 'Ready the Vale Lantern', code: lanternCode(g) },
+				],
+				then: 'hollowOmegaPick',
+			})
+		case 'hollowOmegaPick':
+			if (s.choice === 'clues') {
+				for (const x of active(g)) x.clues++
+				return say(g, 'Bertie’s map: each investigator gains 1 clue.')
+			}
+			h.lantern.exhausted = false
+			return say(g, 'Bertie’s map: the Vale Lantern is readied.')
 	}
 }
 

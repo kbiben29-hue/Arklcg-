@@ -916,3 +916,133 @@ input.search:focus {
 @media (prefers-reduced-motion: reduce) {
 	.embers, .dusk { animation: none; }
 }
+
+/* ---------------------------------------------------------------- The Twisted Hollow */
+/* Dark locations sink into the night; the lantern's light keeps its own location (and, with the Boon, its
+   neighbours) warm and readable. */
+.loc.dark > :first-child {
+	filter: brightness(0.48) saturate(0.6) hue-rotate(18deg);
+	transition: filter 0.9s ease;
+}
+.loc.lit > :first-child {
+	filter: brightness(1.04) saturate(1.05) sepia(0.12);
+	transition: filter 0.9s ease;
+}
+.lantern-glow {
+	position: absolute;
+	border-radius: 50%;
+	pointer-events: none;
+	background: radial-gradient(closest-side, #ffd98a40, #ffcc6a1c 55%, transparent);
+	mix-blend-mode: screen;
+	animation: flicker 3.2s ease-in-out infinite;
+	transition:
+		left 0.8s ease,
+		top 0.8s ease,
+		width 0.8s ease,
+		height 0.8s ease;
+}
+@keyframes flicker {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	40% {
+		opacity: 0.82;
+	}
+	55% {
+		opacity: 0.95;
+	}
+	70% {
+		opacity: 0.78;
+	}
+}
+.peek-tag {
+	position: absolute;
+	left: 50%;
+	top: 4px;
+	transform: translateX(-50%);
+	max-width: 110%;
+	padding: 1px 6px;
+	font-size: 11px;
+	font-family: var(--title);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: #d8f3ff;
+	background: #0b1a22d9;
+	border: 1px solid #7fb7d0;
+	border-radius: 8px;
+	pointer-events: none;
+}
+.night-marker {
+	background: linear-gradient(#0d1824f2, #0a121bf2);
+}
+.dark-pip {
+	display: inline-block;
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	border: 1px solid #6f8aa0;
+	background: #0b1218;
+}
+.dark-pip.on {
+	background: radial-gradient(circle at 35% 35%, #c9ddf5, #5b7fa8);
+	border-color: #e2efff;
+	box-shadow: 0 0 5px #8fb3d9;
+}
+.fireflies {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+}
+.fireflies span {
+	position: absolute;
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: #d9ffb0;
+	box-shadow:
+		0 0 6px #c8ff8a,
+		0 0 12px #a0e86a88;
+	opacity: 0;
+	animation:
+		drift linear infinite,
+		blink ease-in-out infinite;
+}
+@keyframes drift {
+	0% {
+		transform: translate(0, 0);
+	}
+	25% {
+		transform: translate(26px, -18px);
+	}
+	50% {
+		transform: translate(-12px, -34px);
+	}
+	75% {
+		transform: translate(-30px, -8px);
+	}
+	100% {
+		transform: translate(0, 0);
+	}
+}
+@keyframes blink {
+	0%,
+	100% {
+		opacity: 0;
+	}
+	45%,
+	60% {
+		opacity: 0.75;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fireflies span,
+	.lantern-glow {
+		animation: none;
+	}
+	.fireflies span {
+		opacity: 0.4;
+	}
+}
