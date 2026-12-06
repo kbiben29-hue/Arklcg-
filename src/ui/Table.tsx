@@ -52,7 +52,7 @@ import { loadValeLog, saveValeLog } from '../store'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -140,7 +140,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey }: { game: G
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -1737,7 +1737,7 @@ function ValeEnd({ g, onHome, onNew, onSurvey }: { g: Game; onHome: () => void; 
 }
 
 /** Written in Rock is over: the resolution, Resolution 6, and the campaign log. */
-function RockEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function RockEnd({ g, onHome, onNew, onEvening }: { g: Game; onHome: () => void; onNew: () => void; onEvening?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const res = guide.resolutions.find((r) => r.id === o.resolution)
@@ -1752,9 +1752,13 @@ function RockEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 			updated: Date.now(),
 			rel: g.vale!.rel,
 			areas: [...(log.areas ?? []), 'north_point_mine'],
-			xp: g.invs.map((_, k) => (log.xp?.[k] ?? 0) + o.xp),
+			// the prelude's bonus experience can be spent now that a scenario is over
+			xp: g.invs.map((_, k) => (log.xp?.[k] ?? 0) + o.xp + (log.xpLocked?.[k] ?? 0)),
+			xpLocked: g.invs.map(() => 0),
 			notes: [...(log.notes ?? []), ...(o.log ?? []), ...g.rock!.notes.filter((n) => !n.includes('_'))],
+			flags: [...(log.flags ?? []), o.resolution === 'R1' ? 'simeon_survived' : 'simeon_disappeared', ...((o.log ?? []).includes('You helped River.') ? ['you_helped_river'] : [])],
 			nextSurvey: undefined,
+			step: 'the_first_evening',
 		})
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
@@ -1799,8 +1803,8 @@ function RockEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 	)
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void }) {
-	if (g.rock) return <RockEnd g={g} onHome={onHome} onNew={onNew} />
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void }) {
+	if (g.rock) return <RockEnd g={g} onHome={onHome} onNew={onNew} onEvening={onEvening} />
 	if (g.vale) return <ValeEnd g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} />
 	const o = g.over!
 	const res = GUIDE[g.scenario].resolutions.find((r) => r.id === o.resolution)

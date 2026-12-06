@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -404,6 +404,33 @@ const SFX = {
 		SFX.drip(c, t + 0.9)
 	},
 	/** a songbird: a few quick whistled chirps */
+	/** cutlery on plates, a glass touched: The First Evening */
+	clink(c: AudioContext, t: number, vol = 1) {
+		const pan = rnd(-0.7, 0.7)
+		const n = 1 + Math.floor(Math.random() * 3)
+		for (let i = 0; i < n; i++) {
+			const f = rnd(2600, 4800)
+			bellAt(c, out(c, 0.18 * vol, 0.45, pan), f, t + i * rnd(0.07, 0.18), 0.35, 0.12)
+		}
+	},
+	/** the hearth: a few dry pops */
+	crackle(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.5 * vol, 0.2, rnd(-0.4, 0.4))
+		const n = 3 + Math.floor(Math.random() * 6)
+		for (let i = 0; i < n; i++) noise(c, o, { t: t + rnd(0, 0.9), a: 0.001, rel: rnd(0.01, 0.04), peak: rnd(0.2, 0.6), type: 'highpass', f: rnd(1500, 4000) })
+	},
+	/** crickets beyond the open barn doors */
+	cricket(c: AudioContext, t: number, vol = 1) {
+		const pan = rnd(-0.9, 0.9)
+		const f = rnd(4200, 4900)
+		for (let i = 0; i < 4; i++) tone(c, out(c, 0.05 * vol, 0.6, pan), { f, t: t + i * 0.07, a: 0.004, hold: 0.025, rel: 0.02, peak: 0.5, vib: 40, vibRate: 60 })
+	},
+	/** a voice laughing a little too long */
+	laugh(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.12 * vol, 0.6, rnd(-0.6, 0.6))
+		const base = rnd(180, 320)
+		for (let i = 0; i < 5; i++) tone(c, o, { f: base * rnd(0.95, 1.08), to: base * 0.8, type: 'sawtooth', t: t + i * 0.16, a: 0.02, rel: 0.12, peak: 0.25, lp: 1200, glide: 0.1 })
+	},
 	bird(c: AudioContext, t: number, vol = 1) {
 		const pan = rnd(-0.8, 0.8)
 		const base = rnd(2200, 3600)
@@ -661,7 +688,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -700,6 +727,23 @@ function startBed(a: Ambience) {
 		lfo(0.09, 0.25, sg.gain)
 		lfo(0.09, 300, lp.frequency)
 		s.connect(lp).connect(sg).connect(g)
+		s.start(t)
+		nodes.push(s)
+	} else if (a === 'feast') {
+		// the Commons at dinner: a murmur of fifty voices, rising and falling
+		const s = c.createBufferSource()
+		s.buffer = brown
+		s.loop = true
+		const bp = c.createBiquadFilter()
+		bp.type = 'bandpass'
+		bp.frequency.value = 420
+		bp.Q.value = 1.4
+		const sg = c.createGain()
+		sg.gain.value = 0.16
+		lfo(0.13, 0.06, sg.gain)
+		lfo(0.31, 0.04, sg.gain)
+		lfo(0.07, 120, bp.frequency)
+		s.connect(bp).connect(sg).connect(g)
 		s.start(t)
 		nodes.push(s)
 	} else if (a === 'vale') {
@@ -771,6 +815,17 @@ function startBed(a: Ambience) {
 				else if (r < 0.8) SFX.creak(ctx, t)
 				else if (r < 0.9) quiet(ctx, () => SFX.rumble(ctx!, t), 0.25)
 				else SFX.whispers(ctx, t, 0.25, 2)
+			} else if (a === 'feast') {
+				// cutlery and glasses, the hearth, crickets at dusk, a laugh; once in a while the room goes wrong
+				const r = Math.random()
+				if (r < 0.35) SFX.clink(ctx, t, 0.9)
+				else if (r < 0.55) SFX.crackle(ctx, t, 0.8)
+				else if (r < 0.75) {
+					const n = 2 + Math.floor(Math.random() * 3)
+					for (let i = 0; i < n; i++) SFX.cricket(ctx, t + i * rnd(0.5, 1.1), 0.9)
+				} else if (r < 0.86) SFX.laugh(ctx, t, 0.8)
+				else if (r < 0.94) SFX.bell(ctx, t, 196, 2, 0.2)
+				else SFX.whispers(ctx, t, 0.22, 2.5)
 			} else if (a === 'vale') {
 				// birdsong, the chapel bell on the hill, and once in a while something that doesn't belong
 				const r = Math.random()
@@ -788,7 +843,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, a === 'vale' ? rnd(3000, 9000) : rnd(7000, 18000))
+		}, a === 'vale' || a === 'feast' ? rnd(2500, 8000) : rnd(7000, 18000))
 	}
 	next()
 }

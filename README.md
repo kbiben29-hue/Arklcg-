@@ -19,6 +19,12 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   on the map to line up the tracks, throw switches to stop or speed the cart, rescue Simeon, and reach the Rail
   Exit before you go off the rails. Every encounter card, River Hawthorne, the Prismatic Shard, the campaign log.
   Its own mine sounds (dripping water, singing crystals, a far-off clicking, the cart's rattle and crash).
+- **The Feast of Hemlock Vale — Prelude: The First Evening**: start it from Written in Rock's end screen (or the home
+  screen). Dinner in the Commons at dusk, told in parchment windows: each investigator decides whether to keep eating,
+  then chooses where to sit — with Mother Rachel and William, Judith and River, Leah and Gideon, Theo, the Vale's
+  children, or alone — and what to say. Your answers raise Relationship Levels, write residents' Notes and earn bonus
+  experience; what happened in the mine (did Simeon survive?) changes the story. Then choose the night ahead. It all
+  goes into your campaign log, with its own sounds of the feast.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

@@ -876,3 +876,43 @@ input.search:focus {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+
+/* ---------- The First Evening: the Commons at dusk ---------- */
+.dusk {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background:
+		radial-gradient(60% 50% at 50% 35%, rgba(255, 190, 110, 0.18), transparent 70%),
+		linear-gradient(180deg, rgba(120, 60, 110, 0.28), rgba(10, 6, 14, 0.2) 45%, rgba(4, 8, 10, 0.75));
+	animation: dusk 18s ease-in-out infinite alternate;
+}
+@keyframes dusk {
+	from { opacity: 0.85; }
+	to { opacity: 1; filter: hue-rotate(-8deg); }
+}
+.embers {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+.embers span {
+	position: absolute;
+	bottom: -10px;
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: #ffcf7a;
+	box-shadow: 0 0 8px 2px #ff9a3a88;
+	opacity: 0;
+	animation: ember linear infinite;
+}
+@keyframes ember {
+	0% { transform: translate(0, 0); opacity: 0; }
+	10% { opacity: 0.9; }
+	100% { transform: translate(40px, -720px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.embers, .dusk { animation: none; }
+}

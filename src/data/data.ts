@@ -67,6 +67,8 @@ export interface PCard {
 	req?: string
 	parallelOf?: string
 	date?: string
+	/** Hemlock Vale story assets the campaign adds to a deck (Worry Rock, Helen Peters…) */
+	story?: 'deck'
 }
 
 export interface ECard {
@@ -135,6 +137,14 @@ export const PCARDS: Record<string, PCard> = Object.fromEntries(PLAYER.map((c) =
 // let any printing's code find the card
 for (const c of PLAYER) for (const a of c.alt ?? []) if (!PCARDS[a]) PCARDS[a] = c
 export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards }
+/** Hemlock Vale story assets the campaign adds to decks (The First Evening: Worry Rock, Helen Peters; the heirlooms):
+ * playable like player cards, but never in the deckbuilding pool. */
+export const STORY_DECK = ['10703', '10713', '10714', '10715']
+for (const code of STORY_DECK) {
+	const e = F.cards[code]
+	if (!e || PCARDS[code]) continue
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'fhvc', qty: 1, cost: e.cost ?? null, slot: e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
+}
 export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules

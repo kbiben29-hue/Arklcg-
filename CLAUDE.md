@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, and the Day 1 survey Written in Rock, so far). The home screen
+of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, and the prelude The First Evening, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -10,7 +10,7 @@ Arkham game from Kris's screenshots: starry green-black sky, dark panels with th
 
 ```bash
 npm run dev     # Vite app on :5173
-npm test        # tsx --test src/**/*.test.ts (node:test); the bot plays 1–3 player games to the end
+npm test        # tsx --test src/**/*.test.ts (node:test); the bot plays 1–4 player games to the end
 npm run build   # vite build (base './')
 npm run data    # scripts/build-data.mjs ../arkhamdb-json-data ../arkham-cards-data → src/data/*.json
 ```
@@ -41,13 +41,21 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `cartStep`, `faceCart`, `crash`), resident allies (`g.rock.allies`, codex 3 Simeon / 5 River), Prismatic Shard,
   every encounter card (`rockTreachery`), `rockHunters` (Dangerous Ride: grid adjacency, twice), `rockEnding` (Day 1
   log: R1 Simeon survived / R3, River, bonus XP). Steps named `rock*` go to `rockStep`. Day 1 only for now.
+  `evening.ts` is The First Evening (no table, no engine Game): `eveStart(log)`/`eveAnswer(e, id)` step through pages
+  (`story` = a guide story id, `choose` = options, residents' cards as `code`), each investigator decides to eat,
+  then picks a different seat (codex Θ Δ Σ Ω Γ Π; a lone investigator picks two, Π not first); the branches read
+  `EveLog.flags` (simeon_disappeared, the_peters_family_was_reunited, leah_searched_the_pearl_ruins). `eveApply`
+  writes the result into the campaign log: relationships, notes, flags, decks (Worry Rock / Helen Peters),
+  `xpLocked` (prelude bonus XP — spendable only after the next scenario), `step` (the_twisted_hollow or a night survey).
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
-- `src/ui/` — `Stage.tsx` (1280×720 stage scaled into the safe area), `Select.tsx` (home, investigator selection),
+- `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
+  running tally on the left; progress is saved as `ark.eve` so a reload resumes), `Stage.tsx` (1280×720 stage scaled into the safe area), `Select.tsx` (home, investigator selection),
   `Builder.tsx` (deck builder), `Intro.tsx` (scenario tableau + story), `Table.tsx` (the table, skill test panel,
   prompts, pop menus, tools, end screen), `Card.tsx` (`CardView`, `Art` crops via `CROP`, hold-to-read zoom).
 - `src/ui/sound.ts` — all audio synthesized with Web Audio (no files): ambience beds (`menu` wind/wolves, `caves` surf/drips,
-  `vale` breeze, birdsong and the chapel bell),
+  `vale` breeze, birdsong and the chapel bell, `feast` the murmuring Commons with clinking cutlery, the hearth, crickets
+  and a laugh that goes on a little too long),
   `play(sfx)`, heartbeat. Starts on the first tap; on/off saved as `ark.sound`. `src/ui/fx.tsx` — `useGameFx` diffs
   the previous and next game and fires sounds + screen effects (shake, red hit flash, horror ink flicker, rising tide,
   dread vignette); revealed enemies loom in (`.creep.enemy`) before their text appears.
@@ -56,8 +64,13 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   hits, keys, page turns and the SUCCESS/FAILURE `stamp` (the CSS stamp lands 0.7 s after the token, with the sound).
 - `src/store.ts` — decks, party and the game in progress in localStorage (with undo history); `ark.fhv` holds the
   Hemlock Vale campaign log (relationships, tokens added, the survey chosen next, each investigator's whole deck and
-  what they kept from the prelude — hand, one asset, resources, clues — areas surveyed, XP, notes). The prelude's end
-  screen picks the kept asset and starts Written in Rock; the home screen offers it too.
+  what they kept from the prelude — hand, one asset, resources, clues — areas surveyed, XP, notes, `flags` for the
+  guide's branches, `xpLocked`, and `step`, the next campaign step). The prelude's end screen picks the kept asset and
+  starts Written in Rock; Written in Rock's end screen saves the Day 1 log (step `the_first_evening`, the prelude XP
+  unlocked) and starts The First Evening; the home screen offers whichever is next. `loadValeLog` fills in flags/step
+  for logs saved before they existed (from the notes).
+- `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
+  Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
 - Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); Written in Rock's locations use arkham.build only
   (ArkhamDB has their sides swapped). The rail maze is drawn as compact art tiles with SVG track stubs.
 
@@ -71,8 +84,12 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale: the other surveys (Hemlock House, The Silent Heath, The Lost Sister, The Thing in the Depths), The
-   First Evening, nights (Written in Rock by night: Subterranean Beast, Leah, codex 2/Θ), Fate of the Vale.
+0. Hemlock Vale, next: Night 1, The Twisted Hollow (`the_twisted_hollow`; The First Evening's "search for Bertie"
+   choice sets `step: 'the_twisted_hollow'`). Its setup needs the trauma from Written in Rock, which isn't saved in
+   `ark.fhv` yet (add `trauma` per investigator to ValeLog in RockEnd). Then a Spend XP step between scenarios (the
+   log has `xp`, spendable, and `xpLocked`). Then the other surveys (Hemlock House, The Silent Heath, The Lost
+   Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
+   2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
 1. Scenario II, The Vanishing of Elina Harper (suspects/hideouts), then the rest of the campaign with the campaign
    log carried between scenarios (memories, removed tokens, XP to spend, trauma).
 2. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).

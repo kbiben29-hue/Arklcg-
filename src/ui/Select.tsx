@@ -11,6 +11,7 @@ export function Home({
 	onContinue,
 	onNew,
 	onSurvey,
+	onEvening,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -18,6 +19,8 @@ export function Home({
 	onNew: (c: CampaignId) => void
 	/** The Feast of Hemlock Vale: start the survey chosen at the end of the prelude */
 	onSurvey?: () => void
+	/** The Feast of Hemlock Vale: Prelude, The First Evening (after Written in Rock) */
+	onEvening?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -36,6 +39,11 @@ export function Home({
 				{onSurvey && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onSurvey}>
 						Hemlock Vale · Day One: Written in Rock
+					</button>
+				)}
+				{onEvening && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onEvening}>
+						Hemlock Vale · Prelude: The First Evening
 					</button>
 				)}
 				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>

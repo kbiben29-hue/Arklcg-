@@ -77,8 +77,30 @@ export interface ValeLog {
 	xp?: number[]
 	/** campaign log notes ("Simeon survived", …) */
 	notes?: string[]
+	/** campaign log keys the guide's branches check (simeon_disappeared, william_shared_his_legacy, first_evening…) */
+	flags?: string[]
+	/** bonus experience from a prelude: it cannot be spent until the end of the next scenario */
+	xpLocked?: number[]
+	/** the next step of the campaign (the_first_evening, the_twisted_hollow, …) */
+	step?: string
 }
-export const loadValeLog = (): ValeLog | null => read<ValeLog | null>('ark.fhv', null)
+export const loadValeLog = (): ValeLog | null => {
+	const l = read<ValeLog | null>('ark.fhv', null)
+	if (!l) return l
+	// logs saved before flags/steps existed: read them from the notes
+	const flags = new Set(l.flags ?? [])
+	for (const n of l.notes ?? []) {
+		if (/Simeon disappeared/.test(n)) flags.add('simeon_disappeared')
+		if (/Simeon survived/.test(n)) flags.add('simeon_survived')
+		if (/You helped River/.test(n)) flags.add('you_helped_river')
+	}
+	const step = l.step ?? (l.areas?.includes('north_point_mine') && !flags.has('first_evening') ? 'the_first_evening' : undefined)
+	return { ...l, flags: [...flags], step }
+}
 export const saveValeLog = (l: ValeLog) => write('ark.fhv', l)
+
+/** The First Evening in progress (so a reload picks up at the same story window). */
+export const loadEvening = <T,>(): T | null => read<T | null>('ark.eve', null)
+export const saveEvening = (e: unknown) => write('ark.eve', e)
 
 export const uid = () => Math.random().toString(36).slice(2, 10)

@@ -9,10 +9,11 @@ import { Home, InvSelect } from './ui/Select'
 import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
 import { Table } from './ui/Table'
+import { Evening } from './ui/Evening'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening'
 
 export default function App() {
 	const saved = loadSaved()
@@ -42,7 +43,10 @@ export default function App() {
 	}, [])
 	const vale = game?.campaign === 'fhv'
 	const mine = game?.scenario === 'written_in_rock'
-	useEffect(() => setAmbience(screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : vale ? 'vale' : 'caves') : 'menu'), [screen, vale, mine])
+	useEffect(
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : vale ? 'vale' : 'caves') : 'menu'),
+		[screen, vale, mine],
+	)
 
 	const setParty = (p: Party) => {
 		setPartyState(p)
@@ -99,6 +103,7 @@ export default function App() {
 	/** The Feast of Hemlock Vale, Day 1: the survey chosen after the prelude, with what each investigator kept. */
 	const log = loadValeLog()
 	const surveyReady = !!log?.carry && !!log.decks && log.nextSurvey === 'written_in_rock' && !log.areas?.includes('north_point_mine')
+	const eveningReady = !!log?.decks && log.step === 'the_first_evening'
 	const startSurvey = () => {
 		const l = loadValeLog()
 		if (!l?.carry || !l.decks) return
@@ -140,6 +145,7 @@ export default function App() {
 				continueName={game ? GUIDE[game.scenario]?.name : undefined}
 				onContinue={() => setScreen('play')}
 				onSurvey={surveyReady ? startSurvey : undefined}
+				onEvening={eveningReady ? () => setScreen('evening') : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -184,8 +190,10 @@ export default function App() {
 					setScreen('select')
 				}}
 				onSurvey={startSurvey}
+				onEvening={() => setScreen('evening')}
 			/>
 		)
+	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} />
 	else
 		body = (
 			<Home
@@ -199,7 +207,7 @@ export default function App() {
 		)
 
 	return (
-		<Stage className={screen === 'play' || screen === 'home' ? 'sky' : 'tentacles'}>
+		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' ? 'sky' : 'tentacles'}>
 			{body}
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			<ZoomLayer />
