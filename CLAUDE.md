@@ -235,11 +235,13 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 The Final Evening guide viewer (`src/ui/FinalEvening.tsx`, `src/engine/finaleveningguide.ts`) displays setup text from
 `GUIDE.the_final_evening` by ID with card choices. The current page and choice IDs are stored in
-`ark.fhv.finalEveningGuide`. It stops at `$play_scenario` with “The scenario itself is still being built”.
+`ark.fhv.finalEveningGuide`. At `$play_scenario` it opens the manual table for use with the physical copy.
+`ManualTable.tsx` saves card zones, round, clues, doom, an editable chaos bag and notes to `ark.fhv.finalEveningTable`.
+The bag starts from campaign difficulty and the log’s token changes. Draws use the saved seed and replace the token.
 
 ## Next steps
 
-0. Hemlock Vale: The Final Evening guide viewer reaches `$play_scenario`, where the playable scenario begins.
+0. Hemlock Vale: The Final Evening guide viewer reaches `$play_scenario`, where the manual table opens.
    The Silent Heath's guesses to check against the real game: the guide's cave diagram isn't in the
    data, so `HEATH_CAVES_AT` puts the caves left of the Ruins, below the Grove and right of the Slope; a Lair goes in
    the first free space below/left/right/above the location it was drawn from (`emptyNextTo`, no choice); the Day Three

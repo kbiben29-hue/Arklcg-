@@ -2,6 +2,7 @@
 import type { Deck } from './data/decks'
 import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
+import type { ManualTableState } from './engine/manualtable'
 import type { Difficulty, Game } from './engine/types'
 import { PCARDS } from './data/data'
 
@@ -63,6 +64,7 @@ export function pushHistory(deckId: string, cards: string[]) {
 /** The Feast of Hemlock Vale campaign log so far: what the prelude recorded, carried into the next scenario. */
 export interface ValeLog {
 	finalEveningGuide?: FinalEveningProgress
+	finalEveningTable?: ManualTableState
 	updated: number
 	investigators: string[]
 	rel: Record<string, number>
