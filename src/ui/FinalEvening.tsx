@@ -3,7 +3,8 @@ import { FHV, GUIDE } from '../data/data'
 import { finalEveningAnswer, finalEveningOptions, finalEveningStart } from '../engine/finaleveningguide'
 import { startManualTable, type ManualTableState } from '../engine/manualtable'
 import { ManualTable } from './ManualTable'
-import { loadValeLog, saveValeLog } from '../store'
+import { completeFinalEvening, loadValeLog, saveValeLog, type FinalEveningOutcome } from '../store'
+import { FinalEveningEnd } from './FinalEveningEnd'
 import { Art, CardView, CROP, strip } from './Card'
 import { play } from './sound'
 
@@ -12,6 +13,7 @@ const guide = GUIDE.the_final_evening
 export function FinalEvening({ onHome }: { onHome: () => void }) {
 	const [log, setLog] = useState(loadValeLog)
 	const [saveError, setSaveError] = useState(false)
+	const [finishing, setFinishing] = useState(false)
 	const [manual, setManual] = useState(() => !!log?.finalEveningTable)
 	const progress = log ? finalEveningStart(log, log.finalEveningGuide) : undefined
 	const page = progress?.page
@@ -50,14 +52,28 @@ export function FinalEvening({ onHome }: { onHome: () => void }) {
 		))) setManual(true)
 	}
 
+	const saveOutcome = (outcome: FinalEveningOutcome) => {
+		const current = loadValeLog()
+		const finished = current && current.updated === log?.updated ? completeFinalEvening(current, outcome, Date.now()) : null
+		if (!finished || !saveValeLog(finished)) {
+			setSaveError(true)
+			return
+		}
+		setSaveError(false)
+		setLog(finished)
+		play('page')
+	}
+
 	return (
 		<div style={{ position: 'absolute', inset: 0 }}>
 			<Art code="10712b" crop={CROP.location} style={{ position: 'absolute', inset: 0, filter: 'brightness(0.35) saturate(0.75)' }} />
 			<div className="dusk night" />
 
-			{manual && stopped && log?.finalEveningTable ? (
+			{log && (log.finalEveningOutcome || finishing) ? (
+				<FinalEveningEnd log={log} onSave={saveOutcome} onBack={() => { setSaveError(false); setFinishing(false) }} onHome={onHome} saveError={saveError} />
+			) : manual && stopped && log?.finalEveningTable ? (
 				<>
-					<ManualTable table={log.finalEveningTable} log={log} onSave={saveTable} onGuide={() => setManual(false)} onHome={onHome} />
+					<ManualTable table={log.finalEveningTable} log={log} onSave={saveTable} onGuide={() => setManual(false)} onHome={onHome} onFinish={() => { setSaveError(false); setFinishing(true) }} />
 					{saveError && <div className="manual-save-error" role="alert">Could not save your table. Return to the title screen and reopen it.</div>}
 				</>
 			) : <>

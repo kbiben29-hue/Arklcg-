@@ -21,12 +21,13 @@ function Counter({ label, value, set, min = 0 }: { label: string; value: number;
 	)
 }
 
-export function ManualTable({ table, log, onSave, onGuide, onHome }: {
+export function ManualTable({ table, log, onSave, onGuide, onHome, onFinish }: {
 	table: ManualTableState
 	log: ValeLog
 	onSave: (table: ManualTableState) => boolean
 	onGuide: () => void
 	onHome: () => void
+	onFinish: () => void
 }) {
 	const [zone, setZone] = useState<TableZone>('In play')
 	const [label, setLabel] = useState('')
@@ -168,6 +169,7 @@ export function ManualTable({ table, log, onSave, onGuide, onHome }: {
 						<button className="btn" onClick={() => setMenu(null)}>Resume</button>
 						<button className="btn" disabled={!history.length} onClick={undo}>Undo last move</button>
 						<button className="btn" onClick={onGuide}>Scenario guide</button>
+						<button className="btn" onClick={onFinish}>Finish scenario</button>
 						<button className="btn" onClick={onHome}>Save and quit to title</button>
 					</> : menu === 'bag' ? <>
 						<h2 className="title gold">Chaos bag · {table.bag.length} tokens</h2>

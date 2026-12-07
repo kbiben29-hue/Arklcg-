@@ -4,7 +4,7 @@ import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
 import type { Difficulty, Game } from './engine/types'
-import { PCARDS } from './data/data'
+import { GUIDE, PCARDS } from './data/data'
 
 export interface Party {
 	members: { code: string; deck: string | null }[]
@@ -65,6 +65,7 @@ export function pushHistory(deckId: string, cards: string[]) {
 export interface ValeLog {
 	finalEveningGuide?: FinalEveningProgress
 	finalEveningTable?: ManualTableState
+	finalEveningOutcome?: FinalEveningOutcome
 	updated: number
 	investigators: string[]
 	rel: Record<string, number>
@@ -100,6 +101,35 @@ export interface ValeLog {
 	startResources?: number
 	/** the log as it was before the last prelude's end screen saved it (so saving again doesn't count it twice) */
 	before?: ValeLog
+}
+
+export interface FinalEveningOutcome {
+	resolution: string
+	next: 'fate_of_the_vale' | 'campaign_ended'
+	awards: { xp: number; physical: number; mental: number }[]
+	notes: string
+}
+
+export function completeFinalEvening(log: ValeLog, outcome: FinalEveningOutcome, updated: number): ValeLog | null {
+	if (log.step !== 'the_final_evening' || log.finalEveningOutcome || !log.finalEveningTable || log.finalEveningGuide?.page !== '$play_scenario') return null
+	if (!GUIDE.the_final_evening.resolutions.some(({ id }) => id === outcome.resolution)) return null
+	if (outcome.next !== 'fate_of_the_vale' && outcome.next !== 'campaign_ended') return null
+	if (outcome.awards.length !== log.investigators.length || outcome.awards.some(({ xp, physical, mental }) =>
+		[xp, physical, mental].some((value) => !Number.isSafeInteger(value) || value < 0),
+	)) return null
+	const notes = outcome.notes.trim()
+	const advancing = outcome.next === 'fate_of_the_vale'
+	return {
+		...log,
+		updated,
+		finalEveningOutcome: { ...outcome, notes },
+		step: outcome.next,
+		xp: outcome.awards.map(({ xp }, i) => (log.xp?.[i] ?? 0) + xp + (advancing ? log.xpLocked?.[i] ?? 0 : 0)),
+		xpLocked: advancing ? outcome.awards.map(() => 0) : log.xpLocked,
+		trauma: addTrauma(log, log.investigators.length, outcome.awards),
+		notes: notes ? [...(log.notes ?? []), notes] : log.notes,
+		flags: [...new Set([...(log.flags ?? []), 'the_final_evening', ...(outcome.next === 'campaign_ended' ? ['lost_the_campaign'] : [])])],
+	}
 }
 /** Add a scenario's new trauma to the campaign log's. */
 export function addTrauma(log: ValeLog, n: number, t: Record<number, { physical: number; mental: number }>) {

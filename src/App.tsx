@@ -281,7 +281,7 @@ export default function App() {
 				onNight={nightReady ? startNight : undefined}
 				onFinal={finalReady ? startFinal : undefined}
 				onHeath={heathReady ? startHeath : undefined}
-				onFinalEvening={log?.step === 'the_final_evening' ? openFinalEvening : undefined}
+				onFinalEvening={log && (log.step === 'the_final_evening' || log.finalEveningOutcome) ? openFinalEvening : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
