@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
-import { clearGame, deckById, deleteDeck, loadParty, loadSaved, loadValeLog, needsReinforcements, saveGame, saveParty, type Party } from './store'
+import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadValeLog, needsReinforcements, saveGame, saveParty, type Party } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
@@ -10,13 +10,13 @@ import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
 import { Table } from './ui/Table'
 import { Evening } from './ui/Evening'
-import { FinalEvening } from './ui/FinalEvening'
+import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
 import { Reinforce } from './ui/Reinforce'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'reinforce'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce'
 
 export default function App() {
 	const saved = loadSaved()
@@ -53,7 +53,7 @@ export default function App() {
 	const morning = game?.scenario === 'dawn_of_the_final_day'
 	const heath = game?.scenario === 'the_silent_heath'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'finalEvening' ? 'commons' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath],
 	)
 
@@ -120,6 +120,9 @@ export default function App() {
 	const nightReady = !!log?.decks && log.step === 'the_longest_night'
 	const finalReady = !!log?.decks && log.step === 'dawn_of_the_final_day' && !log.flags?.includes('lost_the_campaign')
 	const openFinalEvening = () => setScreen('finalEvening')
+	const openFate = () => {
+		if (canPlayFate(loadValeLog())) setScreen('fate')
+	}
 	const heathReady = !!log?.decks && log.step === 'the_silent_heath' && !log.areas?.includes('pearl_ridge')
 	/** Day 3, The Silent Heath: what Dawn of the Final Day kept (opening hand, an asset, resources, clues), the whole
 	 * decks, the log's flags (doom_on_lead…), trauma and the bag (fatigue); the prelude's XP unlocks at the end. */
@@ -269,10 +272,10 @@ export default function App() {
 	if (screen === 'home')
 		body = (
 			<Home
-				canContinue={!!game}
+				canContinue={!!game && !(vale && (log?.step === 'campaign_ended' || canPlayFate(log)))}
 				continueName={game ? GUIDE[game.scenario]?.name : undefined}
 				onContinue={() => setScreen('play')}
-				onSurvey={surveyReady ? startSurvey : undefined}
+				onSurvey={log?.step !== 'campaign_ended' && !canPlayFate(log) && surveyReady ? startSurvey : undefined}
 				onEvening={eveningReady ? () => setScreen('evening') : undefined}
 				onHollow={hollowReady ? startHollow : undefined}
 				onDawn={dawnReady ? startDawn : undefined}
@@ -282,6 +285,7 @@ export default function App() {
 				onFinal={finalReady ? startFinal : undefined}
 				onHeath={heathReady ? startHeath : undefined}
 				onFinalEvening={log && (log.step === 'the_final_evening' || log.finalEveningOutcome) ? openFinalEvening : undefined}
+				onFate={canPlayFate(log) ? openFate : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -336,7 +340,8 @@ export default function App() {
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
-	else if (screen === 'finalEvening') body = <FinalEvening onHome={() => setScreen('home')} />
+	else if (screen === 'finalEvening' || screen === 'fate')
+		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
 	else
@@ -352,7 +357,7 @@ export default function App() {
 		)
 
 	return (
-		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' || screen === 'second' || screen === 'finalEvening' ? 'sky' : 'tentacles'}>
+		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' || screen === 'second' || screen === 'finalEvening' || screen === 'fate' ? 'sky' : 'tentacles'}>
 			{body}
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			<ZoomLayer />

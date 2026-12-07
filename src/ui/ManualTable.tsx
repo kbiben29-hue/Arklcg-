@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ENC, FHV, GUIDE, PCARDS } from '../data/data'
 import { addManualCard, advanceManualPhase, drawManualToken, TABLE_ZONES, type InvestigatorCounters, type ManualTableState, type TableZone } from '../engine/manualtable'
 import type { ValeLog } from '../store'
@@ -6,8 +6,7 @@ import { CardView } from './Card'
 import { Bag, ChaosToken } from './icons'
 import { PhaseTrack } from './PhaseTrack'
 
-const encounterSets = new Set(GUIDE.the_final_evening.sets)
-const encounterCards = Object.values(ENC).filter(({ set }) => encounterSets.has(set)).sort((a, b) => a.name.localeCompare(b.name))
+import type { ManualScenario } from './ValeManualScenario'
 const investigatorStats = { damage: 'Damage', horror: 'Horror', resources: 'Resources', clues: 'Clues' } as const
 
 function Counter({ label, value, set, min = 0 }: { label: string; value: number; set: (value: number) => void; min?: number }) {
@@ -21,7 +20,8 @@ function Counter({ label, value, set, min = 0 }: { label: string; value: number;
 	)
 }
 
-export function ManualTable({ table, log, onSave, onGuide, onHome, onFinish }: {
+export function ManualTable({ scenario, table, log, onSave, onGuide, onHome, onFinish }: {
+	scenario: ManualScenario
 	table: ManualTableState
 	log: ValeLog
 	onSave: (table: ManualTableState) => boolean
@@ -29,12 +29,19 @@ export function ManualTable({ table, log, onSave, onGuide, onHome, onFinish }: {
 	onHome: () => void
 	onFinish: () => void
 }) {
+	const guide = GUIDE[scenario]
+	const finale = scenario === 'fate_of_the_vale'
+	const encounterCards = useMemo(() => {
+		const sets = new Set(guide.sets)
+		return Object.values(ENC).filter(({ set }) => sets.has(set)).sort((a, b) => a.name.localeCompare(b.name))
+	}, [guide])
+	const [deckView, setDeckView] = useState(0)
 	const [zone, setZone] = useState<TableZone>('In play')
 	const [label, setLabel] = useState('')
 	const [code, setCode] = useState('')
 	const [token, setToken] = useState('')
 	const [view, setView] = useState(0)
-	const [menu, setMenu] = useState<'menu' | 'bag' | 'notes' | null>(null)
+	const [menu, setMenu] = useState<'menu' | 'bag' | 'notes' | 'campaign' | null>(null)
 	const [history, setHistory] = useState<ManualTableState[]>([])
 
 	useEffect(() => {
@@ -88,9 +95,9 @@ export function ManualTable({ table, log, onSave, onGuide, onHome, onFinish }: {
 	}
 
 	return (
-		<section className="manual-board" aria-label="The Final Evening table">
+		<section className="manual-board" aria-label={`${guide.name} table`}>
 			<header className="manual-header">
-				<h1 className="title gold">The Final Evening</h1>
+				<h1 className="title gold">{guide.name}</h1>
 				<div className="frame manual-totals">
 					<Counter label="Doom" value={table.doom} set={(doom) => update({ ...table, doom })} />
 					<Counter label="Table clues" value={table.clues} set={(clues) => update({ ...table, clues })} />
@@ -109,6 +116,7 @@ export function ManualTable({ table, log, onSave, onGuide, onHome, onFinish }: {
 					))}
 				</div>}
 				<h2 className="title gold">{PCARDS[investigator]?.name ?? investigator}</h2>
+				{finale && <div>{log.xp?.[view] ?? 0} unspent XP</div>}
 				{PCARDS[investigator] && <CardView code={investigator} w={194} />}
 				{Object.entries(investigatorStats).map(([key, display]) => {
 					const stat = key as keyof InvestigatorCounters
@@ -163,11 +171,12 @@ export function ManualTable({ table, log, onSave, onGuide, onHome, onFinish }: {
 			</footer>
 
 			{menu && <div className="overlay manual-overlay" onClick={() => setMenu(null)}>
-				<section role="dialog" aria-modal="true" aria-label={menu === 'bag' ? 'Chaos bag' : menu === 'notes' ? 'Table notes' : 'Menu'} className="frame pop manual-dialog" onClick={(event) => event.stopPropagation()}>
+				<section role="dialog" aria-modal="true" aria-label={menu === 'bag' ? 'Chaos bag' : menu === 'notes' ? 'Table notes' : menu === 'campaign' ? 'Campaign log' : 'Menu'} className="frame pop manual-dialog" onClick={(event) => event.stopPropagation()}>
 					{menu === 'menu' ? <>
 						<h2 className="title gold">Menu</h2>
 						<button className="btn" onClick={() => setMenu(null)}>Resume</button>
 						<button className="btn" disabled={!history.length} onClick={undo}>Undo last move</button>
+						{finale && <button className="btn" onClick={() => { setDeckView(view); setMenu('campaign') }}>Campaign log &amp; decks</button>}
 						<button className="btn" onClick={onGuide}>Scenario guide</button>
 						<button className="btn" onClick={onFinish}>Finish scenario</button>
 						<button className="btn" onClick={onHome}>Save and quit to title</button>
@@ -183,6 +192,23 @@ export function ManualTable({ table, log, onSave, onGuide, onHome, onFinish }: {
 							<button className="btn" disabled={!table.bag.includes(token)} onClick={() => changeToken(-1)}>Remove</button>
 						</div>
 						<button className="btn" onClick={() => setMenu(null)}>Done</button>
+					</> : menu === 'campaign' ? <>
+						<h2 className="title gold">Campaign log</h2>
+						<div className="manual-campaign-details scroll">
+							{log.notes?.map((note, index) => <p key={index}>{note}</p>)}
+							{log.finalEveningTable?.notes && <p>{log.finalEveningTable.notes}</p>}
+							<label>
+								Saved deck{' '}
+								<select value={deckView} onChange={(event) => setDeckView(Number(event.target.value))}>
+									{log.investigators.map((member, index) => <option key={index} value={index}>{PCARDS[member]?.name ?? member}</option>)}
+								</select>
+							</label>
+							<p>{log.xp?.[deckView] ?? 0} unspent XP · {log.trauma?.[deckView]?.physical ?? 0} physical trauma · {log.trauma?.[deckView]?.mental ?? 0} mental trauma</p>
+							{log.decks?.[deckView]?.length ? <ul>
+								{log.decks[deckView].map((card, index) => <li key={index}>{PCARDS[card]?.name ?? ENC[card]?.name ?? card}</li>)}
+							</ul> : <p>No saved deck for this investigator.</p>}
+						</div>
+						<button className="btn" onClick={() => setMenu('menu')}>Back to menu</button>
 					</> : <>
 						<h2 className="title gold">Table notes</h2>
 						<textarea aria-label="Table notes" value={table.notes} onChange={(event) => update({ ...table, notes: event.target.value }, false)} rows={7} />

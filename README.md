@@ -112,6 +112,10 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   existing guide pages and card choices, then opens a manual table at the start of scenario play. Follow your
   physical copy while tracking card zones, round, clues, doom, chaos tokens, and notes. Both screens save progress
   in the campaign log.
+- **Fate of the Vale** opens after recording an advancing outcome in The Final Evening. Follow the setup guide,
+  then use the manual table alongside your physical copy. The table starts with the saved chaos bag and trauma.
+  Open **Menu → Campaign log & decks** to see the saved decks, unspent XP, and notes. Setup and table progress
+  resume from the title screen. Recording a finale resolution closes the campaign.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

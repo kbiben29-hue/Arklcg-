@@ -63,6 +63,9 @@ export function pushHistory(deckId: string, cards: string[]) {
 
 /** The Feast of Hemlock Vale campaign log so far: what the prelude recorded, carried into the next scenario. */
 export interface ValeLog {
+	fateGuidePage?: string
+	fateTable?: ManualTableState
+	fateOutcome?: ManualOutcome
 	finalEveningGuide?: FinalEveningProgress
 	finalEveningTable?: ManualTableState
 	finalEveningOutcome?: FinalEveningOutcome
@@ -103,20 +106,47 @@ export interface ValeLog {
 	before?: ValeLog
 }
 
-export interface FinalEveningOutcome {
+export interface ManualOutcome {
 	resolution: string
-	next: 'fate_of_the_vale' | 'campaign_ended'
 	awards: { xp: number; physical: number; mental: number }[]
 	notes: string
 }
 
+export interface FinalEveningOutcome extends ManualOutcome {
+	next: 'fate_of_the_vale' | 'campaign_ended'
+}
+
+export function canPlayFate(log: ValeLog | null): log is ValeLog {
+	return log?.step === 'fate_of_the_vale' && !log.fateOutcome
+}
+
+function validManualOutcome(log: ValeLog, scenario: string, outcome: ManualOutcome) {
+	return GUIDE[scenario].resolutions.some(({ id }) => id === outcome.resolution)
+		&& outcome.awards.length === log.investigators.length
+		&& outcome.awards.every(({ xp, physical, mental }) =>
+			[xp, physical, mental].every((value) => Number.isSafeInteger(value) && value >= 0),
+		)
+}
+
+export function completeFate(log: ValeLog, outcome: ManualOutcome, updated: number): ValeLog | null {
+	if (!canPlayFate(log) || !log.fateTable || log.fateGuidePage !== '$play_scenario') return null
+	if (!validManualOutcome(log, 'fate_of_the_vale', outcome)) return null
+	const notes = outcome.notes.trim()
+	return {
+		...log,
+		updated,
+		fateOutcome: { ...outcome, notes },
+		step: 'campaign_ended',
+		xp: outcome.awards.map(({ xp }, i) => (log.xp?.[i] ?? 0) + xp),
+		trauma: addTrauma(log, log.investigators.length, outcome.awards),
+		notes: notes ? [...(log.notes ?? []), notes] : log.notes,
+	}
+}
+
 export function completeFinalEvening(log: ValeLog, outcome: FinalEveningOutcome, updated: number): ValeLog | null {
 	if (log.step !== 'the_final_evening' || log.finalEveningOutcome || !log.finalEveningTable || log.finalEveningGuide?.page !== '$play_scenario') return null
-	if (!GUIDE.the_final_evening.resolutions.some(({ id }) => id === outcome.resolution)) return null
+	if (!validManualOutcome(log, 'the_final_evening', outcome)) return null
 	if (outcome.next !== 'fate_of_the_vale' && outcome.next !== 'campaign_ended') return null
-	if (outcome.awards.length !== log.investigators.length || outcome.awards.some(({ xp, physical, mental }) =>
-		[xp, physical, mental].some((value) => !Number.isSafeInteger(value) || value < 0),
-	)) return null
 	const notes = outcome.notes.trim()
 	const advancing = outcome.next === 'fate_of_the_vale'
 	return {

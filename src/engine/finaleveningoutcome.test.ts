@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { completeFinalEvening, type FinalEveningOutcome, type ValeLog } from '../store'
+import { canPlayFate, completeFate, completeFinalEvening, type FinalEveningOutcome, type ValeLog } from '../store'
 import { startManualTable } from './manualtable'
 
 const log: ValeLog = {
@@ -49,4 +49,23 @@ test('Final Evening records defeat and rejects an unfinished or malformed result
 	assert.equal(completeFinalEvening({ ...log, finalEveningTable: undefined }, outcome, 20), null)
 	assert.equal(completeFinalEvening(log, { ...outcome, resolution: 'missing' }, 20), null)
 	assert.equal(completeFinalEvening(log, { ...outcome, awards: [{ xp: -1, physical: 0, mental: 0 }, outcome.awards[1]] }, 20), null)
+})
+
+test('Fate opens only for an advancing campaign and finishing it closes that campaign', () => {
+	const advancing = completeFinalEvening(log, outcome, 20)
+	assert.ok(canPlayFate(advancing))
+	assert.equal(canPlayFate(completeFinalEvening(log, { ...outcome, next: 'campaign_ended' }, 20)), false)
+	assert.equal(completeFate(advancing, { ...outcome, resolution: 'R1' }, 30), null)
+
+	const ready = { ...advancing, fateGuidePage: '$play_scenario', fateTable: startManualTable(8, ['0'], [], []) }
+	const finish = { resolution: 'R1', awards: outcome.awards, notes: 'Finale note' }
+	const closed = completeFate(ready, finish, 30)
+	assert.ok(closed)
+	assert.deepEqual(closed.xp, [8, 8])
+	assert.deepEqual(closed.trauma, [{ physical: 3, mental: 2 }, { physical: 0, mental: 3 }])
+	assert.deepEqual(closed.notes, [...advancing.notes!, 'Finale note'])
+	assert.equal(closed.finalEveningOutcome, advancing.finalEveningOutcome)
+	assert.equal(closed.step, 'campaign_ended')
+	assert.equal(canPlayFate(closed), false)
+	assert.equal(completeFate(closed, finish, 40), null)
 })

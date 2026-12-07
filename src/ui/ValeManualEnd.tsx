@@ -1,26 +1,31 @@
 import { useState, type FormEvent } from 'react'
 import { GUIDE, PCARDS } from '../data/data'
-import type { FinalEveningOutcome, ValeLog } from '../store'
+import type { FinalEveningOutcome, ManualOutcome, ValeLog } from '../store'
 
-const guide = GUIDE.the_final_evening
+import type { ManualScenario } from './ValeManualScenario'
 const fields = { xp: 'XP earned', physical: 'Physical trauma gained', mental: 'Mental trauma gained' } as const
 type Award = FinalEveningOutcome['awards'][number]
 
-export function FinalEveningEnd({ log, onSave, onBack, onHome, saveError }: {
+export function ValeManualEnd({ scenario, log, onSave, onBack, onHome, onFate, saveError }: {
+	scenario: ManualScenario
 	log: ValeLog
-	onSave: (outcome: FinalEveningOutcome) => void
+	onSave: (outcome: ManualOutcome, next?: FinalEveningOutcome['next']) => void
 	onBack: () => void
 	onHome: () => void
+	onFate: () => void
 	saveError: boolean
 }) {
-	const saved = log.finalEveningOutcome
+	const finale = scenario === 'fate_of_the_vale'
+	const guide = GUIDE[scenario]
+	const saved = finale ? log.fateOutcome : log.finalEveningOutcome
+	const advancing = !finale && log.step === 'fate_of_the_vale'
 	const [resolution, setResolution] = useState('')
 	const [next, setNext] = useState<FinalEveningOutcome['next'] | ''>('')
 	const [awards, setAwards] = useState<Award[]>(() => log.investigators.map(() => ({ xp: 0, physical: 0, mental: 0 })))
 	const [notes, setNotes] = useState('')
 	const save = (event: FormEvent) => {
 		event.preventDefault()
-		if (resolution && next) onSave({ resolution, next, awards, notes })
+		if (resolution && (finale || next)) onSave({ resolution, awards, notes }, next || undefined)
 	}
 	const savedResolution = guide.resolutions.find(({ id }) => id === saved?.resolution)
 	return (
@@ -32,11 +37,12 @@ export function FinalEveningEnd({ log, onSave, onBack, onHome, saveError }: {
 				</header>
 				<div className="body scroll" style={{ overflowY: 'auto', textAlign: 'left' }}>
 					{saved ? <>
-						<p role="status">Saved to your campaign log. {saved.next === 'fate_of_the_vale' ? 'Next in the campaign: Fate of the Vale.' : 'The campaign ended in defeat.'}</p>
+						<p role="status">Saved to your campaign log. {advancing ? 'Next in the campaign: Fate of the Vale.' : finale || log.fateOutcome ? 'The campaign is complete.' : 'The campaign ended in defeat.'}</p>
 						{saved.awards.map(({ xp, physical, mental }, index) => (
 							<div key={index}>{PCARDS[log.investigators[index]]?.name ?? log.investigators[index]} · {xp} XP · {physical} physical trauma · {mental} mental trauma</div>
 						))}
 						{saved.notes && <p style={{ whiteSpace: 'pre-wrap' }}>{saved.notes}</p>}
+						{advancing && <button className="btn glow" style={{ marginRight: 10 }} onClick={onFate}>Fate of the Vale →</button>}
 						<button className="btn" style={{ marginTop: 12 }} onClick={onHome}>Title screen</button>
 					</> : <form onSubmit={save} style={{ display: 'grid', gap: 12 }}>
 						<p style={{ margin: 0 }}>Enter the final outcome from your campaign guide. Add only the XP and trauma gained in this scenario.</p>
@@ -48,15 +54,16 @@ export function FinalEveningEnd({ log, onSave, onBack, onHome, saveError }: {
 									{guide.resolutions.map(({ id, title }) => <option key={id} value={id}>{title ?? id}</option>)}
 								</select>
 							</label>
-							<label>
+							{!finale && <label>
 								Campaign outcome{' '}
 								<select value={next} onChange={(event) => setNext(event.target.value as typeof next)} required>
 									<option value="">Choose an outcome</option>
 									<option value="fate_of_the_vale">Continue to Fate of the Vale</option>
 									<option value="campaign_ended">Campaign lost</option>
 								</select>
-							</label>
+							</label>}
 						</div>
+						{finale && resolution && <p style={{ whiteSpace: 'pre-line' }}>{guide.resolutions.find(({ id }) => id === resolution)?.text}</p>}
 						{awards.map((award, index) => (
 							<fieldset key={index} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, border: '1px solid #9b815b', padding: '8px 12px' }}>
 								<legend>{PCARDS[log.investigators[index]]?.name ?? log.investigators[index]}</legend>
@@ -78,7 +85,7 @@ export function FinalEveningEnd({ log, onSave, onBack, onHome, saveError }: {
 						{saveError && <div role="alert">Could not save this outcome. Your existing campaign log is intact.</div>}
 						<div style={{ display: 'flex', gap: 10 }}>
 							<button className="btn" type="button" onClick={onBack}>Back to table</button>
-							<button className="btn glow" disabled={!resolution || !next}>Save outcome</button>
+							<button className="btn glow" disabled={!resolution || (!finale && !next)}>Save outcome</button>
 						</div>
 					</form>}
 				</div>
