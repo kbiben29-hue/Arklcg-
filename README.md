@@ -106,8 +106,11 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   Soldiers patrol the caves; each doom on the agenda may wake the Brood Queen (codex Σ), and every Insect you killed
   comes back to her. Every encounter card (Commanding Resonance, Defend the Nest, Otherworldly Visions, Chroma Blight,
   Captivating Gleam, Fungal Rot…), the scenario's chaos tokens, Dr. Marquez's codex Θ if she's in a deck, and
-  Resolutions 1/2 → 3 → 4 with Pearl Ridge surveyed (next: The Final Evening, still being built). Its own sounds: wind
+  Resolutions 1/2 → 3 → 4 with Pearl Ridge surveyed (next: The Final Evening guide viewer). Its own sounds: wind
   over the ash heath, the dread silence, skittering in the caves, a hundred beating wings, the nursery's subsonic hum.
+- **The Final Evening guide viewer** opens from The Silent Heath’s end screen or the title screen. It shows the
+  existing guide pages and card choices, saves progress in the campaign log, and stops when the guide calls for
+  scenario play.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
   every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.

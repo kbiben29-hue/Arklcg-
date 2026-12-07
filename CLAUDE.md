@@ -239,11 +239,8 @@ The Final Evening guide viewer (`src/ui/FinalEvening.tsx`, `src/engine/finaleven
 
 ## Next steps
 
-0. Hemlock Vale, next: The Final Evening (step `the_final_evening`), built like evening.ts / secondevening.ts and
-   started from `HeathEnd` (replace its "still being built") and the home screen; it reads the log's flags
-   (laid_the_pearl_family_to_rest, remains_were_partially_recovered, madame_pearls_diary_was_recovered, bertie_*,
-   dr_marquez_has_a_hunch, crossed-out residents, `_shared_a_dance`), rel, areas, decks, xp/xpLocked, and writes back
-   like `secApply`. The Silent Heath's guesses to check against the real game: the guide's cave diagram isn't in the
+0. Hemlock Vale: The Final Evening guide viewer reaches `$play_scenario`, where the playable scenario begins.
+   The Silent Heath's guesses to check against the real game: the guide's cave diagram isn't in the
    data, so `HEATH_CAVES_AT` puts the caves left of the Ruins, below the Grove and right of the Slope; a Lair goes in
    the first free space below/left/right/above the location it was drawn from (`emptyNextTo`, no choice); the Day Three
    set's Otherworldly Visions ×3 is in the encounter deck (the guide's day encounter set; Kris's list left it out); the
