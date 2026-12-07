@@ -235,7 +235,15 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 ## Next steps
 
-0. Hemlock Vale, next: The Final Evening (step `the_final_evening`); the other Day 3 surveys picked at the Final
+0. Hemlock Vale, next: The Final Evening (step `the_final_evening`), built like evening.ts / secondevening.ts and
+   started from `HeathEnd` (replace its "still being built") and the home screen; it reads the log's flags
+   (laid_the_pearl_family_to_rest, remains_were_partially_recovered, madame_pearls_diary_was_recovered, bertie_*,
+   dr_marquez_has_a_hunch, crossed-out residents, `_shared_a_dance`), rel, areas, decks, xp/xpLocked, and writes back
+   like `secApply`. The Silent Heath's guesses to check against the real game: the guide's cave diagram isn't in the
+   data, so `HEATH_CAVES_AT` puts the caves left of the Ruins, below the Grove and right of the Slope; a Lair goes in
+   the first free space below/left/right/above the location it was drawn from (`emptyNextTo`, no choice); the Day Three
+   set's Otherworldly Visions ×3 is in the encounter deck (the guide's day encounter set; Kris's list left it out); the
+   Larval Tunnel / Crystal Nursery draws ask every time. Then the other Day 3 surveys picked at the Final
    Day's end (`nextSurvey`: the_lost_sister or the_thing_in_the_depths; the log has carry, `doom_on_lead`, fireworks
    flags); The Silent Heath by Day 1/2 (Leah / Dr. Marquez, agenda v.II) and by night; spending the reinforcements' XP in the deck builder; The Longest Night by hand: Helen's evade reaction,
    Gideon's accessory slot, residents soaking damage; the other Day 2 surveys chosen at
