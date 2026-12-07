@@ -1,0 +1,75 @@
+import { useState } from 'react'
+import { GUIDE } from '../data/data'
+import { finalEveningAnswer, finalEveningOptions, finalEveningStart } from '../engine/finaleveningguide'
+import { loadValeLog, saveValeLog } from '../store'
+import { Art, CardView, CROP, strip } from './Card'
+import { play } from './sound'
+
+const guide = GUIDE.the_final_evening
+
+export function FinalEvening({ onHome }: { onHome: () => void }) {
+	const [log, setLog] = useState(loadValeLog)
+	const [saveError, setSaveError] = useState(false)
+	const progress = log ? finalEveningStart(log, log.finalEveningGuide) : undefined
+	const page = progress?.page
+	const entry = page ? guide.story[page] : undefined
+	const options = log && progress ? finalEveningOptions(log, progress) : []
+	const stopped = page === '$play_scenario'
+
+	const answer = (id: string) => {
+		if (!log || !progress) return
+		const next = finalEveningAnswer(log, progress, id)
+		if (next === progress) return
+		const current = loadValeLog()
+		if (!current || current.step !== 'the_final_evening' || current.updated !== log.updated) {
+			setSaveError(true)
+			return
+		}
+		const updated = { ...current, finalEveningGuide: next }
+		if (!saveValeLog(updated)) {
+			setSaveError(true)
+			return
+		}
+		setSaveError(false)
+		setLog(updated)
+		play('page')
+	}
+
+	return (
+		<div style={{ position: 'absolute', inset: 0 }}>
+			<Art code="10712b" crop={CROP.location} style={{ position: 'absolute', inset: 0, filter: 'brightness(0.35) saturate(0.75)' }} />
+			<div className="dusk night" />
+			<div className="title gold" style={{ position: 'absolute', left: 16, top: 12, fontSize: 30 }}>{guide.name}</div>
+			<button className="btn" style={{ position: 'absolute', right: 12, top: 12 }} onClick={onHome}>Title screen</button>
+			<div key={page} className="fade-in" style={{ position: 'absolute', inset: '62px 16px 12px', display: 'grid', placeItems: 'center' }}>
+				<div className="parch pop" style={{ width: options.length ? 820 : 680, maxHeight: '100%', display: 'flex', flexDirection: 'column' }}>
+					<div className="head">
+						<span className="stars" style={{ left: 14 }}>✶ ✶</span>
+						<span className="stars" style={{ right: 14 }}>✶ ✶</span>
+						<h2>{entry?.title ?? guide.name}</h2>
+					</div>
+					<div className="body scroll" style={{ overflowY: 'auto' }}>
+						{saveError && <p role="alert">Could not save your progress. Return to the title screen and reopen the guide.</p>}
+						{!progress ? <p>No Hemlock Vale campaign log is available.</p> : stopped ? (
+							<p className="story">The scenario itself is still being built</p>
+						) : (
+							<>
+								{page === 'gather_encounter_sets' && <p>{guide.sets.map((set) => set.replaceAll('_', ' ')).join(' · ')}</p>}
+								{entry?.text && <p className="story" style={{ whiteSpace: 'pre-line' }}>{strip(entry.text)}</p>}
+								{entry?.bullets?.length ? <ul>{entry.bullets.map((bullet) => <li key={bullet}>{strip(bullet)}</li>)}</ul> : null}
+								<div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginTop: 16 }}>
+									{options.length ? options.map((option) => (
+										<div key={option.id} style={{ display: 'grid', justifyItems: 'center', gap: 8 }}>
+											<CardView code={option.code} w={130} onClick={() => answer(option.id)} />
+											<button className="btn" onClick={() => answer(option.id)}>{option.label}</button>
+										</div>
+									)) : <button className="btn glow" onClick={() => answer('continue')}>Continue →</button>}
+								</div>
+							</>
+						)}
+					</div>
+				</div>
+			</div>
+		</div>
+	)
+}

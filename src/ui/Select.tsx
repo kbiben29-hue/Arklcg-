@@ -19,6 +19,7 @@ export function Home({
 	onNight,
 	onFinal,
 	onHeath,
+	onFinalEvening,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -42,6 +43,7 @@ export function Home({
 	onFinal?: () => void
 	/** The Feast of Hemlock Vale: the Day 3 survey The Silent Heath (picked at the end of Dawn of the Final Day) */
 	onHeath?: () => void
+	onFinalEvening?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -95,6 +97,11 @@ export function Home({
 				{onFinal && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onFinal}>
 						Hemlock Vale · Prelude: Dawn of the Final Day
+					</button>
+				)}
+				{onFinalEvening && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onFinalEvening}>
+						The Final Evening →
 					</button>
 				)}
 				{onHeath && (

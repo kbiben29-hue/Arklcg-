@@ -10,12 +10,13 @@ import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
 import { Table } from './ui/Table'
 import { Evening } from './ui/Evening'
+import { FinalEvening } from './ui/FinalEvening'
 import { SecondEvening } from './ui/SecondEvening'
 import { Reinforce } from './ui/Reinforce'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'reinforce'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'reinforce'
 
 export default function App() {
 	const saved = loadSaved()
@@ -52,7 +53,7 @@ export default function App() {
 	const morning = game?.scenario === 'dawn_of_the_final_day'
 	const heath = game?.scenario === 'the_silent_heath'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : screen === 'finalEvening' ? 'commons' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath],
 	)
 
@@ -118,6 +119,7 @@ export default function App() {
 	const secondReady = !!log?.decks && log.step === 'the_second_evening'
 	const nightReady = !!log?.decks && log.step === 'the_longest_night'
 	const finalReady = !!log?.decks && log.step === 'dawn_of_the_final_day' && !log.flags?.includes('lost_the_campaign')
+	const openFinalEvening = () => setScreen('finalEvening')
 	const heathReady = !!log?.decks && log.step === 'the_silent_heath' && !log.areas?.includes('pearl_ridge')
 	/** Day 3, The Silent Heath: what Dawn of the Final Day kept (opening hand, an asset, resources, clues), the whole
 	 * decks, the log's flags (doom_on_lead…), trauma and the bag (fatigue); the prelude's XP unlocks at the end. */
@@ -279,6 +281,7 @@ export default function App() {
 				onNight={nightReady ? startNight : undefined}
 				onFinal={finalReady ? startFinal : undefined}
 				onHeath={heathReady ? startHeath : undefined}
+				onFinalEvening={log?.step === 'the_final_evening' ? openFinalEvening : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -329,9 +332,11 @@ export default function App() {
 				onSecond={() => setScreen('second')}
 				onFinal={startFinal}
 				onHeath={startHeath}
+				onFinalEvening={openFinalEvening}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
+	else if (screen === 'finalEvening') body = <FinalEvening onHome={() => setScreen('home')} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
 	else
@@ -347,7 +352,7 @@ export default function App() {
 		)
 
 	return (
-		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' || screen === 'second' ? 'sky' : 'tentacles'}>
+		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' || screen === 'second' || screen === 'finalEvening' ? 'sky' : 'tentacles'}>
 			{body}
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			<ZoomLayer />

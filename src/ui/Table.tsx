@@ -80,7 +80,7 @@ import { addTrauma, loadValeLog, saveValeLog } from '../store'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -174,7 +174,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -2825,7 +2825,7 @@ function Ash() {
 
 /** The Silent Heath is over: the resolutions in order (no resolution / R1 / R2 → R3 → R4), the Crystal Remains and the
  * victory display, the campaign log — saved once, with Dawn of the Final Day's locked experience made spendable. */
-function HeathEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function HeathEnd({ g, onHome, onNew, onFinalEvening }: { g: Game; onHome: () => void; onNew: () => void; onFinalEvening?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r)
@@ -2891,17 +2891,14 @@ function HeathEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: ()
 							</div>
 						))}
 						<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
-							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: the prelude, The Final Evening — still being built.
+							{saved ? 'Saved to your campaign log. ' : ''}Next in the campaign: The Final Evening.
 						</div>
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn glow" onClick={onHome}>
-						Title screen
-					</button>
-					<button className="btn" onClick={onNew}>
-						Play again
-					</button>
+					<button className="btn" onClick={onHome}>Title screen</button>
+					<button className="btn" onClick={onNew}>Play again</button>
+					{saved && onFinalEvening && <button className="btn glow" onClick={onFinalEvening}>The Final Evening →</button>}
 				</div>
 			</Parch>
 		</div>
@@ -2928,8 +2925,8 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void }) {
-	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} />
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void }) {
+	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
 	if (g.house) return <HouseEnd g={g} onHome={onHome} onNew={onNew} onSecond={onSecond} />
 	if (g.final) return <FinalEnd g={g} onHome={onHome} onNew={onNew} onHeath={onHeath} />

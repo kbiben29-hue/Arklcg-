@@ -197,7 +197,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   Lost Sister, The Thing in the Depths); picking The Silent Heath offers "The Silent Heath →" (`startHeath` in
   App.tsx: carry, decks, flags incl. doom_on_lead, trauma, removed). Its end screen (`HeathEnd`) saves rel, the bag,
   decks, areas + pearl_ridge, xp (+ xpLocked unlocked: transfer_xp), notes, flags (`#` lines + 'the_silent_heath',
-  doom_on_lead dropped), trauma, and step `the_final_evening` ("still being built"). The home screen offers whichever is next. `loadValeLog` fills in flags/step
+  doom_on_lead dropped), trauma, and step `the_final_evening`. HeathEnd and the home screen open the Final Evening guide viewer. The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
@@ -232,6 +232,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - Kris plays on iPhone and iPad: nothing under the notch/status bar (the stage sits inside the safe area),
   card choices shown as the cards themselves, tap to act, hold to read.
 - Every rules change gets a test; run `npm test` before committing.
+
+The Final Evening guide viewer (`src/ui/FinalEvening.tsx`, `src/engine/finaleveningguide.ts`) displays setup text from
+`GUIDE.the_final_evening` by ID with card choices. The current page and choice IDs are stored in
+`ark.fhv.finalEveningGuide`. It stops at `$play_scenario` with “The scenario itself is still being built”.
 
 ## Next steps
 
