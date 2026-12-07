@@ -1638,3 +1638,206 @@ input.search:focus {
 		box-shadow: 0 0 14px #bfe6ffcc;
 	}
 }
+
+.manual-board {
+	position: absolute;
+	inset: 0;
+}
+
+.manual-header h1 {
+	position: absolute;
+	top: 12px;
+	left: 16px;
+	margin: 0;
+	font-size: 28px;
+}
+
+.manual-totals {
+	position: absolute;
+	top: 7px;
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	gap: 22px;
+	padding: 8px 14px;
+}
+
+.manual-menu-buttons {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	display: flex;
+	gap: 8px;
+}
+
+.manual-counter {
+	display: grid;
+	grid-template-columns: minmax(max-content, 1fr) auto 30px auto;
+	align-items: center;
+	gap: 5px;
+}
+
+.manual-counter output {
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.manual-investigator {
+	top: 74px;
+	left: 16px;
+	width: 220px;
+	padding: 12px;
+	display: grid;
+	gap: 10px;
+}
+
+.manual-investigator h2,
+.manual-dialog h2 {
+	margin: 0;
+	font-size: 21px;
+}
+
+.manual-party {
+	display: flex;
+	gap: 5px;
+}
+
+.manual-spread {
+	inset: 74px 60px 92px 250px;
+	padding: 12px;
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr) auto;
+	gap: 10px;
+}
+
+.manual-spread.without-investigator {
+	left: 16px;
+}
+
+.manual-zones,
+.manual-add,
+.manual-edit-bag,
+.manual-bag,
+.manual-turn {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.manual-zones small {
+	margin-left: 5px;
+	color: #d0bd8d;
+}
+
+.manual-cards {
+	overflow-y: auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-content: flex-start;
+	gap: 12px;
+	padding: 6px;
+	border-block: 1px solid #9e875f55;
+}
+
+.manual-card-item {
+	width: 140px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 5px;
+}
+
+.manual-name-card {
+	display: grid;
+	place-items: center;
+	width: 115px;
+	min-height: 110px;
+	padding: 8px;
+	border: 1px solid #ad8d51;
+	border-radius: 4px;
+	background: #171e18;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
+.manual-card-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.manual-add select {
+	width: 240px;
+}
+
+.manual-add input {
+	flex: 1;
+	min-width: 80px;
+	max-width: 270px;
+}
+
+.manual-board :is(select, input, textarea) {
+	padding: 6px;
+	color: #f0e5cc;
+	background: #151b17;
+	border: 1px solid #8c7a58;
+	border-radius: 3px;
+	font: inherit;
+}
+
+.manual-footer {
+	position: absolute;
+	inset: auto 60px 14px 16px;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.manual-draw {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+}
+
+.manual-draw:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.manual-turn .title {
+	min-width: 132px;
+	text-align: center;
+}
+
+.manual-overlay {
+	z-index: 48;
+}
+
+.manual-dialog {
+	position: relative;
+	width: 400px;
+	padding: 20px;
+	display: grid;
+	gap: 10px;
+}
+
+.manual-tokens {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	max-height: 290px;
+	overflow-y: auto;
+}
+
+.manual-save-error {
+	position: absolute;
+	z-index: 50;
+	left: 50%;
+	bottom: 13px;
+	transform: translateX(-50%);
+	padding: 8px 14px;
+	border: 1px solid #ad8d51;
+	background: #251714;
+}

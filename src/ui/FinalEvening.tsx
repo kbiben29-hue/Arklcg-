@@ -54,45 +54,48 @@ export function FinalEvening({ onHome }: { onHome: () => void }) {
 		<div style={{ position: 'absolute', inset: 0 }}>
 			<Art code="10712b" crop={CROP.location} style={{ position: 'absolute', inset: 0, filter: 'brightness(0.35) saturate(0.75)' }} />
 			<div className="dusk night" />
-			<div className="title gold" style={{ position: 'absolute', left: 16, top: 12, fontSize: 30 }}>{guide.name}</div>
-			<button className="btn" style={{ position: 'absolute', right: 12, top: 12 }} onClick={onHome}>Title screen</button>
+
 			{manual && stopped && log?.finalEveningTable ? (
 				<>
-					<ManualTable table={log.finalEveningTable} onSave={saveTable} onGuide={() => setManual(false)} />
-					{saveError && <div role="alert" style={{ position: 'absolute', left: 32, bottom: 14 }}>Could not save your table. Return to the title screen and reopen it.</div>}
+					<ManualTable table={log.finalEveningTable} log={log} onSave={saveTable} onGuide={() => setManual(false)} onHome={onHome} />
+					{saveError && <div className="manual-save-error" role="alert">Could not save your table. Return to the title screen and reopen it.</div>}
 				</>
-			) : <div key={page} className="fade-in" style={{ position: 'absolute', inset: '62px 16px 12px', display: 'grid', placeItems: 'center' }}>
-				<div className="parch pop" style={{ width: options.length ? 820 : 680, maxHeight: '100%', display: 'flex', flexDirection: 'column' }}>
-					<div className="head">
-						<span className="stars" style={{ left: 14 }}>✶ ✶</span>
-						<span className="stars" style={{ right: 14 }}>✶ ✶</span>
-						<h2>{entry?.title ?? guide.name}</h2>
-					</div>
-					<div className="body scroll" style={{ overflowY: 'auto' }}>
-						{saveError && <p role="alert">Could not save your progress. Return to the title screen and reopen the guide.</p>}
-						{!progress ? <p>No Hemlock Vale campaign log is available.</p> : stopped ? (
-							<>
-								<p className="story">Continue with your physical copy of The Final Evening.</p>
-								<button className="btn glow" onClick={openTable}>{log?.finalEveningTable ? 'Resume manual table' : 'Open manual table'}</button>
-							</>
-						) : (
-							<>
-								{page === 'gather_encounter_sets' && <p>{guide.sets.map((set) => set.replaceAll('_', ' ')).join(' · ')}</p>}
-								{entry?.text && <p className="story" style={{ whiteSpace: 'pre-line' }}>{strip(entry.text)}</p>}
-								{entry?.bullets?.length ? <ul>{entry.bullets.map((bullet) => <li key={bullet}>{strip(bullet)}</li>)}</ul> : null}
-								<div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginTop: 16 }}>
-									{options.length ? options.map((option) => (
-										<div key={option.id} style={{ display: 'grid', justifyItems: 'center', gap: 8 }}>
-											<CardView code={option.code} w={130} onClick={() => answer(option.id)} />
-											<button className="btn" onClick={() => answer(option.id)}>{option.label}</button>
-										</div>
-									)) : <button className="btn glow" onClick={() => answer('continue')}>Continue →</button>}
-								</div>
-							</>
-						)}
+			) : <>
+				<div className="title gold" style={{ position: 'absolute', left: 16, top: 12, fontSize: 30 }}>{guide.name}</div>
+				<button className="btn" style={{ position: 'absolute', right: 12, top: 12 }} onClick={onHome}>Title screen</button>
+				<div key={page} className="fade-in" style={{ position: 'absolute', inset: '62px 16px 12px', display: 'grid', placeItems: 'center' }}>
+					<div className="parch pop" style={{ width: options.length ? 820 : 680, maxHeight: '100%', display: 'flex', flexDirection: 'column' }}>
+						<div className="head">
+							<span className="stars" style={{ left: 14 }}>✶ ✶</span>
+							<span className="stars" style={{ right: 14 }}>✶ ✶</span>
+							<h2>{entry?.title ?? guide.name}</h2>
+						</div>
+						<div className="body scroll" style={{ overflowY: 'auto' }}>
+							{saveError && <p role="alert">Could not save your progress. Return to the title screen and reopen the guide.</p>}
+							{!progress ? <p>No Hemlock Vale campaign log is available.</p> : stopped ? (
+								<>
+									<p className="story">Continue with your physical copy of The Final Evening.</p>
+									<button className="btn glow" onClick={openTable}>{log?.finalEveningTable ? 'Resume manual table' : 'Open manual table'}</button>
+								</>
+							) : (
+								<>
+									{page === 'gather_encounter_sets' && <p>{guide.sets.map((set) => set.replaceAll('_', ' ')).join(' · ')}</p>}
+									{entry?.text && <p className="story" style={{ whiteSpace: 'pre-line' }}>{strip(entry.text)}</p>}
+									{entry?.bullets?.length ? <ul>{entry.bullets.map((bullet) => <li key={bullet}>{strip(bullet)}</li>)}</ul> : null}
+									<div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginTop: 16 }}>
+										{options.length ? options.map((option) => (
+											<div key={option.id} style={{ display: 'grid', justifyItems: 'center', gap: 8 }}>
+												<CardView code={option.code} w={130} onClick={() => answer(option.id)} />
+												<button className="btn" onClick={() => answer(option.id)}>{option.label}</button>
+											</div>
+										)) : <button className="btn glow" onClick={() => answer('continue')}>Continue →</button>}
+									</div>
+								</>
+							)}
+						</div>
 					</div>
 				</div>
-			</div>}
+			</>}
 		</div>
 	)
 }

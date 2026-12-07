@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addManualCard, drawManualToken, startManualTable } from './manualtable'
+import { addManualCard, advanceManualPhase, drawManualToken, startManualTable } from './manualtable'
 
 test('manual table restores an adjusted bag and deterministic draws', () => {
 	const base = ['-1', '-1', 'skull']
@@ -23,4 +23,16 @@ test('manual table supports duplicate named cards and rejects blank labels', () 
 		{ id: 1, name: 'Card', zone: 'Set aside' },
 		{ id: 2, name: 'Card', zone: 'Set aside' },
 	])
+})
+
+test('legacy tables resume at investigation and roll the round only upon entering mythos', () => {
+	const saved = { ...startManualTable(1, ['0'], [], []), round: 3, doom: 4 }
+	const enemy = advanceManualPhase(saved)
+	const upkeep = advanceManualPhase(enemy)
+	const mythos = advanceManualPhase(upkeep)
+	assert.deepEqual([enemy.phase, upkeep.phase, mythos.phase], ['enemy', 'upkeep', 'mythos'])
+	assert.deepEqual([enemy.round, upkeep.round, mythos.round], [3, 3, 4])
+	assert.equal(mythos.doom, 4)
+	assert.equal(advanceManualPhase(mythos).phase, 'investigation')
+	assert.equal(advanceManualPhase(mythos).round, 4)
 })

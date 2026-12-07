@@ -1,7 +1,8 @@
 import type { Skill } from '../data/data'
 
 export type Key = 'red' | 'blue' | 'green' | 'yellow' | 'purple' | 'black' | 'white'
-export type Phase = 'mythos' | 'investigation' | 'enemy' | 'upkeep'
+export const PHASES = ['mythos', 'investigation', 'enemy', 'upkeep'] as const
+export type Phase = typeof PHASES[number]
 export type Difficulty = 'easy' | 'standard' | 'hard' | 'expert'
 
 export interface PlayerCard {

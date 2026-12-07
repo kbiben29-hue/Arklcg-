@@ -74,6 +74,7 @@ import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
 import { useStageWidth } from './Stage'
+import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
 import { addTrauma, loadValeLog, saveValeLog } from '../store'
 
@@ -160,7 +161,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.night && <Chaff />}
 			{g.heath && <Ash />}
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => setPop({ kind: g.house ? 'predation' : 'pursuit' })} />
-			<PhaseDots g={g} />
+			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
 			<ActionBar g={g} me={me} myTurn={myTurn} act={act} />
@@ -329,22 +330,6 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 				Menu
 			</button>
 		</>
-	)
-}
-
-function PhaseDots({ g }: { g: Game }) {
-	const ph = ['mythos', 'investigation', 'enemy', 'upkeep']
-	return (
-		<div style={{ position: 'absolute', right: 10, top: 70, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
-			{['I', 'II', 'III', 'IV'].map((n, i) => (
-				<div key={n} className={'phase-dot ' + (ph[i] === g.phase ? 'on' : '')} title={ph[i]}>
-					{n}
-				</div>
-			))}
-			<div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-				Rd {g.round}
-			</div>
-		</div>
 	)
 }
 

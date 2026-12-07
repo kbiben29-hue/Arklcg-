@@ -1,89 +1,193 @@
-import { useState } from 'react'
-import { FHV } from '../data/data'
-import { addManualCard, drawManualToken, TABLE_ZONES, type ManualTableState, type TableZone } from '../engine/manualtable'
+import { useEffect, useState, type FormEvent } from 'react'
+import { ENC, FHV, GUIDE, PCARDS } from '../data/data'
+import { addManualCard, advanceManualPhase, drawManualToken, TABLE_ZONES, type InvestigatorCounters, type ManualTableState, type TableZone } from '../engine/manualtable'
+import type { ValeLog } from '../store'
+import { CardView } from './Card'
+import { Bag, ChaosToken } from './icons'
+import { PhaseTrack } from './PhaseTrack'
 
-const counters = [
-	{ key: 'round', label: 'Round', min: 1 },
-	{ key: 'clues', label: 'Clues', min: 0 },
-	{ key: 'doom', label: 'Doom', min: 0 },
-] as const
+const encounterSets = new Set(GUIDE.the_final_evening.sets)
+const encounterCards = Object.values(ENC).filter(({ set }) => encounterSets.has(set)).sort((a, b) => a.name.localeCompare(b.name))
+const investigatorStats = { damage: 'Damage', horror: 'Horror', resources: 'Resources', clues: 'Clues' } as const
 
-export function ManualTable({ table, onSave, onGuide }: { table: ManualTableState; onSave: (table: ManualTableState) => boolean; onGuide: () => void }) {
+function Counter({ label, value, set, min = 0 }: { label: string; value: number; set: (value: number) => void; min?: number }) {
+	return (
+		<div className="manual-counter">
+			<span>{label}</span>
+			<button className="btn small" aria-label={`Decrease ${label}`} disabled={value <= min} onClick={() => set(value - 1)}>−</button>
+			<output aria-label={label}>{value}</output>
+			<button className="btn small" aria-label={`Increase ${label}`} onClick={() => set(value + 1)}>+</button>
+		</div>
+	)
+}
+
+export function ManualTable({ table, log, onSave, onGuide, onHome }: {
+	table: ManualTableState
+	log: ValeLog
+	onSave: (table: ManualTableState) => boolean
+	onGuide: () => void
+	onHome: () => void
+}) {
+	const [zone, setZone] = useState<TableZone>('In play')
 	const [label, setLabel] = useState('')
+	const [code, setCode] = useState('')
 	const [token, setToken] = useState('')
-	const tokenTypes = [...new Set([...Object.values(FHV.bags).flat(), ...table.bag, 'bless', 'curse', 'frost'])]
-	const addCard = (event: React.FormEvent) => {
+	const [view, setView] = useState(0)
+	const [menu, setMenu] = useState<'menu' | 'bag' | 'notes' | null>(null)
+	const [history, setHistory] = useState<ManualTableState[]>([])
+
+	useEffect(() => {
+		if (!menu) return
+		const close = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') setMenu(null)
+		}
+		window.addEventListener('keydown', close)
+		return () => window.removeEventListener('keydown', close)
+	}, [menu])
+
+	const update = (next: ManualTableState, remember = true) => {
+		if (next === table || !onSave(next)) return false
+		if (remember) setHistory((previous) => [...previous.slice(-14), table])
+		return true
+	}
+	const undo = () => {
+		const previous = history.at(-1)
+		if (previous && onSave({ ...previous, notes: table.notes })) {
+			setHistory((items) => items.slice(0, -1))
+			setMenu(null)
+		}
+	}
+	const addCard = (event: FormEvent) => {
 		event.preventDefault()
-		const updated = addManualCard(table, label)
-		if (updated !== table && onSave(updated)) setLabel('')
+		if (update(addManualCard(table, ENC[code]?.name ?? label, zone, code || undefined))) {
+			setLabel('')
+			setCode('')
+		}
+	}
+	const moveCard = (id: number, destination: TableZone) => {
+		if (update({ ...table, cards: table.cards.map((card) => card.id === id ? { ...card, zone: destination } : card) })) setZone(destination)
+	}
+	const investigator = log.investigators[view]
+	const stats = table.investigators?.[view] ?? {
+		damage: log.trauma?.[view]?.physical ?? 0,
+		horror: log.trauma?.[view]?.mental ?? 0,
+		resources: 5,
+		clues: 0,
+	}
+	const setStat = (stat: keyof InvestigatorCounters, value: number) => {
+		update({ ...table, investigators: { ...table.investigators, [view]: { ...stats, [stat]: value } } })
+	}
+	const visibleCards = table.cards.filter((card) => card.zone === zone)
+	const tokenTypes = [...new Set([...Object.values(FHV.bags).flat(), ...table.bag, 'bless', 'curse', 'frost'])]
+	const changeToken = (delta: number) => {
+		if (!token) return
+		const index = table.bag.indexOf(token)
+		if (delta > 0) update({ ...table, bag: [...table.bag, token] })
+		else if (index >= 0) update({ ...table, bag: table.bag.filter((_, i) => i !== index) })
 	}
 
 	return (
-		<section style={{ position: 'absolute', inset: '64px 32px 54px', padding: 20, overflowY: 'auto' }} className="frame scroll">
-			<div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center' }}>
-				<div>
-					<h2 className="title gold" style={{ margin: 0 }}>Manual table</h2>
-					<p>Follow your physical guide and cards. Adjust this table as you play.</p>
+		<section className="manual-board" aria-label="The Final Evening table">
+			<header className="manual-header">
+				<h1 className="title gold">The Final Evening</h1>
+				<div className="frame manual-totals">
+					<Counter label="Doom" value={table.doom} set={(doom) => update({ ...table, doom })} />
+					<Counter label="Table clues" value={table.clues} set={(clues) => update({ ...table, clues })} />
 				</div>
-				<button className="btn" onClick={onGuide}>Guide handoff</button>
-			</div>
-			<div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-				<section aria-label="Counters">
-					{counters.map(({ key, label, min }) => (
-						<div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-							<span style={{ width: 100 }}>{label}</span>
-							<button className="btn" aria-label={`Decrease ${label}`} disabled={table[key] <= min} onClick={() => onSave({ ...table, [key]: table[key] - 1 })}>−</button>
-							<output aria-label={label}>{table[key]}</output>
-							<button className="btn" aria-label={`Increase ${label}`} onClick={() => onSave({ ...table, [key]: table[key] + 1 })}>+</button>
-						</div>
+				<div className="manual-menu-buttons">
+					<button className="btn" onClick={() => setMenu('notes')}>Notes</button>
+					<button className="btn" onClick={() => setMenu('menu')}>Menu</button>
+				</div>
+			</header>
+			<PhaseTrack phase={table.phase ?? 'investigation'} round={table.round} />
+
+			{investigator && <aside className="frame manual-investigator" aria-label="Investigators">
+				{log.investigators.length > 1 && <div className="manual-party">
+					{log.investigators.map((member, index) => (
+						<button key={index} className={`btn small ${index === view ? 'on' : ''}`} aria-label={PCARDS[member]?.name ?? member} aria-pressed={index === view} onClick={() => setView(index)}>{index + 1}</button>
 					))}
-				</section>
-				<section aria-label="Chaos bag">
-					<button className="btn glow" disabled={!table.bag.length} onClick={() => onSave(drawManualToken(table))}>Draw chaos token</button>
-					<output aria-label="Last chaos token" style={{ marginLeft: 12 }}>{table.lastToken?.replaceAll('_', ' ') ?? '—'}</output>
-					<details style={{ marginTop: 10 }}>
-						<summary>Chaos bag · {table.bag.length} tokens</summary>
-						<p>{table.bag.map((value) => value.replaceAll('_', ' ')).join(', ')}</p>
-						<select aria-label="Chaos token type" value={token} onChange={(e) => setToken(e.target.value)}>
-							<option value="">Choose a token</option>
-							{tokenTypes.map((value) => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}
-						</select>
-						<button className="btn" disabled={!token} onClick={() => onSave({ ...table, bag: [...table.bag, token] })}>Add</button>
-						<button className="btn" disabled={!table.bag.includes(token)} onClick={() => {
-							const bag = [...table.bag]
-							bag.splice(bag.indexOf(token), 1)
-							onSave({ ...table, bag })
-						}}>Remove</button>
-					</details>
-				</section>
-			</div>
-			<form onSubmit={addCard} style={{ display: 'flex', gap: 8, margin: '18px 0 10px' }}>
-				<input aria-label="Card name" placeholder="Card name from your physical copy" value={label} maxLength={100} onChange={(event) => setLabel(event.target.value)} style={{ width: 340 }} />
-				<button className="btn" disabled={!label.trim()}>Add card</button>
-			</form>
-			<div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
-				{TABLE_ZONES.map((zone) => (
-					<section key={zone} aria-label={zone} className="frame" style={{ padding: 10, minHeight: 92 }}>
-						<h3 className="title gold" style={{ marginTop: 0 }}>{zone}</h3>
-						{table.cards.filter((card) => card.zone === zone).map((card) => (
-							<div key={card.id} style={{ marginBottom: 10, overflowWrap: 'anywhere' }}>
-								<div>{card.name}</div>
-								<select aria-label={`Move ${card.name}`} value={card.zone} onChange={(event) => {
-									const destination = event.target.value as TableZone
-									onSave({ ...table, cards: table.cards.map((item) => item.id === card.id ? { ...item, zone: destination } : item) })
-								}}>
+				</div>}
+				<h2 className="title gold">{PCARDS[investigator]?.name ?? investigator}</h2>
+				{PCARDS[investigator] && <CardView code={investigator} w={194} />}
+				{Object.entries(investigatorStats).map(([key, display]) => {
+					const stat = key as keyof InvestigatorCounters
+					return <Counter key={stat} label={display} value={stats[stat]} set={(value) => setStat(stat, value)} />
+				})}
+			</aside>}
+
+			<div className={`frame manual-spread ${investigator ? '' : 'without-investigator'}`}>
+				<nav className="manual-zones" aria-label="Card zones">
+					{TABLE_ZONES.map((destination) => (
+						<button key={destination} className={`btn ${zone === destination ? 'on' : ''}`} aria-pressed={zone === destination} onClick={() => setZone(destination)}>
+							{destination} <small>{table.cards.filter((card) => card.zone === destination).length}</small>
+						</button>
+					))}
+				</nav>
+				<div className="manual-cards scroll" aria-label={`${zone} cards`}>
+					{!visibleCards.length && <p className="muted">No cards {zone.toLowerCase()}.</p>}
+					{visibleCards.map((card) => (
+						<div className="manual-card-item" key={card.id}>
+							{card.code && ENC[card.code] ? <CardView code={card.code} w={115} /> : <div className="manual-name-card">{card.name}</div>}
+							<div className="manual-card-actions">
+								<select aria-label={`Move ${card.name}`} value={card.zone} onChange={(event) => moveCard(card.id, event.target.value as TableZone)}>
 									{TABLE_ZONES.map((destination) => <option key={destination}>{destination}</option>)}
 								</select>
-								<button className="btn" aria-label={`Remove ${card.name}`} onClick={() => onSave({ ...table, cards: table.cards.filter((item) => item.id !== card.id) })}>×</button>
+								<button className="btn small" aria-label={`Remove ${card.name}`} onClick={() => update({ ...table, cards: table.cards.filter((item) => item.id !== card.id) })}>×</button>
 							</div>
-						))}
-					</section>
-				))}
+						</div>
+					))}
+				</div>
+				<form className="manual-add" onSubmit={addCard}>
+					<select aria-label="Scenario card" value={code} onChange={(event) => setCode(event.target.value)}>
+						<option value="">Choose a scenario card</option>
+						{encounterCards.map((card) => <option key={card.code} value={card.code}>{card.name}{card.sub ? ` · ${card.sub}` : ''}</option>)}
+					</select>
+					<span className="muted">or</span>
+					<input aria-label="Card name" placeholder="Enter a card name" value={label} maxLength={100} onChange={(event) => { setLabel(event.target.value); setCode('') }} />
+					<button className="btn" disabled={!code && !label.trim()}>Add card</button>
+				</form>
 			</div>
-			<label style={{ display: 'block', marginTop: 14 }}>
-				Table notes
-				<textarea value={table.notes} onChange={(event) => onSave({ ...table, notes: event.target.value })} rows={3} style={{ display: 'block', width: '100%', boxSizing: 'border-box' }} />
-			</label>
+
+			<footer className="manual-footer">
+				<div className="manual-bag">
+					<button className="manual-draw" aria-label="Draw chaos token" disabled={!table.bag.length} onClick={() => update(drawManualToken(table))}><Bag size={58} /></button>
+					{table.lastToken && <output aria-label="Last chaos token"><ChaosToken t={table.lastToken} size={44} /></output>}
+					<button className="btn" onClick={() => setMenu('bag')}>Chaos bag</button>
+				</div>
+				<div className="manual-turn">
+					<Counter label="Round" min={1} value={table.round} set={(round) => update({ ...table, round })} />
+					<div className="title">{table.phase ?? 'investigation'}</div>
+					<button className="btn glow" onClick={() => update(advanceManualPhase(table))}>Next phase →</button>
+				</div>
+			</footer>
+
+			{menu && <div className="overlay manual-overlay" onClick={() => setMenu(null)}>
+				<section role="dialog" aria-modal="true" aria-label={menu === 'bag' ? 'Chaos bag' : menu === 'notes' ? 'Table notes' : 'Menu'} className="frame pop manual-dialog" onClick={(event) => event.stopPropagation()}>
+					{menu === 'menu' ? <>
+						<h2 className="title gold">Menu</h2>
+						<button className="btn" onClick={() => setMenu(null)}>Resume</button>
+						<button className="btn" disabled={!history.length} onClick={undo}>Undo last move</button>
+						<button className="btn" onClick={onGuide}>Scenario guide</button>
+						<button className="btn" onClick={onHome}>Save and quit to title</button>
+					</> : menu === 'bag' ? <>
+						<h2 className="title gold">Chaos bag · {table.bag.length} tokens</h2>
+						<div className="manual-tokens scroll">{table.bag.map((value, index) => <ChaosToken key={index} t={value} size={36} />)}</div>
+						<div className="manual-edit-bag">
+							<select aria-label="Chaos token type" value={token} onChange={(event) => setToken(event.target.value)}>
+								<option value="">Choose a token</option>
+								{tokenTypes.map((value) => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}
+							</select>
+							<button className="btn" disabled={!token} onClick={() => changeToken(1)}>Add</button>
+							<button className="btn" disabled={!table.bag.includes(token)} onClick={() => changeToken(-1)}>Remove</button>
+						</div>
+						<button className="btn" onClick={() => setMenu(null)}>Done</button>
+					</> : <>
+						<h2 className="title gold">Table notes</h2>
+						<textarea aria-label="Table notes" value={table.notes} onChange={(event) => update({ ...table, notes: event.target.value }, false)} rows={7} />
+						<button className="btn" onClick={() => setMenu(null)}>Done</button>
+					</>}
+				</section>
+			</div>}
 		</section>
 	)
 }
