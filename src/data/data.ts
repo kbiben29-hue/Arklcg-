@@ -145,6 +145,13 @@ for (const code of STORY_DECK) {
 	if (!e || PCARDS[code]) continue
 	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'fhvc', qty: 1, cost: e.cost ?? null, slot: e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
 }
+/** The Innsmouth Conspiracy story assets: Thomas Dawson (no ally slot in The Vanishing of Elina Harper) and Elina Harper. */
+export const TIC_STORY = ['07082', '07083']
+for (const code of TIC_STORY) {
+	const e = T.cards[code]
+	if (!e || PCARDS[code]) continue
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tic', qty: 1, cost: e.cost ?? null, slot: code === '07082' ? undefined : e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
+}
 /** The Hemlock Curse (Day of Rain): a skill weakness the campaign adds to decks (Dawn of the Second Day). */
 export const HEMLOCK_CURSE = '10685'
 {
@@ -265,6 +272,15 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$alert_rule'],
 			{ title: 'Massive', text: 'An enemy with massive (Black Amanita, at Night) is engaged with each investigator at its location and does not move with them. It attacks each of them in the enemy phase, then exhausts.' },
 		].filter((x): x is Story => !!x)
+	if (scenario === 'the_vanishing_of_elina_harper')
+		return ([
+			{ title: 'Investigator Setup', text: 'Five weeks earlier, in Innsmouth. Each investigator begins at Innsmouth Square, with damage and horror equal to their trauma. Each investigator may now spend the experience under “Unspent Experience”: upgrade your deck in the deck builder before you start this scenario — the table uses the decks saved there.' },
+			{ title: story.find_agent_harper_rule?.title ?? 'Find Agent Harper', text: story.find_agent_harper_rule?.text },
+			{ title: 'The Leads Deck', text: 'One Suspect and one Hideout lie facedown beneath Finding Agent Harper. The other five of each are shuffled into the Leads deck. The act’s ⚡ Parley ability (once per round, tap the act or your location): spend X clues per investigator, as a group, to reveal the top X cards (up to 3) and draw 1 of them. The rest go back, shuffled, with the top card of the encounter deck. A Suspect comes into play, aloof, at their location with 1 clue per investigator; a Hideout comes into play; anything else is resolved as an encounter card. Everything you see is ruled out — the Finding Agent Harper notebook (next to the act) crosses it off for you.' },
+			{ title: 'Suspects', text: 'Each Suspect has a Parley ability (tap them) to take their clues; with none left, they go to the victory display. If you defeat a Suspect who isn’t the kidnapper, you take the clues on them — and they are out for blood.' },
+			{ title: 'The Accusation', text: 'At the end of any round you may advance the act: name one Suspect (not in play or in the victory display) and one Hideout (not in play). Both wrong: you are on the wrong track and resign (→R1). One right: an Angry Mob gathers in Innsmouth Square. Then The Rescue begins at the real Hideout, with the kidnapper (no longer aloof, +1 health per investigator) and 1 extra clue per investigator. Free Elina Harper (no clues left there) or subdue the kidnapper — with 2 or more investigators, both. If agenda 2 runs out first, you are Driven Out (→R1).' },
+			{ title: 'Location Placement', text: 'The town is a diamond: diagonal neighbours connect, and each Hideout (in the dotted spaces above and below) also connects to the town location in its column. The guide’s connection icons aren’t in the card data, so this follows the diagram.' },
+		] as Story[]).filter((x) => !!x?.text)
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }
 

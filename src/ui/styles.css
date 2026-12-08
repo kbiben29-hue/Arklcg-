@@ -1852,3 +1852,81 @@ input.search:focus {
 	border: 1px solid #ad8d51;
 	background: #251714;
 }
+
+/* ---------------------------------------------------------------- The Vanishing of Elina Harper: Innsmouth in the fog */
+.town-fog {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	background: radial-gradient(85% 75% at 50% 48%, transparent 50%, #050b0bd9 100%);
+}
+.town-fog .bank {
+	position: absolute;
+	left: -40%;
+	width: 180%;
+	height: 46%;
+	top: 30%;
+	background: radial-gradient(50% 50% at 30% 50%, #b9cdc614, transparent 70%), radial-gradient(40% 50% at 70% 50%, #a9c2ba12, transparent 70%);
+	filter: blur(18px);
+	animation: fogdrift 46s linear infinite alternate;
+}
+.town-fog .bank.b2 {
+	top: 6%;
+	height: 38%;
+	animation-duration: 63s;
+	animation-direction: alternate-reverse;
+	opacity: 0.8;
+}
+.town-fog .bank.b3 {
+	top: 60%;
+	height: 44%;
+	animation-duration: 78s;
+	opacity: 0.9;
+}
+.town-fog.thick .bank {
+	background: radial-gradient(50% 50% at 30% 50%, #c5d6d02e, transparent 72%), radial-gradient(40% 50% at 70% 50%, #b4c9c228, transparent 72%);
+}
+.town-fog.thick {
+	background: radial-gradient(85% 75% at 50% 48%, #9fb5ae10 40%, #050b0be6 100%);
+}
+@keyframes fogdrift {
+	0% {
+		transform: translateX(-6%);
+	}
+	100% {
+		transform: translateX(14%);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.town-fog .bank {
+		animation: none;
+	}
+}
+.harper-marker {
+	background: linear-gradient(#141c1bf2, #0c1211f2);
+}
+.lead-row {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	padding: 5px 4px;
+	border-bottom: 1px solid #8a744a44;
+}
+.lead-row .name {
+	font-family: var(--title-font, serif);
+	font-size: 17px;
+}
+.lead-row.out .name {
+	text-decoration: line-through;
+	text-decoration-color: #7a2a1a;
+	text-decoration-thickness: 2px;
+	opacity: 0.6;
+}
+.lead-row.truth .name {
+	color: #7a2a1a;
+	font-weight: bold;
+}
+.lead-row.truth .name::before {
+	content: '◯ ';
+}

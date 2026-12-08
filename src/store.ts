@@ -221,3 +221,29 @@ export function reinforce(log: ValeLog, k: number, code: string, deck: string[])
 	}
 }
 
+
+// ---------------------------------------------------------------- The Innsmouth Conspiracy: the campaign log
+/** The Innsmouth Conspiracy campaign log so far, carried from scenario to scenario. */
+export interface TicLog {
+	updated: number
+	investigators: string[]
+	difficulty?: Difficulty
+	/** each investigator's whole deck (card codes) */
+	decks: string[][]
+	/** Unspent Experience by investigator (recorded, not spent yet: the guide says when) */
+	xp: number[]
+	/** Memories Recovered (a meeting with Thomas Dawson, a decision to stick together…) */
+	memories: string[]
+	/** chaos tokens removed from the bag for the rest of the campaign */
+	removed: string[]
+	/** each investigator's trauma so far */
+	trauma: { physical: number; mental: number }[]
+	/** Campaign Notes, in words */
+	notes: string[]
+	/** campaign log keys the guide's branches check (mission_succeeded, burnham_out_for_blood, kidnapper:<key>…) */
+	flags: string[]
+	/** the next step of the campaign (the_vanishing_of_elina_harper, the_syzygy, …) */
+	step: string
+}
+export const loadTicLog = (): TicLog | null => read<TicLog | null>('ark.tic', null)
+export const saveTicLog = (l: TicLog) => write('ark.tic', l)

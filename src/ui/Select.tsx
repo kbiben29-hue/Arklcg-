@@ -21,6 +21,7 @@ export function Home({
 	onHeath,
 	onFinalEvening,
 	onFate,
+	onElina,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -46,6 +47,8 @@ export function Home({
 	onHeath?: () => void
 	onFinalEvening?: () => void
 	onFate?: () => void
+	/** The Innsmouth Conspiracy: Scenario II, The Vanishing of Elina Harper (after The Pit of Despair) */
+	onElina?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -59,6 +62,11 @@ export function Home({
 				{canContinue && (
 					<button className="btn glow" style={{ width: 340, fontSize: 21, margin: '8px 0 4px' }} onClick={onContinue}>
 						Continue{continueName ? ` · ${continueName}` : ''}
+					</button>
+				)}
+				{onElina && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onElina}>
+						Innsmouth · Scenario II: The Vanishing of Elina Harper
 					</button>
 				)}
 				{onSurvey && (
