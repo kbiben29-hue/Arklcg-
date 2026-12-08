@@ -19,6 +19,12 @@ export function botMove(g: Game, r: () => number): Intent {
 			if (p.then === 'rockCartAnswer') return { t: 'choose', id: /OFF THE RAILS|Cave-In/.test(p.title) && o.some((x) => x.id === 'cancel') ? 'cancel' : 'go' }
 			// The Silent Heath: always open the Warrens when the clues are there
 			if (p.then === 'heathActAnswer') return { t: 'choose', id: 'yes' }
+			// The Vanishing of Elina Harper: accuse once the leads have narrowed things down (or time runs short)
+			if (p.then === 'elinaAccuseNow') return { t: 'choose', id: g.round >= 4 + Math.floor(r() * 6) || g.agenda.stage >= 2 ? 'yes' : 'skip' }
+			if ((p.then === 'elinaAccuseSuspect' || p.then === 'elinaAccuseHideout') && o.some((x) => !x.label.includes('ruled out'))) {
+				const fresh = o.filter((x) => !x.label.includes('ruled out'))
+				return { t: 'choose', id: fresh[Math.floor(r() * fresh.length)].id }
+			}
 			if (p.then === 'rockFaced') {
 				const safe = o.filter((x) => !x.label.includes('('))
 				if (safe.length) return { t: 'choose', id: safe[Math.floor(r() * safe.length)].id }
@@ -103,6 +109,22 @@ export function botMove(g: Game, r: () => number): Intent {
 				// engage an aloof Insect sometimes, so it can be fought
 				const aloof = g.enemies.find((e) => e.loc === i.loc && e.engaged == null && !fightTargets(g, i).includes(e))
 				if (aloof && r() < 0.15) return { t: 'engage', enemy: aloof.uid }
+			}
+			// The Vanishing of Elina Harper: follow leads, use the town, and lay low only late
+			if (g.elina) {
+				const use = (w: string, p: number) => la.some((x) => x.what === w && (!x.action || i.actions >= (x.cost ?? 1))) && r() < p
+				if (use('leads', 0.7)) return { t: 'loc', loc: l.id, what: 'leads' }
+				for (const [w, p] of [['refinery', 0.2], ['bridge', 0.2], ['gilman', 0.5], ['grocery', 0.3], ['green', 0.5]] as const) if (use(w, p)) return { t: 'loc', loc: l.id, what: w }
+				const locked = la.find((x) => x.what.startsWith('locked:'))
+				if (locked && r() < 0.3) return { t: 'loc', loc: l.id, what: locked.what }
+				if (use('resign', g.agenda.stage === 3 ? 0.02 : 0.003)) return { t: 'loc', loc: l.id, what: 'resign' }
+				// The Rescue: go for the hideout
+				if (g.act.stage === 2 && g.elina.elinaAt && i.loc !== g.elina.elinaAt && r() < 0.6) {
+					const nb = connected(g, l.id)
+					if (nb.includes(g.elina.elinaAt)) return { t: 'move', loc: g.elina.elinaAt }
+				}
+				const aloof = g.enemies.find((e) => e.loc === i.loc && e.engaged == null && !fightTargets(g, i).includes(e))
+				if (aloof && r() < 0.05) return { t: 'engage', enemy: aloof.uid }
 			}
 			const vale = la.filter((x) => !x.action || i.actions >= (x.cost ?? 1))
 			if (g.rock && g.act.stage === 2) {

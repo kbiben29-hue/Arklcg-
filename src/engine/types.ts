@@ -87,6 +87,8 @@ export interface Enemy {
 	keys: Key[]
 	/** Hemlock House: an enemy-location — the enemy is this location (by id) and never moves */
 	site?: string
+	/** clues on the enemy (The Vanishing of Elina Harper: the Suspects) */
+	clues?: number
 }
 
 /** One piece of work for the engine. Data only, so games can be saved. */
@@ -409,17 +411,51 @@ export interface HeathState {
 	xp: number
 }
 
+/** The Vanishing of Elina Harper: the Leads deck, the suspects and hideouts, the accusation. */
+export interface ElinaState {
+	/** the Suspect enemy and the Hideout location facedown beneath Finding Agent Harper */
+	kidnapper: string
+	hideout: string
+	/** the Leads deck, top card first: Suspects, Hideouts and encounter cards shuffled in */
+	leads: string[]
+	/** the Leads deck was removed from the game (the accusation) */
+	leadsGone: boolean
+	/** Suspects and Hideouts the investigators have seen (looked at, drawn, put into play) — they can't be the answer */
+	seen: string[]
+	/** copies of Fog over Innsmouth and Furtive Locals next to the agenda deck */
+	fog: number
+	furtive: number
+	/** Obscuring Fog and Locked Door attached to locations */
+	attached: { uid: number; code: string; loc: string }[]
+	/** limits: 'leads@round', 'harbour@round', 'green@game', 'fog@round', 'furtive@round' */
+	used: string[]
+	/** Innsmouth Troublemakers that do not ready during the next upkeep phase */
+	stalled: number[]
+	/** Massive enemies (the Angry Mob) that attacked this enemy phase */
+	massive: number[]
+	/** campaign log lines and keys (#flag) recorded during the scenario */
+	notes: string[]
+	/** the Memories Recovered from earlier scenarios */
+	memories: string[]
+	/** the accusation: who and where, and how many were right */
+	accused?: { suspect: string; hideout: string; correct: number }
+	/** where Elina Harper is held (the hideout's location id), once the accusation is made */
+	elinaAt?: string
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath' | 'the_vanishing_of_elina_harper'
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
 	final?: FinalState
 	/** The Longest Night (Night 2) */
 	night?: NightState
 	/** The Silent Heath (Day 3 survey) */
 	heath?: HeathState
+	/** The Vanishing of Elina Harper (The Innsmouth Conspiracy, Scenario II) */
+	elina?: ElinaState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */

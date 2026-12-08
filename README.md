@@ -118,7 +118,15 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   resume from the title screen. Recording a finale resolution closes the campaign.
 - **Scenario I: The Pit of Despair**, fully automated: the intro, the cave grid with Tidal Tunnels that reveal as you
   enter them, flood levels, keys, the depths and The Amalgam, struggle for air, the flashbacks, the act and agenda,
-  every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories.
+  every encounter card, the scenario's chaos tokens, and the resolution with experience, trauma and memories. Its end
+  screen saves the Innsmouth campaign log and reads **Interlude I: Puzzle Pieces** (1 experience for each memory).
+- **Scenario II: The Vanishing of Elina Harper**, fully automated: start it from Puzzle Pieces (or the title screen).
+  Five weeks earlier, in a foggy Innsmouth: the seven town locations, the Leads deck (tap the act to spend clues and
+  draw a lead), the six Suspects with their own Parley abilities and clues, the six Hideouts, the Finding Agent Harper
+  notebook that crosses off every lead you've seen, the accusation at the end of any round (the Angry Mob if you're
+  half right), The Rescue, Thomas Dawson joining you if you decided to stick together, every encounter card, the
+  chaos tokens, and the resolutions with the campaign log. A sea-fog ambience: water against the wharves, gulls, the
+  bell buoy, shuffling feet, something croaking in the alleys, chanting from the Order's hall.
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final

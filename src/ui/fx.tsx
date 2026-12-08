@@ -274,6 +274,30 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			if (g.agenda.stage > a.agenda.stage) play('swarm', 0.4, 0.8)
 		}
 
+		// The Vanishing of Elina Harper: leads turned over (paper), a Suspect found or talked out of their clues, the
+		// accusation (a stamp, then the truth), the agenda turning (wings overhead), a door locking, the fog rolling in
+		if (g.elina && a.elina) {
+			if (g.elina.seen.length > a.elina.seen.length) play('page')
+			const sus = (x: Game) => x.enemies.filter((e) => ['07076', '07077', '07078', '07079', '07080', '07081'].includes(e.code)).length
+			if (sus(g) > sus(a)) play('croak', 0.4, 0.6)
+			const clues = (x: Game) => x.enemies.reduce((n, e) => n + (e.clues ?? 0), 0)
+			if (clues(g) < clues(a)) play('coin', 0.1)
+			if (g.elina.accused && !a.elina.accused) {
+				play('stamp', 0.2)
+				flash(g.elina.accused.correct ? 'dread' : 'ink', 1400)
+			}
+			if (g.agenda.stage === 2 && a.agenda.stage === 1) {
+				play('wings', 0.3)
+				play('gull', 1.2, 0.5)
+			}
+			if (g.elina.attached.some((x) => x.code === '01174') && g.elina.attached.length > a.elina.attached.length) play('thud', 0.1)
+			if (g.elina.fog > a.elina.fog) play('surf', 0.2, 0.9)
+			if (g.enemies.some((e) => e.code === '07062b') && !a.enemies.some((e) => e.code === '07062b')) {
+				play('growl', 0.3)
+				shake(8)
+			}
+		}
+
 		// Hemlock House: planks hammered over a room (a seal); a room crashing down; fire spreading
 		if (g.house && a.house) {
 			const seals = (x: Game) => x.locs.reduce((n, l) => n + (l.seal ?? 0), 0)

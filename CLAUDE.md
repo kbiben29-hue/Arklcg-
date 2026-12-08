@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far). The home screen
+of Despair, Interlude I, Puzzle Pieces, and Scenario II, The Vanishing of Elina Harper, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -153,6 +153,30 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   order: [no_resolution,] R1|R2 → R3 → R4, or no_resolution → R4; `#` log lines are flags). `Investigator.doom`
   (doom_on_lead) counts in `totalDoom`. The Day Three set's Otherworldly Visions (10680) is in the encounter deck.
   Steps named `heath*` go to `heathStep`. Day 3 only for now.
+  The Vanishing of Elina Harper (Innsmouth Scenario II) is the very last section of engine.ts (`isElina(g)`, `ELINA`
+  codes, `g.elina`). `ELINA_AT` lays the town out as the guide's diamond (rows half a card apart); `HIDEOUT_AT` gives
+  each Hideout a fixed dotted space (the guide doesn't say which) and `elinaConnected` links diagonal neighbours plus
+  a Hideout to the town location in its column — the printed connection icons aren't in the data, so this is a guess
+  to check against the cards. Setup hides a random Suspect (`kidnapper`) and Hideout (`hideout`); the other ten are
+  `leads` (top first). The act's Parley (`canSearchLeads`/`leadsMax`, tap the act or the `leads` loc ability; group
+  limit `leads@round`; Furtive Locals blocks it) → `elinaLeads` → `elinaLeadDrawn` → `drawLead`: `suspectOut` (aloof,
+  `Enemy.clues` = 1 per investigator, at `SUSPECT_HOME`) / `hideoutOut` / `revealEnc`. `seen` = Suspects/Hideouts
+  looked at (`ruledOut` also counts in play / victory display). Suspect parleys (`elinaParleyOptions`/`elinaParley`,
+  codes `e<uid>`, also the Troublemaker from a connecting location → `stalled`), `parleyClue` (none left → victory
+  display). `elinaDefeated`: a Suspect goes to the victory display (Victory 0); not the kidnapper → its clues to you,
+  `#<key>_out_for_blood`; Innsmouth Jail shuffles other enemies into the Leads deck. Locations: `elinaLocAbilities`,
+  Harbour/Water Street/Bookshop/Slums in `elinaTestDone`, Esoteric Order in `elinaDiscovered`. `elinaRoundEnds`:
+  Priest/Initiate doom, Fog/Furtive discard, then the lead may accuse (`elinaAccuseNow` → `elinaAccuse` → suspect →
+  hideout → `elinaReveal`: 0 right → everyone resigns → no_resolution → R1; 1 → Angry Mob at the Square (Massive,
+  `g.elina.massive`, Retaliate); act 2 / agenda 3, the hideout with +1 clue per investigator (`elinaAt`), the
+  kidnapper there (not aloof, +1 health per investigator), Leads removed). `elinaCheckAct`/`rescueProgress` → R2–R7
+  by kidnapper (`KIDNAPPER_RES`). `elinaAgenda`: 1b shuffles in Winged One + 2 Nightgaunts and, with the memory "a
+  decision to stick together", Thomas Dawson (07082, registered in PCARDS by `TIC_STORY` with no slot; `dawsonReacts`
+  after attacks); agendas 2/3 → R1. `elinaToken`/`elinaTokenAfter`, Nightgaunt doubles negative tokens when evading,
+  `wingedSoak`, `priestRises`, `elinaStat` (Winged One evade = shroud, Initiate, Sawbone), `elinaShroud`,
+  `elinaTreachery` (reuses Rock's `rockCryptChill` and Night's `nightHunting`). `elinaEnding`: `over.chain`
+  ([no_resolution,] R1…R7), `#mission_failed`/`#mission_succeeded`, `#kidnapper:<key>`, `#hideout:<key>`.
+  Steps named `elina*` go to `elinaStep`.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -199,6 +223,14 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   decks, areas + pearl_ridge, xp (+ xpLocked unlocked: transfer_xp), notes, flags (`#` lines + 'the_silent_heath',
   doom_on_lead dropped), trauma, and step `the_final_evening`. HeathEnd and the home screen open the Final Evening guide viewer. The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
+- `ark.tic` (`TicLog` in store.ts) is the Innsmouth campaign log: investigators, decks, Unspent Experience (`xp`),
+  memories, removed tokens, trauma, notes, `flags`, `step`. The Pit's end screen (`PitEnd`) saves it once per game
+  (`pit:<seed>` flag), reads Interlude I: Puzzle Pieces (+1 XP per memory) and offers Scenario II (`startElina` in
+  App.tsx uses the decks saved in the deck builder, so experience can be spent there, else the log's decks).
+  `ElinaEnd` adds the XP, trauma, notes and flags and sets step `the_syzygy` (not built). The table: `TownFog`,
+  `HarperMarker` (tap: `HarperNotebook`, the crossed-off Possible Suspects / Hideouts), suspects' clue badges and
+  parley buttons on the enemy pop, Elina Harper's chip at the hideout; the `innsmouth` ambience (wharf water, gulls,
+  the bell buoy, `croak`, `surf`, steps, chanting) and fx (page, croak, stamp on the accusation, wings at agenda 1b).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
 - Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); Written in Rock's and The Twisted Hollow's
@@ -257,7 +289,10 @@ The bag starts from campaign difficulty and the log’s token changes. Draws use
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-1. Scenario II, The Vanishing of Elina Harper (suspects/hideouts), then the rest of the campaign with the campaign
-   log carried between scenarios (memories, removed tokens, XP to spend, trauma).
+1. Innsmouth: Interlude II, The Syzygy, then Scenario III, In Too Deep, and the rest of the campaign, reading
+   `ark.tic` (memories, `mission_*`, `*_out_for_blood`, the kidnapper, removed tokens, trauma, XP). Elina Harper's
+   guesses to check against the real cards: the location connections (`elinaConnected`) and which dotted space
+   each Hideout takes (`HIDEOUT_AT`); Suspects count as Victory 0 (the act needs the kidnapper in the victory
+   display); Priest/Initiate "any empty location" is chosen by the lead investigator.
 2. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).
 3. Spending XP / upgrading decks between scenarios in the deck builder.

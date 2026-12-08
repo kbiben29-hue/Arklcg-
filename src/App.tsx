@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
-import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadValeLog, needsReinforcements, saveGame, saveParty, type Party } from './store'
+import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTicLog, loadValeLog, needsReinforcements, saveGame, saveParty, type Party } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
@@ -52,9 +52,10 @@ export default function App() {
 	const farm = game?.scenario === 'the_longest_night'
 	const morning = game?.scenario === 'dawn_of_the_final_day'
 	const heath = game?.scenario === 'the_silent_heath'
+	const town = game?.scenario === 'the_vanishing_of_elina_harper'
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && vale) ? (mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town)) ? (town ? 'innsmouth' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, town],
 	)
 
 	const setParty = (p: Party) => {
@@ -235,6 +236,30 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** The Innsmouth Conspiracy, Scenario II: the campaign log from The Pit of Despair (memories, trauma, the bag). The
+	 * decks are the ones saved in the deck builder (so experience can be spent there first), else the log's. */
+	const tic = loadTicLog()
+	const elinaReady = tic?.step === 'the_vanishing_of_elina_harper'
+	const startElina = () => {
+		const l = loadTicLog()
+		if (!l) return
+		const decks = l.investigators.map((code, k) => {
+			const m = party.members.find((x) => x.code === code)
+			return (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
+		})
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'the_vanishing_of_elina_harper',
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			tic: { memories: l.memories, flags: l.flags },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	const startSurvey = () => {
 		const l = loadValeLog()
 		if (!l?.carry || !l.decks) return
@@ -284,6 +309,7 @@ export default function App() {
 				onNight={nightReady ? startNight : undefined}
 				onFinal={finalReady ? startFinal : undefined}
 				onHeath={heathReady ? startHeath : undefined}
+				onElina={elinaReady && !(game?.scenario === 'the_vanishing_of_elina_harper' && !game.over) ? startElina : undefined}
 				onFinalEvening={log && (log.step === 'the_final_evening' || log.finalEveningOutcome) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				onNew={(campaign) => {
@@ -337,6 +363,7 @@ export default function App() {
 				onFinal={startFinal}
 				onHeath={startHeath}
 				onFinalEvening={openFinalEvening}
+				onElina={startElina}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />

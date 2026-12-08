@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { DawnState, Difficulty, Dir, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { DawnState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -92,6 +92,8 @@ export interface Setup {
 	startResources?: number
 	/** hidden campaign log counts (dance_count) */
 	counts?: Record<string, number>
+	/** The Innsmouth Conspiracy: the campaign log so far (Memories Recovered…) */
+	tic?: { memories: string[]; flags?: string[] }
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -121,6 +123,7 @@ export function connected(g: Game, id: string): string[] {
 	if (isRock(g) && g.act.stage === 2) return railConnected(g, l)
 	if (g.house) return houseConnected(g, l)
 	if (g.heath) return heathConnected(g, l)
+	if (g.elina) return elinaConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -150,6 +153,7 @@ export function shroud(g: Game, l: Location): number {
 	if (g.house) s = houseShroud(g, l, s)
 	if (g.night) s = nightShroud(g, l, s)
 	if (g.heath) s = heathShroud(g, l, s)
+	if (g.elina) s = elinaShroud(g, l, s)
 	return Math.max(0, s)
 }
 export function enemyHp(g: Game, e: Enemy) {
@@ -157,6 +161,7 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.hollow && e.code === HOLLOW.ursine) return 5 + 2 * players(g)
 	if (g.house) return houseHp(g, e)
 	if (g.heath) return heathHp(g, e)
+	if (g.elina) return elinaHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	const c = card(e.code) as { hp?: number; hpPer?: boolean }
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
@@ -165,6 +170,7 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	// Frenzied Miner: X is its column number
 	if (e.code === ROCK.miner) return loc(g, e.loc)?.x ?? 0
 	const v = (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
+	if (g.elina) return elinaStat(g, e, s, v)
 	// Brood Queen: +1 fight for each other Insect enemy in play
 	if (g.heath && e.code === HEATH.queen && s === 'fight') return v + Math.max(0, insectsInPlay(g) - 1)
 	// Poisonblossom (Night): +1 fight for each overgrowth on it
@@ -182,7 +188,8 @@ export function enemyDmg(g: Game, e: Enemy) {
 	return d
 }
 export function maxSan(g: Game, i: Investigator) {
-	return i.san - i.threat.filter((t) => t.code === DREAMS).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
+	// Innsmouth Look: -1 sanity
+	return i.san - i.threat.filter((t) => t.code === DREAMS || t.code === ELINA.look).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
 }
 export function maxHp(g: Game, i: Investigator) {
 	return i.hp + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
@@ -193,6 +200,8 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 	for (const t of i.threat) {
 		if (t.code === DREAMS && s === 'w') v -= 1
 		if (card(t.code).name === 'Haunted') v -= 1
+		// Innsmouth Look: -1 intellect
+		if (t.code === ELINA.look && s === 'i') v -= 1
 	}
 	for (const a of [...(g.rock?.allies ?? []), ...(g.house?.allies ?? []), ...(g.night?.allies ?? [])]) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
 	if (g.hollow) v += hollowSkill(g, i, s)
@@ -345,6 +354,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'the_silent_heath') {
 		setupHeath(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'the_vanishing_of_elina_harper') {
+		setupElina(g, s)
 		run(g)
 		return g
 	}
@@ -664,6 +678,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('house')) return houseStep(g, s)
 			if (s.k.startsWith('night')) return nightStep(g, s)
 			if (s.k.startsWith('heath')) return heathStep(g, s)
+			if (s.k.startsWith('elina')) return elinaStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -704,6 +719,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.hollow ? [{ k: 'hollowEnemyEnds' }] : []),
 			...(g.house ? [{ k: 'houseEnemyEnds' }] : []),
 			...(g.heath ? [{ k: 'heathEnemyEnds' }] : []),
+			...(g.elina ? [{ k: 'elinaEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
 	} else if (p === 'upkeep') {
@@ -778,6 +794,11 @@ function upkeep(g: Game) {
 		for (const e of g.enemies) if (g.night.stalled.includes(e.uid)) e.exhausted = true
 		g.night.stalled = []
 	}
+	// Innsmouth Troublemaker (parleyed): it does not ready during the next upkeep phase
+	if (g.elina) {
+		for (const e of g.enemies) if (g.elina.stalled.includes(e.uid)) e.exhausted = true
+		g.elina.stalled = []
+	}
 	engageAll(g)
 	const order = rotate(g)
 	now(g,
@@ -789,6 +810,7 @@ function upkeep(g: Game) {
 		...(g.house ? [{ k: 'houseRoundEnds' }] : []),
 		...(g.night ? [{ k: 'nightRoundEnds' }] : []),
 		...(g.heath ? [{ k: 'heathRoundEnds' }] : []),
+		...(g.elina ? [{ k: 'elinaRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -808,6 +830,7 @@ export function agendaCard(g: Game) {
 	if (isNight(g)) return ENC[NIGHT.agenda]
 	if (isFinal(g)) return ENC[FINAL.agenda]
 	if (isHeath(g)) return ENC[HEATH.agendas[g.agenda.stage - 1]]
+	if (isElina(g)) return ENC[ELINA.agendas[g.agenda.stage - 1]]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
@@ -815,6 +838,7 @@ export function actCard(g: Game) {
 	if (isNight(g)) return ENC[NIGHT.act]
 	if (isFinal(g)) return ENC[FINAL.act]
 	if (isHeath(g)) return ENC[HEATH.acts[g.act.stage - 1]]
+	if (isElina(g)) return ENC[ELINA.acts[g.act.stage - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
@@ -825,7 +849,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -837,6 +861,7 @@ function advanceAgenda(g: Game) {
 	if (isHouse(g)) return houseAgenda(g)
 	if (isNight(g)) return nightAgenda(g)
 	if (isHeath(g)) return heathAgenda(g)
+	if (isElina(g)) return elinaAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -868,6 +893,7 @@ function advanceAct(g: Game) {
 	if (isHouse(g)) return houseAct(g)
 	if (isNight(g)) return nightAct(g)
 	if (isHeath(g)) return heathAct(g)
+	if (isElina(g)) return elinaCheckAct(g)
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -999,6 +1025,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isHouse(g)) return houseLocAbilities(g, i, l)
 	if (isNight(g)) return nightLocAbilities(g, i, l)
 	if (isHeath(g)) return heathLocAbilities(g, i, l)
+	if (isElina(g)) return elinaLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -1047,7 +1074,7 @@ function spendAction(g: Game, i: Investigator, n = ACTION_COST, provoke = true) 
 		provoke = false
 	}
 	if (provoke) {
-		const attacks = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && !/Cannot make attacks of opportunity/.test(card(e.code).text ?? '')).map((e) => e.uid)
+		const attacks = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && !/cannot make attacks of opportunity/i.test(card(e.code).text ?? '')).map((e) => e.uid)
 		if (attacks.length) now(g, { k: 'enemyAttacksFor', inv: i.idx, attacks })
 	}
 }
@@ -1084,7 +1111,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night || !!g.heath) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1222,6 +1249,13 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				later(g, testStep(g, i, 'c', 3, 'treachery', 'Fungal Rot', { onWin: [{ k: 'houseRotGone', inv: i.idx, uid: t.uid }], onFail: [{ k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: 'Fungal Rot' }] }))
 				return
 			}
+			if (t.code === ELINA.look) {
+				if (!needAction()) return false
+				g.prompt = null
+				spendAction(g, i)
+				later(g, testStep(g, i, 'w', 3, 'treachery', 'Innsmouth Look', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: t.uid }] }))
+				return
+			}
 			if (t.code === DREAMS) {
 				if (!needAction()) return false
 				g.prompt = null
@@ -1271,6 +1305,13 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 					options: [{ id: 'yes', label: 'Flip the act and read codex 17', code: DAWN.act }],
 					then: 'dawnFlip', optional: true,
 				}
+				return
+			}
+			// The Vanishing of Elina Harper: tapping the act searches for leads (its Parley ability)
+			if (isElina(g)) {
+				if (!canSearchLeads(g)) return false
+				g.prompt = null
+				later(g, { k: 'locAbility', inv: i.idx, what: 'leads' })
 				return
 			}
 			if (!canAdvanceAct(g)) return false
@@ -1417,6 +1458,8 @@ function choice(g: Game, s: Step) {
 		case 'evaded': {
 			const e = enemy(g, s.enemy)
 			if (!e) return
+			// Priest of Dagon: when it would be evaded with no doom on it, it heals, readies and takes 1 doom instead
+			if (g.elina && priestRises(g, e)) return
 			e.exhausted = true
 			e.engaged = null
 			say(g, `${i!.name} evades ${nameOf(e.code)}.`)
@@ -1529,6 +1572,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isHouse(g)) return houseLocAbility(g, i, l, what)
 	if (isNight(g)) return nightLocAbility(g, i, l, what)
 	if (isHeath(g)) return heathLocAbility(g, i, l, what)
+	if (isElina(g)) return elinaLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1573,7 +1617,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
 	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
@@ -1685,6 +1729,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isNight(g) && nightTreachery(g, i, code, surge)) return
 	if (isHeath(g) && c.type === 'enemy') return heathEnemyDrawn(g, i, code)
 	if (isHeath(g) && heathTreachery(g, i, code, surge)) return
+	if (isElina(g) && c.type === 'enemy') return elinaEnemyDrawn(g, i, code)
+	if (isElina(g) && elinaTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -1891,7 +1937,8 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.house && e.site) now(g, { k: 'houseAfterAttack', enemy: uid, inv: idx })
 	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
 	if (g.heath) heathAfterAttack(g, e)
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath)!.massive.push(uid)
+	if (g.elina) dawsonReacts(g, i)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -2009,7 +2056,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isElina(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2021,6 +2068,7 @@ function endScenario(g: Game, res: string) {
 	if (isHouse(g)) res = houseEnding(g, res)
 	if (isNight(g)) res = nightEnding(g, res)
 	if (isHeath(g)) res = heathEnding(g, res)
+	if (isElina(g)) res = elinaEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -2028,7 +2076,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2047,6 +2095,7 @@ function discover(g: Game, i: Investigator, n: number) {
 	if (g.house) houseDiscovered(g, i, l)
 	if (g.night) nightDiscovered(g, i, l)
 	if (g.heath) heathDiscovered(g, i, l)
+	if (g.elina) elinaDiscovered(g, i, l)
 }
 
 // ---------------------------------------------------------------- playing cards
@@ -2295,6 +2344,7 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 	if (isHouse(g)) return houseToken(g, tok, i, hard)
 	if (isNight(g)) return nightToken(g, tok, i, hard)
 	if (isHeath(g)) return heathToken(g, tok, i, hard)
+	if (isElina(g) && ['skull', 'cultist', 'tablet', 'elder_thing'].includes(tok)) return elinaToken(g, tok, hard)
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2323,6 +2373,11 @@ function revealToken(g: Game) {
 	const i = g.invs[t.inv]
 	const tok = g.bag[pick(g.bag.length, rng(g))]
 	const tv = tokenValue(g, tok, i, t.parley)
+	// Hunting Nightgaunt: while attempting to evade it, double the negative modifier of each revealed chaos token
+	if (g.elina && t.kind === 'evade' && typeof t.target === 'number' && enemy(g, t.target)?.code === ELINA.nightgaunt && tv.v < 0) {
+		tv.v *= 2
+		tv.note = `${tv.note ? tv.note + ' ' : ''}Hunting Nightgaunt doubles the negative modifier.`
+	}
 	t.token = tok
 	t.tokenValue = tv.v
 	t.tokenNote = tv.note
@@ -2353,6 +2408,7 @@ function revealToken(g: Game) {
 	else if (isHouse(g)) t.after.push(...houseTokenAfter(g, tok, t.success!, hard, i))
 	else if (isNight(g)) t.after.push(...nightTokenAfter(g, tok, t.success!, hard, i))
 	else if (isHeath(g)) t.after.push(...heathTokenAfter(g, tok, t.success!, hard, i))
+	else if (isElina(g)) t.after.push(...elinaTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
@@ -2396,6 +2452,7 @@ function testDone(g: Game) {
 	}
 	if (g.hollow) steps.push(...hollowTestDone(g, t))
 	if (g.night) steps.push(...nightTestDone(g, t))
+	if (g.elina) steps.push(...elinaTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
 	steps.push({ k: 'clearTest' })
@@ -2411,12 +2468,15 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	}
 	// Molting / Equine Hybrid: when it would take any amount of damage, reduce that amount to 1
 	if (g.night && NIGHT.reduced.includes(e.code)) n = Math.min(n, 1)
+	if (g.elina) n = wingedSoak(g, e, n, src)
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (e.damage < enemyHp(g, e)) return
 	if (g.hollow && hollowDefeat(g, e)) return
 	if (g.house && e.site) return houseLocDefeated(g, e)
+	if (g.elina && priestRises(g, e)) return
 	say(g, `${nameOf(e.code)} is defeated!`)
+	if (g.elina && elinaDefeated(g, i, e)) return
 	if (e.code === PIT.amalgam) return toDepths(g, e, i)
 	g.enemies = g.enemies.filter((x) => x !== e)
 	if (e.keys.length) i.keys.push(...e.keys)
@@ -2660,6 +2720,7 @@ export const residentsAt = residentAt
 
 /** Parley abilities of the residents at your location (for the UI and the bot). */
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	if (g.elina) return elinaParleyOptions(g, i)
 	if (!g.vale) return []
 	const day = g.vale.day
 	const mine = (g.rock?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
@@ -2677,6 +2738,7 @@ export function parleyOptions(g: Game, i: Investigator): { code: string; label: 
 }
 
 function parley(g: Game, i: Investigator, code: string): boolean | void {
+	if (g.elina) return elinaParley(g, i, code)
 	const opt = parleyOptions(g, i).find((o) => o.code === code)
 	if (!opt?.ok) return false
 	const p = PARLEY[code]
@@ -6523,7 +6585,7 @@ export const siteEnemy = (g: Game, l: Location) => g.enemies.find((e) => e.site 
 export const houseSeals = (g: Game) => g.locs.reduce((n, l) => n + (l.seal ?? 0), 0)
 /** Can this location be investigated (a Locked Door)? */
 export function canInvestigate(g: Game, l: Location) {
-	return l.revealed && !g.house?.attached.some((a) => a.code === HOUSE.locked && a.loc === l.id)
+	return l.revealed && !g.house?.attached.some((a) => a.code === HOUSE.locked && a.loc === l.id) && !g.elina?.attached.some((a) => a.code === ELINA.locked && a.loc === l.id)
 }
 /** Is Fungal Rot blanking this asset's text box? */
 export function blanked(g: Game, uid: number) {
@@ -9133,6 +9195,8 @@ export function soakOf(code: string): { hp?: number; san?: number; name: string 
 /** Aloof — except Insects once the agenda has turned (Desolation), or while the Brood Queen is at their location. */
 export function isAloof(g: Game, e: Enemy) {
 	if (!/\bAloof\b/.test(keyText(g, e.code))) return false
+	// The Rescue: the kidnapper loses aloof
+	if (g.elina && g.act.stage === 2 && e.code === g.elina.kidnapper) return false
 	if (g.heath && isInsect(e.code) && (g.agenda.stage >= 2 || g.enemies.some((q) => q.code === HEATH.queen && q.uid !== e.uid && !!q.loc && q.loc === e.loc))) return false
 	return true
 }
@@ -10045,5 +10109,1060 @@ function heathStep(g: Game, s: Step) {
 		case 'heathNurseryPull':
 			if (i && !isOut(i)) drawBeneath(g, i, i.loc!)
 			return
+	}
+}
+
+// ================================================================ The Vanishing of Elina Harper (The Innsmouth Conspiracy, Scenario II)
+// Five weeks earlier: Innsmouth with Agent Dawson. Seven town locations; six Suspects and six Hideouts — one of each is
+// hidden beneath Finding Agent Harper, the other ten form the Leads deck. Spend clues on the act (Parley) to draw leads:
+// a Suspect comes into play aloof, with clues to parley out of them; a Hideout comes into play; anything else is an
+// encounter card. Whatever you see can't be the answer. Advance at the end of any round to make the accusation.
+export const ELINA = {
+	scenario: '07056',
+	agendas: ['07057', '07058', '07059'],
+	acts: ['07060', '07061'],
+	finding: '07062a',
+	mob: '07062b',
+	refinery: '07063',
+	gilman: '07064',
+	square: '07065',
+	harbour: '07066',
+	grocery: '07067',
+	bridge: '07068',
+	bookshop: '07069',
+	order: '07070',
+	sawbone: '07071',
+	slums: '07072',
+	water: '07073',
+	jail: '07074',
+	green: '07075',
+	friendly: '07076',
+	zadok: '07077',
+	brian: '07078',
+	barnabas: '07079',
+	joyce: '07080',
+	othera: '07081',
+	dawson: '07082',
+	harper: '07083',
+	priest: '07084',
+	initiate: '07085',
+	winged: '07094',
+	fog: '07095',
+	troublemaker: '07105',
+	look: '07106',
+	furtive: '07107',
+	cryptChill: '01167',
+	obscuring: '01168',
+	locked: '01174',
+	nightgaunt: '01172',
+	wings: '01173',
+	hunting: '01135',
+	falseLead: '01136',
+}
+/** The Suspects, in the order Finding Agent Harper lists them, and where each comes into play. */
+export const SUSPECTS = [ELINA.brian, ELINA.othera, ELINA.joyce, ELINA.barnabas, ELINA.zadok, ELINA.friendly]
+export const HIDEOUTS = [ELINA.jail, ELINA.slums, ELINA.sawbone, ELINA.water, ELINA.order, ELINA.green]
+const SUSPECT_HOME: Record<string, string> = {
+	[ELINA.brian]: ELINA.grocery,
+	[ELINA.othera]: ELINA.gilman,
+	[ELINA.joyce]: ELINA.bookshop,
+	[ELINA.barnabas]: ELINA.refinery,
+	[ELINA.zadok]: ELINA.bridge,
+	[ELINA.friendly]: ELINA.harbour,
+}
+/** The campaign log's keys for each Suspect and Hideout (the guide's ids). */
+export const LEAD_KEY: Record<string, string> = {
+	[ELINA.brian]: 'burnham',
+	[ELINA.othera]: 'gilman',
+	[ELINA.joyce]: 'little',
+	[ELINA.barnabas]: 'marsh',
+	[ELINA.zadok]: 'allen',
+	[ELINA.friendly]: 'friendly',
+	[ELINA.jail]: 'innsmouth_jail',
+	[ELINA.slums]: 'shoreward_slums',
+	[ELINA.sawbone]: 'sawbone_alley',
+	[ELINA.water]: 'house_on_water_street',
+	[ELINA.order]: 'order_of_dagon',
+	[ELINA.green]: 'new_church_green',
+}
+/** Act 2 (Found Her!): the resolution for each kidnapper. */
+const KIDNAPPER_RES: Record<string, string> = { [ELINA.brian]: 'R2', [ELINA.othera]: 'R3', [ELINA.joyce]: 'R4', [ELINA.barnabas]: 'R5', [ELINA.zadok]: 'R6', [ELINA.friendly]: 'R7' }
+/** The guide's Location Placement: a diamond (rows are half a card apart). The Hideouts go in the six dotted spaces
+ * above and below; which Hideout takes which space isn't printed, so each has a fixed one. */
+const ELINA_AT: [string, number, number][] = [
+	[ELINA.grocery, 1, 1],
+	[ELINA.refinery, 3, 1],
+	[ELINA.bookshop, 0, 2],
+	[ELINA.square, 2, 2],
+	[ELINA.harbour, 4, 2],
+	[ELINA.gilman, 1, 3],
+	[ELINA.bridge, 3, 3],
+]
+export const HIDEOUT_AT: Record<string, [number, number]> = {
+	[ELINA.green]: [0, 0],
+	[ELINA.order]: [2, 0],
+	[ELINA.jail]: [4, 0],
+	[ELINA.sawbone]: [0, 4],
+	[ELINA.slums]: [2, 4],
+	[ELINA.water]: [4, 4],
+}
+export const isElina = (g: Game) => g.scenario === 'the_vanishing_of_elina_harper'
+export const isSuspect = (code: string) => SUSPECTS.includes(code)
+export const isHideout = (code: string) => HIDEOUTS.includes(code)
+/** Has this Suspect or Hideout been ruled out (seen, in play, or in the victory display)? */
+export function ruledOut(g: Game, code: string) {
+	const e = g.elina
+	if (!e) return false
+	return e.seen.includes(code) || g.victory.includes(code) || g.enemies.some((x) => x.code === code) || g.locs.some((l) => l.code === code)
+}
+
+/** Diagonal neighbours touch; a Hideout also touches the town location in its column. */
+function elinaConnected(g: Game, l: Location): string[] {
+	return g.locs
+		.filter((o) => {
+			if (o.id === l.id) return false
+			const dx = Math.abs(o.x - l.x)
+			const dy = Math.abs(o.y - l.y)
+			if (dx === 1 && dy === 1) return true
+			return dx === 0 && dy === 2 && (isHideout(o.code) || isHideout(l.code)) && !(isHideout(o.code) && isHideout(l.code))
+		})
+		.map((o) => o.id)
+}
+function elinaShroud(g: Game, l: Location, s: number) {
+	const e = g.elina!
+	// Fog over Innsmouth: each location gets +1 shroud (each copy)
+	s += e.fog
+	// Obscuring Fog: +2 shroud
+	s += 2 * e.attached.filter((a) => a.code === ELINA.obscuring && a.loc === l.id).length
+	// Shoreward Slums: -2 shroud for each doom on it
+	if (l.code === ELINA.slums) s -= 2 * l.doom
+	return s
+}
+function elinaHp(g: Game, e: Enemy) {
+	const c = card(e.code) as { hp?: number; hpPer?: boolean }
+	let hp = (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
+	// Angry Mob: +4 health per investigator
+	if (e.code === ELINA.mob) hp += 4 * players(g)
+	// The Rescue: the kidnapper gets +1 health per investigator
+	if (g.act.stage === 2 && e.code === g.elina!.kidnapper) hp += players(g)
+	return hp
+}
+function elinaStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
+	// Winged One: its evade is the shroud value of its location
+	if (e.code === ELINA.winged && s === 'evade') {
+		const l = loc(g, e.loc)
+		return l ? shroud(g, l) : 0
+	}
+	// Initiate of Dagon: +2 fight and +2 evade while it has no doom on it
+	if (e.code === ELINA.initiate && !e.doom) v += 2
+	// Sawbone Alley: each Humanoid enemy there gets +2 fight and -2 evade
+	if (loc(g, e.loc)?.code === ELINA.sawbone && hasTrait(e.code, 'humanoid')) v += s === 'fight' ? 2 : -2
+	return Math.max(0, v)
+}
+
+function setupElina(g: Game, s: Setup) {
+	const kidnapper = SUSPECTS[pick(SUSPECTS.length, rng(g))]
+	const hideout = HIDEOUTS[pick(HIDEOUTS.length, rng(g))]
+	const e: ElinaState = {
+		kidnapper,
+		hideout,
+		leads: shuffle([...SUSPECTS.filter((c) => c !== kidnapper), ...HIDEOUTS.filter((c) => c !== hideout)], rng(g)),
+		leadsGone: false,
+		seen: [],
+		fog: 0,
+		furtive: 0,
+		attached: [],
+		used: [],
+		stalled: [],
+		massive: [],
+		notes: [],
+		memories: [...(s.tic?.memories ?? [])],
+	}
+	g.elina = e
+	for (const [code, x, y] of ELINA_AT) addLoc(g, code, x, y)
+	const square = g.locs.find((l) => l.code === ELINA.square)!
+	for (const i of g.invs) i.loc = square.id
+	g.setAside = [ELINA.winged, ELINA.nightgaunt, ELINA.nightgaunt, ELINA.mob, ELINA.dawson, ELINA.harper]
+	// the encounter deck (The Midnight Masks: only the 2 False Lead and 3 Hunting Shadow)
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!['agents_of_dagon', 'fog_over_innsmouth', 'the_locals', 'chilling_cold', 'locked_doors', 'nightgaunts', 'arkham'].includes(c.set)) continue
+		if (!['enemy', 'treachery'].includes(c.type) || [ELINA.winged, ELINA.nightgaunt].includes(c.code)) continue
+		if (c.set === 'arkham' && ![ELINA.hunting, ELINA.falseLead].includes(c.code)) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		drawOpening(g, i)
+	})
+	say(g, 'Wednesday, August 17, 1927. Five weeks earlier: Agent Dawson drives you into Innsmouth to find Agent Harper.')
+	notice(g, { kind: 'notice', style: 'story', title: 'Find Agent Harper', code: ELINA.finding, text: strip(GUIDE.the_vanishing_of_elina_harper?.story.find_agent_harper_rule?.text) })
+	g.steps = [{ k: 'revealLoc', loc: square.id }]
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- the Leads deck
+function ensureEnc(g: Game) {
+	if (!g.encDeck.length) {
+		g.encDeck = shuffle(g.encDiscard, rng(g))
+		g.encDiscard = []
+	}
+}
+/** Mark Suspects/Hideouts as seen (eliminated). */
+function seeLeads(g: Game, codes: string[]) {
+	const e = g.elina!
+	for (const c of codes) if ((isSuspect(c) || isHideout(c)) && !e.seen.includes(c)) e.seen.push(c)
+}
+/** Shuffle a card into the Leads deck (encounter cards, enemies defeated at the Jail…). */
+function intoLeads(g: Game, code: string) {
+	const e = g.elina!
+	if (e.leadsGone) return false
+	e.leads = shuffle([...e.leads, code], rng(g))
+	return true
+}
+/** How many clues the group could spend on the act's Parley (X per investigator, X ≤ 3). */
+export function leadsMax(g: Game) {
+	const have = active(g).reduce((n, i) => n + i.clues, 0)
+	return Math.min(3, Math.floor(have / players(g)), g.elina?.leads.length ?? 0)
+}
+export function canSearchLeads(g: Game) {
+	const e = g.elina
+	return !!e && g.act.stage === 1 && !e.leadsGone && !e.used.includes('leads@round') && !e.furtive && leadsMax(g) >= 1
+}
+/** Spend X clues per investigator as a group, starting with the active investigator. */
+function groupSpend(g: Game, i: Investigator, n: number) {
+	let need = n
+	for (const x of [i, ...active(g).filter((x) => x !== i)]) {
+		const k = Math.min(need, x.clues)
+		x.clues -= k
+		need -= k
+	}
+}
+/** Draw a card from the Leads deck: a Suspect or a Hideout comes into play; anything else is an encounter card. */
+function drawLead(g: Game, i: Investigator, code: string) {
+	const e = g.elina!
+	take(e.leads, code)
+	seeLeads(g, [code])
+	if (isSuspect(code)) return suspectOut(g, code)
+	if (isHideout(code)) return hideoutOut(g, code)
+	now(g, { k: 'revealEnc', inv: i.idx, code })
+}
+/** A Suspect's Revelation: into play at its location with 1 clue per investigator on it (aloof). */
+function suspectOut(g: Game, code: string) {
+	const home = g.locs.find((l) => l.code === SUSPECT_HOME[code])
+	const en: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: home?.id ?? null, keys: [], clues: players(g) }
+	g.enemies.push(en)
+	say(g, `${nameOf(code)} is found at ${home ? nameOf(home.code) : 'the edge of town'} (${en.clues} clue${en.clues === 1 ? '' : 's'} to parley out of them).`)
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(code), code, text: card(code).text })
+	engageAll(g)
+}
+/** A Hideout's Revelation: put it into play (revealed) in its space. */
+function hideoutOut(g: Game, code: string, extraClues = 0) {
+	const [x, y] = HIDEOUT_AT[code]
+	const l = addLoc(g, code, x, y)
+	l.revealed = true
+	l.clues = clueValue(g, code) + extraClues
+	say(g, `${nameOf(code)} is found.`)
+	notice(g, { kind: 'notice', style: 'location', title: nameOf(code), code })
+	return l
+}
+
+// ---------------------------------------------------------------- parley
+/** Parley abilities: the Suspects at your location, an Innsmouth Troublemaker here or at a connecting location. */
+export function elinaParleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	const e = g.elina!
+	const out: { code: string; label: string; ok: boolean; why?: string }[] = []
+	const here = connected(g, i.loc!)
+	for (const en of g.enemies) {
+		let label = ''
+		let why = ''
+		if (isSuspect(en.code) && en.loc === i.loc && (en.clues ?? 0) > 0 && !(g.act.stage === 2 && en.code === e.kidnapper)) {
+			label = {
+				[ELINA.friendly]: '➤ Parley: test Agility (2) — fail: 1 damage; succeed: take 1 of his clues',
+				[ELINA.zadok]: '➤ Parley: test Agility (3) — succeed: take 1 of his clues',
+				[ELINA.brian]: '➤ Parley: discard cards with 3+ skill icons — take 1 of his clues',
+				[ELINA.barnabas]: '➤ Parley: test Willpower (2) — fail: 1 horror; succeed: take 1 of his clues',
+				[ELINA.joyce]: '➤ Parley: test Willpower (3) — succeed: take 1 of her clues',
+				[ELINA.othera]: '➤ Parley: spend 3 resources — take 1 of her clues',
+			}[en.code]!
+			if (en.code === ELINA.othera && i.resources < 3) why = 'Not enough resources'
+			if (en.code === ELINA.brian && i.hand.reduce((n, c) => n + skillIconCount(c.code), 0) < 3) why = 'Not enough skill icons in your hand'
+		} else if (en.code === ELINA.troublemaker && en.loc && (en.loc === i.loc || here.includes(en.loc)) && !en.exhausted) {
+			label = '➤ Parley: place 1 of your clues on your location — exhaust it (it does not ready next upkeep)'
+			if (i.clues < 1) why = 'You have no clues'
+		} else continue
+		if (i.actions < 1) why = 'No actions left'
+		if (e.furtive) why = 'Furtive Locals: investigators cannot parley'
+		out.push({ code: `e${en.uid}`, label, ok: !why, why })
+	}
+	return out
+}
+const skillIconCount = (code: string) => Object.values(PCARDS[code]?.icons ?? {}).reduce((n, v) => n + (v ?? 0), 0)
+
+function elinaParley(g: Game, i: Investigator, code: string): boolean | void {
+	const opt = elinaParleyOptions(g, i).find((o) => o.code === code)
+	if (!opt?.ok) return false
+	const en = enemy(g, Number(code.slice(1)))
+	if (!en) return false
+	g.prompt = null
+	spendAction(g, i)
+	say(g, `${i.name} parleys with ${nameOf(en.code)}.`)
+	const win: Step[] = [{ k: 'elinaParleyClue', inv: i.idx, enemy: en.uid }]
+	switch (en.code) {
+		case ELINA.friendly:
+			return void later(g, testStep(g, i, 'a', 2, 'other', 'Parley with Robert Friendly', { parley: true, onWin: win, onFail: [{ k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: 'Robert Friendly' }] }))
+		case ELINA.zadok:
+			return void later(g, testStep(g, i, 'a', 3, 'other', 'Parley with Zadok Allen', { parley: true, onWin: win }))
+		case ELINA.barnabas:
+			return void later(g, testStep(g, i, 'w', 2, 'other', 'Parley with Barnabas Marsh', { parley: true, onWin: win, onFail: [{ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Barnabas Marsh' }] }))
+		case ELINA.joyce:
+			return void later(g, testStep(g, i, 'w', 3, 'other', 'Parley with Joyce Little', { parley: true, onWin: win }))
+		case ELINA.othera:
+			i.resources -= 3
+			say(g, `${i.name} spends 3 resources.`)
+			return void later(g, ...win)
+		case ELINA.brian:
+			return void later(g, { k: 'elinaBrianPick', inv: i.idx, enemy: en.uid, data: [] })
+		case ELINA.troublemaker: {
+			const l = loc(g, i.loc)
+			i.clues--
+			if (l) l.clues++
+			en.exhausted = true
+			if (en.engaged != null) en.engaged = null
+			g.elina!.stalled.push(en.uid)
+			return void say(g, `${i.name} slips a clue to the troublemaker's friends: the Innsmouth Troublemaker backs off (exhausted until after the next upkeep).`)
+		}
+	}
+}
+/** Take 1 clue from a Suspect; with none left, they go to the victory display. */
+function parleyClue(g: Game, i: Investigator, uid: number) {
+	const en = enemy(g, uid)
+	if (!en || !en.clues) return
+	en.clues--
+	i.clues++
+	say(g, `${i.name} takes 1 clue from ${nameOf(en.code)}.`)
+	if (en.clues > 0) return
+	g.enemies = g.enemies.filter((x) => x !== en)
+	g.victory.push(en.code)
+	say(g, `${nameOf(en.code)} has told you all they know (victory display).`)
+}
+
+// ---------------------------------------------------------------- locations
+export function elinaLocAbilities(g: Game, i: Investigator, l: Location) {
+	const e = g.elina!
+	const out: { what: string; label: string; action: boolean; code?: string; cost?: number }[] = []
+	if (canSearchLeads(g)) out.push({ what: 'leads', label: `Search for leads: spend clues as a group (Parley, once per round) to reveal up to ${leadsMax(g)} card${leadsMax(g) > 1 ? 's' : ''} of the Leads deck and draw 1`, action: false, code: ELINA.acts[0] })
+	const once = (k: string) => !i.used.includes(`${k}@game`)
+	if (l.code === ELINA.square) {
+		out.push({ what: 'resign', label: 'Resign: you decide to lay low for a while', action: true })
+		if (i.resources >= 2) out.push({ what: 'squareMove', label: 'Spend 2 resources: move to a connecting location', action: false })
+	}
+	if (l.code === ELINA.refinery && once('refinery')) out.push({ what: 'refinery', label: 'Draw 4 cards (once per game)', action: true, cost: 2 })
+	if (l.code === ELINA.gilman && once('gilman') && (i.damage || i.horror)) out.push({ what: 'gilman', label: 'Heal 2 damage or horror (once per game)', action: true })
+	if (l.code === ELINA.grocery && once('grocery') && i.deck.length) out.push({ what: 'grocery', label: 'Search the top 6 cards of your deck for an Item (once per game)', action: true })
+	if (l.code === ELINA.bridge && once('bridge')) out.push({ what: 'bridge', label: 'Gain 4 resources (once per game)', action: true, cost: 2 })
+	if (l.code === ELINA.green && l.clues === 0 && !e.used.includes('green@game') && e.leads.length && !e.leadsGone) out.push({ what: 'green', label: 'Look at the top card of the Leads deck; discard it unless it has Victory X (group limit once per game)', action: true, cost: 2 })
+	for (const a of e.attached.filter((a) => a.loc === l.id && a.code === ELINA.locked)) out.push({ what: `locked:${a.uid}`, label: 'Locked Door: test Combat or Agility (4)', action: true, code: ELINA.locked })
+	return out
+}
+function elinaLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const e = g.elina!
+	if (what.startsWith('locked:')) {
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: 'Locked Door: break it down (Combat) or pick the locks (Agility)? (4)',
+			options: (['c', 'a'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+			then: 'elinaLockedTest', data: Number(what.slice(7)),
+		}
+		return
+	}
+	switch (what) {
+		case 'leads': {
+			const max = leadsMax(g)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'The Search for Agent Harper: how many leads? (spend that many clues per investigator, as a group)',
+				text: `Reveal that many cards from the top of the Leads deck and draw 1 of them. The rest go back with the top card of the encounter deck, shuffled. ${e.leads.length} card${e.leads.length === 1 ? '' : 's'} in the Leads deck.`,
+				options: [1, 2, 3].map((x) => ({ id: String(x), label: `${x} lead${x > 1 ? 's' : ''} · ${x * players(g)} clue${x * players(g) > 1 ? 's' : ''}`, disabled: x > max })),
+				then: 'elinaLeads', optional: true,
+			}
+			return
+		}
+		case 'resign':
+			return elinaResign(g, i)
+		case 'squareMove':
+			i.resources -= 2
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Innsmouth Square: move to a connecting location',
+				options: connected(g, l.id).map((id) => ({ id, label: loc(g, id)!.revealed ? nameOf(loc(g, id)!.code) : ((card(loc(g, id)!.code) as { backName?: string }).backName ?? nameOf(loc(g, id)!.code)), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })),
+				then: 'pickMove',
+			}
+			return
+		case 'refinery':
+			i.used.push('refinery@game')
+			drawPlayer(g, i, 4)
+			return say(g, `${i.name} goes through the refinery's ledgers and draws 4 cards.`)
+		case 'gilman': {
+			i.used.push('gilman@game')
+			const opts = [
+				{ id: '2-0', label: 'Heal 2 damage', disabled: i.damage < 1 },
+				{ id: '1-1', label: 'Heal 1 damage and 1 horror', disabled: i.damage < 1 || i.horror < 1 },
+				{ id: '0-2', label: 'Heal 2 horror', disabled: i.horror < 1 },
+			]
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Gilman House: a night’s rest', options: opts, then: 'elinaGilman' }
+			return
+		}
+		case 'grocery': {
+			i.used.push('grocery@game')
+			const top = i.deck.slice(0, 6)
+			const items = top.filter((c) => hasTrait(c.code, 'item'))
+			if (!items.length) {
+				i.deck = shuffle(i.deck, rng(g))
+				return say(g, `${i.name} finds nothing useful on the grocery's shelves.`)
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'First National Grocery: take an Item into your hand', options: items.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'elinaGrocery', optional: true }
+			return
+		}
+		case 'bridge':
+			i.used.push('bridge@game')
+			i.resources += 4
+			return say(g, `${i.name} gains 4 resources under the Fish Street Bridge.`)
+		case 'green': {
+			e.used.push('green@game')
+			const top = e.leads[0]
+			if (!top) return
+			seeLeads(g, [top])
+			const keep = isSuspect(top) || isHideout(top) || (ENC[top]?.victory ?? 0) > 0
+			if (!keep) {
+				e.leads.shift()
+				g.encDiscard.push(top)
+			}
+			say(g, `New Church Green: the top lead is ${nameOf(top)}${keep ? ' — it stays.' : ' — discarded.'}`)
+			notice(g, { kind: 'notice', style: 'card', title: `The top of the Leads deck: ${nameOf(top)}`, code: top, back: false, text: keep ? 'It stays on top of the Leads deck.' : 'It has no Victory X: it is discarded.' })
+			return
+		}
+	}
+}
+/** Resign at Innsmouth Square. */
+function elinaResign(g: Game, i: Investigator) {
+	i.resigned = true
+	for (const en of g.enemies) if (en.engaged === i.idx) en.engaged = null
+	say(g, `${i.name} lays low for a while (resigned).`)
+	if (!active(g).length) now(g, { k: 'end', res: 'no_resolution' })
+	else now(g, { k: 'endTurn', inv: i.idx })
+}
+/** After a successful or failed investigation at a town location or a Hideout. */
+function elinaTestDone(g: Game, t: SkillTest): Step[] {
+	const e = g.elina!
+	const i = g.invs[t.inv]
+	const out: Step[] = []
+	const l = typeof t.target === 'string' ? loc(g, t.target) : undefined
+	if (t.kind === 'investigate' && l) {
+		if (t.success) {
+			// Obscuring Fog: after the attached location is successfully investigated, discard it
+			for (const a of e.attached.filter((a) => a.code === ELINA.obscuring && a.loc === l.id)) {
+				e.attached = e.attached.filter((x) => x !== a)
+				g.encDiscard.push(a.code)
+				say(g, `The fog over ${nameOf(l.code)} lifts.`)
+			}
+			if ((t.by ?? 0) >= 3 && l.code === ELINA.harbour && !e.used.includes('harbour@round') && e.leads.length && !e.leadsGone) out.push({ k: 'elinaHarbour', inv: i.idx })
+			if ((t.by ?? 0) >= 3 && l.code === ELINA.water) out.push({ k: 'elinaWater', inv: i.idx })
+		} else {
+			// The Little Bookshop: shuffle the top card of the encounter deck into the Leads deck
+			if (l.code === ELINA.bookshop && !e.leadsGone) out.push({ k: 'elinaBookshop' })
+			// Shoreward Slums: place 1 doom on it
+			if (l.code === ELINA.slums) out.push({ k: 'elinaSlums', loc: l.id })
+		}
+	}
+	// Retaliate (the Angry Mob): a failed attack against it
+	const en = typeof t.target === 'number' ? enemy(g, t.target) : undefined
+	if (en && t.kind === 'fight' && !t.success && !en.exhausted && /\bRetaliate\b/.test(card(en.code).text ?? '')) {
+		say(g, `${nameOf(en.code)} retaliates!`)
+		out.push({ k: 'attack', enemy: en.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	return out
+}
+function elinaDiscovered(g: Game, i: Investigator, l: Location) {
+	const e = g.elina!
+	// Esoteric Order of Dagon: after its last clue is discovered, remove the top card of the Leads deck from the game
+	if (l.code === ELINA.order && l.clues === 0 && e.leads.length && !e.leadsGone) {
+		e.leads.shift()
+		say(g, 'In the Order’s hall, a lead is burned before you can read it: the top card of the Leads deck is removed from the game.')
+	}
+	if (g.act.stage === 2) later(g, { k: 'elinaCheckAct' })
+	void i
+}
+
+// ---------------------------------------------------------------- enemies
+/** Priest of Dagon: when it would be defeated or evaded with no doom on it, it heals, readies and takes 1 doom instead. */
+function priestRises(g: Game, en: Enemy): boolean {
+	if (en.code !== ELINA.priest || en.doom) return false
+	en.damage = 0
+	en.exhausted = false
+	en.doom = 1
+	say(g, 'The Priest of Dagon rises again, chanting (1 doom on it).')
+	later(g, { k: 'checkDoom' })
+	return true
+}
+/** An enemy defeated in Innsmouth: Suspects, the Jail, Winged One. Returns true if it was dealt with here. */
+function elinaDefeated(g: Game, i: Investigator, en: Enemy): boolean {
+	const e = g.elina!
+	if (isSuspect(en.code)) {
+		g.enemies = g.enemies.filter((x) => x !== en)
+		g.victory.push(en.code)
+		seeLeads(g, [en.code])
+		if (en.code === e.kidnapper) {
+			say(g, `${nameOf(en.code)}, the kidnapper, is subdued (victory display).`)
+			later(g, { k: 'elinaCheckAct' })
+			return true
+		}
+		// the agenda — Forced: if you defeat a Suspect other than the kidnapper, take control of each clue on it
+		const n = en.clues ?? 0
+		i.clues += n
+		const line = `${nameOf(en.code)} is out for blood.`
+		if (!e.notes.includes(line)) e.notes.push(line, `#${LEAD_KEY[en.code]}_out_for_blood`)
+		say(g, `${nameOf(en.code)} is defeated${n ? `; ${i.name} takes the ${n} clue${n > 1 ? 's' : ''} on them` : ''}. ${line}`)
+		return true
+	}
+	// Innsmouth Jail: when you defeat an enemy there, shuffle it into the Leads deck instead of discarding it
+	if (loc(g, en.loc)?.code === ELINA.jail && !ENC[en.code]?.victory && !PCARDS[en.code] && intoLeads(g, en.code)) {
+		g.enemies = g.enemies.filter((x) => x !== en)
+		say(g, `${nameOf(en.code)} is locked up — and shuffled into the Leads deck.`)
+		return true
+	}
+	return false
+}
+/** Winged One takes 1 fewer damage except from Ranged, Firearm or Spell cards (to a minimum of 1). */
+function wingedSoak(g: Game, en: Enemy, n: number, src?: string) {
+	if (en.code !== ELINA.winged || n <= 1) return n
+	if (src && ['ranged', 'firearm', 'spell'].some((t) => hasTrait(src, t))) return n
+	return n - 1
+}
+function elinaEnemyDrawn(g: Game, i: Investigator, code: string) {
+	// Priest / Initiate of Dagon — Spawn: any empty location
+	if (code === ELINA.priest || code === ELINA.initiate) {
+		const empty = g.locs.filter((l) => !active(g).some((x) => x.loc === l.id))
+		if (!empty.length) {
+			g.encDiscard.push(code)
+			return say(g, `${nameOf(code)} finds nowhere to lurk and is discarded.`)
+		}
+		if (empty.length === 1) return void elinaSpawn(g, code, empty[0].id)
+		g.prompt = {
+			kind: 'choose', inv: g.lead, title: `${nameOf(code)} spawns at any empty location: choose one`,
+			options: empty.map((l) => ({ id: l.id, label: l.revealed ? nameOf(l.code) : ((card(l.code) as { backName?: string }).backName ?? nameOf(l.code)), code: l.code, back: !l.revealed })),
+			then: 'elinaSpawnAt', data: code,
+		}
+		return
+	}
+	// Innsmouth Troublemaker — Spawn: the location with the most clues
+	if (code === ELINA.troublemaker) {
+		const most = Math.max(...g.locs.map((l) => l.clues))
+		const at = heathNearest(g, i.loc, g.locs.filter((l) => l.clues === most).map((l) => l.id))
+		return void elinaSpawn(g, code, at)
+	}
+	spawnEngaged(g, code, i)
+}
+function elinaSpawn(g: Game, code: string, at: string) {
+	const en: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] }
+	g.enemies.push(en)
+	say(g, `${nameOf(code)} spawns at ${nameOf(loc(g, at)!.code)}.`)
+	engageAll(g)
+	return en
+}
+/** Thomas Dawson: after an enemy attacks an investigator at his location, exhaust him: that investigator draws 1. */
+function dawsonReacts(g: Game, i: Investigator) {
+	for (const x of active(g)) {
+		const d = x.play.find((c) => c.code === ELINA.dawson && !c.exhausted)
+		if (!d || x.loc !== i.loc) continue
+		d.exhausted = true
+		say(g, `Thomas Dawson: “Watch it!” — ${i.name} draws 1 card.`)
+		later(g, { k: 'draw', inv: i.idx, n: 1 })
+		return
+	}
+}
+/** Place doom on the enemy nearest to an investigator (the cultist token). */
+function doomNearest(g: Game, i: Investigator, n: number) {
+	const ens = g.enemies.filter((x) => x.loc)
+	if (!ens.length) return say(g, 'There is no enemy to place doom on.')
+	const d = i.loc ? distances(g, i.loc) : {}
+	const en = [...ens].sort((a, b) => (d[a.loc!] ?? 99) - (d[b.loc!] ?? 99))[0]
+	en.doom += n
+	say(g, `${n} doom is placed on ${nameOf(en.code)}.`)
+	later(g, { k: 'checkDoom' })
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function elinaToken(g: Game, tok: string, hard: boolean): { v: number; note: string; auto?: boolean } {
+	switch (tok) {
+		case 'skull':
+			return { v: -(g.agenda.stage + (hard ? 1 : 0)), note: `-X: X is ${hard ? '1 more than ' : ''}the current agenda number.` }
+		case 'cultist':
+			return { v: -2, note: hard ? 'Place 1 doom on the nearest enemy (2 doom if you fail).' : 'If you fail, place 1 doom on the nearest enemy.' }
+		case 'tablet':
+			return { v: -3, note: hard ? 'Take 1 horror (and 1 damage too if you fail).' : 'If you fail, take 1 horror.' }
+		case 'elder_thing':
+			return { v: -4, note: hard ? 'Place 1 of your clues on your location (2 if you fail).' : 'If you fail, place 1 of your clues on your location.' }
+	}
+	return { v: 0, note: '' }
+}
+function elinaTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'cultist' && (hard || !success)) return [{ k: 'elinaDoomNearest', inv: i.idx, n: hard && !success ? 2 : 1 }]
+	if (tok === 'tablet' && (hard || !success)) return [{ k: 'tokenDamage', inv: i.idx, hor: 1, dmg: hard && !success ? 1 : 0 }]
+	if (tok === 'elder_thing' && (hard || !success)) return [{ k: 'elinaDropClues', inv: i.idx, n: hard && !success ? 2 : 1 }]
+	return []
+}
+
+// ---------------------------------------------------------------- encounter cards
+function elinaTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const e = g.elina!
+	const l = loc(g, i.loc)
+	const name = nameOf(code)
+	switch (code) {
+		case ELINA.fog:
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onWin: [{ k: 'elinaEither', inv: i.idx, code, both: false }], onFail: [{ k: 'elinaEither', inv: i.idx, code, both: true }] }))
+			return true
+		case ELINA.furtive:
+			now(g, testStep(g, i, 'i', 3, 'treachery', name, { onWin: [{ k: 'elinaEither', inv: i.idx, code, both: false }], onFail: [{ k: 'elinaEither', inv: i.idx, code, both: true }] }))
+			return true
+		case ELINA.look:
+			i.threat.push(threatCard(g, code, i.idx))
+			say(g, `${i.name} catches their reflection: the Innsmouth Look.`)
+			now(g, { k: 'checkDefeat' })
+			return true
+		case ELINA.cryptChill:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 4, 'treachery', name, { onFail: [{ k: 'rockCryptChill', inv: i.idx }] }))
+			return true
+		case ELINA.obscuring:
+			if (!l || e.attached.some((a) => a.code === code && a.loc === l.id)) {
+				g.encDiscard.push(code)
+				return true
+			}
+			e.attached.push({ uid: g.uid++, code, loc: l.id })
+			say(g, `Obscuring Fog settles over ${nameOf(l.code)} (+2 shroud).`)
+			return true
+		case ELINA.locked: {
+			const free = g.locs.filter((x) => !e.attached.some((a) => a.code === code && a.loc === x.id))
+			if (!free.length) {
+				g.encDiscard.push(code)
+				return true
+			}
+			const most = Math.max(...free.map((x) => x.clues))
+			const at = heathNearest(g, i.loc, free.filter((x) => x.clues === most).map((x) => x.id))
+			e.attached.push({ uid: g.uid++, code, loc: at })
+			say(g, `A door slams shut and locks: ${nameOf(loc(g, at)!.code)} cannot be investigated.`)
+			return true
+		}
+		case ELINA.wings:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 4, 'treachery', name, { onFail: [{ k: 'damage', inv: i.idx, dmg: 1, hor: 1, direct: false, src: name }, { k: 'elinaWings', inv: i.idx }] }))
+			return true
+		case ELINA.hunting:
+			g.encDiscard.push(code)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Hunting Shadow (Peril): you must either',
+				options: [
+					{ id: 'clue', label: 'Spend 1 clue', disabled: i.clues < 1 },
+					{ id: 'damage', label: 'Take 2 damage' },
+				],
+				then: 'nightHunting',
+			}
+			return true
+		case ELINA.falseLead:
+			g.encDiscard.push(code)
+			if (!i.clues) {
+				surge()
+				return true
+			}
+			now(g, testStep(g, i, 'i', 4, 'treachery', name, { onFail: [{ k: 'elinaFalseLead', inv: i.idx }] }))
+			return true
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- agenda, act, the accusation
+function elinaAgenda(g: Game) {
+	const e = g.elina!
+	const a = agendaCard(g)
+	g.agenda.doom = 0
+	for (const en of g.enemies) en.doom = 0
+	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) for (const c of [...i.play, ...i.threat]) c.doom = 0
+	say(g, `The agenda advances: ${a.backName}.`)
+	if (g.agenda.stage === 1) {
+		notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: 'The townsfolk have caught on to you. The Winged One and both Hunting Nightgaunts are shuffled into the encounter deck, with the discard pile.' })
+		for (const c of [ELINA.winged, ELINA.nightgaunt, ELINA.nightgaunt]) take(g.setAside, c)
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, ELINA.winged, ELINA.nightgaunt, ELINA.nightgaunt], rng(g))
+		g.encDiscard = []
+		g.agenda.stage = 2
+		if (e.memories.includes('a decision to stick together')) {
+			notice(g, { kind: 'notice', style: 'story', title: 'A decision to stick together', code: ELINA.dawson, text: 'After several days of investigation, you meet up with Agent Dawson. He shows you a figurine of emerald stone depicting some sort of aquatic monstrosity, a piece of heart-shaped amber embedded in its center. “I’m glad I roped you in on this case,” Dawson says. “It’s looking less and less like mob work with each passing hour. Let’s stick together from here on out.”' })
+			const opts = active(g)
+			if (opts.length === 1) later(g, { k: 'elinaDawson', inv: opts[0].idx, choice: String(opts[0].idx) })
+			else if (opts.length) later(g, { k: 'elinaAsk', p: { kind: 'choose', inv: g.lead, title: 'Thomas Dawson joins you: who takes control of him? (He does not take up an ally slot.)', options: opts.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'elinaDawson' } })
+		}
+		return
+	}
+	// Growing Suspicion / Frantic Pursuit: Driven Out (→R1)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.backFlavor) })
+	later(g, { k: 'end', res: 'R1' })
+}
+/** The Search for Agent Harper — Objective: you may advance at the end of any round (the accusation). */
+function elinaAccuse(g: Game, inv: number) {
+	const e = g.elina!
+	const a = actCard(g)
+	say(g, 'The act advances: The Accusation.')
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.backFlavor) })
+	notice(g, { kind: 'notice', style: 'story', title: 'The Accusation', code: ELINA.finding, text: strip(GUIDE.the_vanishing_of_elina_harper?.story.accusation_story?.text) })
+	const sus = SUSPECTS.filter((c) => !g.victory.includes(c) && !g.enemies.some((x) => x.code === c))
+	later(g, {
+		k: 'elinaAsk',
+		p: {
+			kind: 'choose', inv, title: 'The Accusation: who kidnapped Agent Harper?',
+			text: 'Not a Suspect in play or in the victory display. Those marked “ruled out” have turned up in the Leads deck.',
+			options: sus.map((c) => ({ id: c, label: `${nameOf(c)}${e.seen.includes(c) ? ' (ruled out)' : ''}`, code: c })),
+			then: 'elinaAccuseSuspect',
+		},
+	})
+}
+function elinaReveal(g: Game, inv: number, suspect: string, hideout: string) {
+	const e = g.elina!
+	const correct = Number(suspect === e.kidnapper) + Number(hideout === e.hideout)
+	e.accused = { suspect, hideout, correct }
+	e.notes.push(`You accused ${nameOf(suspect)}, at ${nameOf(hideout)}.`, `The kidnapper was ${nameOf(e.kidnapper)}, at ${nameOf(e.hideout)}.`, `#kidnapper:${LEAD_KEY[e.kidnapper]}`, `#hideout:${LEAD_KEY[e.hideout]}`)
+	say(g, `The accusation: ${nameOf(suspect)} at ${nameOf(hideout)}. The truth: ${nameOf(e.kidnapper)} at ${nameOf(e.hideout)}.`)
+	notice(g, { kind: 'notice', style: 'card', title: `The kidnapper: ${nameOf(e.kidnapper)}`, code: e.kidnapper, text: suspect === e.kidnapper ? 'You were right about who.' : `Not ${nameOf(suspect)}.` })
+	notice(g, { kind: 'notice', style: 'location', title: `The hideout: ${nameOf(e.hideout)}`, code: e.hideout, text: hideout === e.hideout ? 'You were right about where.' : `Not ${nameOf(hideout)}.` })
+	if (!correct) {
+		notice(g, { kind: 'notice', style: 'story', title: 'The wrong track', code: ELINA.finding, text: 'Neither the Suspect nor the Hideout match your accusation. The investigators are on the wrong track and must resign immediately.' })
+		for (const i of active(g)) i.resigned = true
+		g.steps = []
+		return later(g, { k: 'end', res: 'no_resolution' })
+	}
+	if (correct === 1) {
+		notice(g, { kind: 'notice', style: 'card', title: 'An Angry Mob', code: ELINA.mob, text: 'Your accusation is partially correct. You may proceed, but your careless investigation has angered the citizens of Innsmouth: an Angry Mob gathers in Innsmouth Square.' })
+		take(g.setAside, ELINA.mob)
+		const sq = g.locs.find((l) => l.code === ELINA.square)
+		if (sq) elinaSpawn(g, ELINA.mob, sq.id)
+	} else notice(g, { kind: 'notice', style: 'story', title: 'You were right', code: ELINA.finding, text: 'Your accusation is correct. The investigators may proceed.' })
+	// the final act and agenda
+	g.act.stage = 2
+	g.agenda.stage = 3
+	g.agenda.doom = 0
+	const l = hideoutOut(g, e.hideout, players(g))
+	e.elinaAt = l.id
+	take(g.setAside, ELINA.harper)
+	e.leads = []
+	e.leadsGone = true
+	const k = elinaSpawn(g, e.kidnapper, l.id)
+	k.clues = 0
+	const ac = actCard(g)
+	notice(g, { kind: 'notice', style: 'act', title: ac.name, code: ac.code, text: strip(ac.text) })
+	say(g, `Agent Harper is held at ${nameOf(e.hideout)}, guarded by ${nameOf(e.kidnapper)}. The Leads deck is removed from the game.`)
+	void inv
+}
+/** The Rescue — Objective: the kidnapper in the victory display, or no clues on Elina Harper's location (both, with 2+ investigators). */
+export function rescueProgress(g: Game) {
+	const e = g.elina
+	const l = loc(g, e?.elinaAt ?? null)
+	return { caught: !!e && g.victory.includes(e.kidnapper), freed: !!l && l.clues === 0, both: players(g) >= 2 }
+}
+function elinaCheckAct(g: Game) {
+	if (g.act.stage !== 2 || g.over) return
+	const p = rescueProgress(g)
+	const done = p.both ? p.caught && p.freed : p.caught || p.freed
+	if (!done) return
+	const a = actCard(g)
+	say(g, 'The act advances: Found Her!')
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.backFlavor) })
+	g.steps = []
+	later(g, { k: 'end', res: KIDNAPPER_RES[g.elina!.kidnapper] })
+}
+function elinaRoundEnds(g: Game) {
+	const e = g.elina!
+	e.used = e.used.filter((u) => !u.endsWith('@round'))
+	// Priest / Initiate of Dagon — Forced: at the end of the round, if it is ready and has no doom, place 1 doom on it
+	let doom = false
+	for (const en of g.enemies)
+		if ((en.code === ELINA.priest || en.code === ELINA.initiate) && !en.exhausted && !en.doom && en.loc) {
+			en.doom = 1
+			doom = true
+			say(g, `${nameOf(en.code)} chants: 1 doom on it.`)
+		}
+	// Fog over Innsmouth / Furtive Locals — Forced: at the end of the round, discard 1 copy from play
+	if (e.fog) {
+		e.fog--
+		g.encDiscard.push(ELINA.fog)
+		say(g, 'One Fog over Innsmouth lifts.')
+	}
+	if (e.furtive) {
+		e.furtive--
+		g.encDiscard.push(ELINA.furtive)
+		say(g, 'One Furtive Locals is discarded: the locals talk a little more freely.')
+	}
+	if (doom) now(g, { k: 'checkDoom' })
+	// The Search for Agent Harper — Objective: you may advance at the end of any round
+	if (g.act.stage === 1 && !g.over && active(g).length)
+		later(g, {
+			k: 'elinaAsk',
+			p: {
+				kind: 'choose', inv: active(g).find((i) => i.idx === g.lead)?.idx ?? active(g)[0].idx, title: 'The round ends. Make the accusation now?',
+				text: `${SUSPECTS.filter((c) => !ruledOut(g, c)).length} Suspect${SUSPECTS.filter((c) => !ruledOut(g, c)).length === 1 ? '' : 's'} and ${HIDEOUTS.filter((c) => !ruledOut(g, c)).length} Hideout${HIDEOUTS.filter((c) => !ruledOut(g, c)).length === 1 ? '' : 's'} not yet ruled out. You get one chance: advance when you believe you know who took Agent Harper and where. Growing Suspicion (agenda 2) ends the search.`,
+				options: [{ id: 'yes', label: 'Make the accusation', code: ELINA.acts[0] }],
+				then: 'elinaAccuseNow', optional: true,
+			},
+		})
+}
+function elinaEnding(g: Game, res: string) {
+	const e = g.elina!
+	const log: string[] = [...e.notes]
+	const chain: string[] = []
+	if (res === 'no_resolution') {
+		chain.push('no_resolution')
+		res = 'R1'
+	}
+	chain.push(res)
+	if (res === 'R1') log.push('The mission failed.', '#mission_failed')
+	else log.push('The mission was successful.', '#mission_succeeded')
+	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: 0, log, chain }
+	g.prompt = null
+	g.steps = []
+	return res
+}
+
+// ---------------------------------------------------------------- the scenario's steps
+function elinaStep(g: Game, s: Step) {
+	const e = g.elina!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'elinaAsk':
+			if (s.p.kind === 'choose' && !s.p.options.length) return
+			g.prompt = s.p
+			return
+		case 'elinaRoundEnds':
+			return elinaRoundEnds(g)
+		case 'elinaEnemyEnds':
+			for (const uid of e.massive) {
+				const en = enemy(g, uid)
+				if (en) en.exhausted = true
+			}
+			e.massive = []
+			return
+		case 'elinaCheckAct':
+			return elinaCheckAct(g)
+		case 'elinaLeads': {
+			if (s.choice === 'skip' || !i) return
+			const x = Math.min(Number(s.choice), leadsMax(g))
+			if (x < 1 || !canSearchLeads(g)) return
+			e.used.push('leads@round')
+			groupSpend(g, i, x * players(g))
+			const shown = e.leads.slice(0, x)
+			seeLeads(g, shown)
+			say(g, `The investigators spend ${x * players(g)} clue${x * players(g) > 1 ? 's' : ''} and follow up ${x} lead${x > 1 ? 's' : ''}: ${shown.map(nameOf).join(', ')}.`)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'The Search for Agent Harper: draw 1 of these leads',
+				text: 'A Suspect comes into play aloof at their location, with 1 clue per investigator to parley out of them. A Hideout comes into play. Anything else is resolved as an encounter card. The others go back into the Leads deck with the top card of the encounter deck. Every Suspect and Hideout you see here is ruled out.',
+				options: shown.map((c) => ({ id: c, label: nameOf(c), code: c })),
+				then: 'elinaLeadDrawn',
+			}
+			return
+		}
+		case 'elinaLeadDrawn': {
+			const code = s.choice as string
+			take(e.leads, code)
+			ensureEnc(g)
+			const top = g.encDeck.shift()
+			if (top) e.leads.push(top)
+			e.leads = shuffle(e.leads, rng(g))
+			return drawLead(g, i!, code)
+		}
+		case 'elinaParleyClue':
+			if (i) parleyClue(g, i, s.enemy)
+			return
+		case 'elinaBrianPick': {
+			if (!i) return
+			const chosen = s.data as number[]
+			const total = chosen.reduce((n, uid) => n + skillIconCount(i.hand.find((c) => c.uid === uid)?.code ?? ''), 0)
+			if (total >= 3) {
+				for (const uid of chosen) {
+					const c = i.hand.find((x) => x.uid === uid)
+					if (c) discardFromHand(g, i, c)
+				}
+				return parleyClue(g, i, s.enemy)
+			}
+			const left = i.hand.filter((c) => !chosen.includes(c.uid) && skillIconCount(c.code) > 0)
+			if (!left.length) return say(g, 'Brian Burnham isn’t impressed.')
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Brian Burnham wants out: discard cards with 3 skill icons in total (${total} so far)`,
+				options: left.map((c) => ({ id: String(c.uid), label: `${nameOf(c.code)} (${skillIconCount(c.code)} icon${skillIconCount(c.code) === 1 ? '' : 's'})`, code: c.code })),
+				then: 'elinaBrianAdd', data: { enemy: s.enemy, chosen },
+			}
+			return
+		}
+		case 'elinaBrianAdd':
+			return now(g, { k: 'elinaBrianPick', inv: s.inv, enemy: s.data.enemy, data: [...s.data.chosen, Number(s.choice)] })
+		case 'elinaGilman': {
+			const [d, h] = (s.choice as string).split('-').map(Number)
+			const dd = Math.min(d, i!.damage)
+			const hh = Math.min(h, i!.horror)
+			i!.damage -= dd
+			i!.horror -= hh
+			return say(g, `${i!.name} rests at the Gilman House: heals ${[dd && `${dd} damage`, hh && `${hh} horror`].filter(Boolean).join(' and ') || 'nothing'}.`)
+		}
+		case 'elinaGrocery': {
+			if (s.choice !== 'skip') {
+				const at = i!.deck.findIndex((c) => c.uid === Number(s.choice))
+				if (at >= 0) {
+					const [c] = i!.deck.splice(at, 1)
+					i!.hand.push(c)
+					say(g, `${i!.name} buys ${nameOf(c.code)} at the First National Grocery.`)
+				}
+			}
+			i!.deck = shuffle(i!.deck, rng(g))
+			return
+		}
+		case 'elinaLockedTest':
+			return now(g, testStep(g, i!, s.choice as Skill, 4, 'other', 'Locked Door', { onWin: [{ k: 'elinaUnlock', uid: s.data }] }))
+		case 'elinaUnlock': {
+			const a = e.attached.find((x) => x.uid === s.uid)
+			if (!a) return
+			e.attached = e.attached.filter((x) => x !== a)
+			g.encDiscard.push(a.code)
+			return say(g, 'The Locked Door gives way.')
+		}
+		case 'elinaSpawnAt':
+			return void elinaSpawn(g, s.data, s.choice)
+		case 'elinaHarbour': {
+			if (e.used.includes('harbour@round') || !e.leads.length || e.leadsGone) return
+			e.used.push('harbour@round')
+			const top = e.leads[0]
+			seeLeads(g, [top])
+			e.leads = shuffle(e.leads, rng(g))
+			say(g, `At the harbour, a dockworker lets something slip: the top lead was ${nameOf(top)}. The Leads deck is shuffled.`)
+			notice(g, { kind: 'notice', style: 'card', title: `Innsmouth Harbour: ${nameOf(top)}`, code: top, text: isSuspect(top) || isHideout(top) ? 'Ruled out — it is in the Leads deck, so it can’t be the answer.' : 'An encounter card, waiting in the Leads deck.' })
+			return
+		}
+		case 'elinaWater': {
+			if (!i) return
+			if (e.leadsGone) return drawEncounter(g, i)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'The House on Water Street: the top card of the encounter deck…',
+				options: [
+					{ id: 'draw', label: 'Draw it' },
+					{ id: 'leads', label: 'Shuffle it into the Leads deck' },
+				],
+				then: 'elinaWaterPick',
+			}
+			return
+		}
+		case 'elinaWaterPick':
+			if (s.choice === 'draw') return drawEncounter(g, i!)
+			ensureEnc(g)
+			{
+				const top = g.encDeck.shift()
+				if (top) intoLeads(g, top)
+			}
+			return say(g, 'The top card of the encounter deck is shuffled into the Leads deck.')
+		case 'elinaBookshop': {
+			ensureEnc(g)
+			const top = g.encDeck.shift()
+			if (top && intoLeads(g, top)) say(g, 'The Little Bookshop: the top card of the encounter deck is shuffled into the Leads deck.')
+			return
+		}
+		case 'elinaSlums': {
+			const l = loc(g, s.loc)
+			if (!l) return
+			l.doom++
+			say(g, 'Shoreward Slums: 1 doom is placed on it.')
+			return now(g, { k: 'checkDoom' })
+		}
+		case 'elinaDoomNearest':
+			return doomNearest(g, i!, s.n)
+		case 'elinaDropClues': {
+			const l = loc(g, i!.loc)
+			const k = Math.min(s.n, i!.clues)
+			if (!l || !k) return
+			i!.clues -= k
+			l.clues += k
+			return say(g, `${i!.name} places ${k} clue${k > 1 ? 's' : ''} on their location.`)
+		}
+		case 'elinaFalseLead': {
+			const l = loc(g, i!.loc)
+			const k = Math.min(i!.clues, g.test?.by ?? 1)
+			if (!l || !k) return
+			i!.clues -= k
+			l.clues += k
+			return say(g, `False Lead: ${i!.name} places ${k} clue${k > 1 ? 's' : ''} on their location.`)
+		}
+		case 'elinaEither': {
+			// Fog over Innsmouth (1 horror) / Furtive Locals (1 damage): either that, or into play next to the agenda; fail: both
+			const fog = s.code === ELINA.fog
+			if (s.both) {
+				elinaIntoPlay(g, s.code)
+				return now(g, { k: 'damage', inv: i!.idx, dmg: fog ? 0 : 1, hor: fog ? 1 : 0, direct: false, src: nameOf(s.code) })
+			}
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: `${nameOf(s.code)}: either`,
+				options: [
+					{ id: 'hurt', label: fog ? 'Take 1 horror' : 'Take 1 damage' },
+					{ id: 'play', label: fog ? 'Put it into play next to the agenda (+1 shroud everywhere)' : 'Put it into play next to the agenda (no one can parley)', code: s.code },
+				],
+				then: 'elinaEitherPick', data: s.code,
+			}
+			return
+		}
+		case 'elinaEitherPick': {
+			const fog = s.data === ELINA.fog
+			if (s.choice === 'play') return elinaIntoPlay(g, s.data)
+			g.encDiscard.push(s.data)
+			return now(g, { k: 'damage', inv: i!.idx, dmg: fog ? 0 : 1, hor: fog ? 1 : 0, direct: false, src: nameOf(s.data) })
+		}
+		case 'elinaWings': {
+			// On Wings of Darkness: disengage from each non-Nightgaunt enemy and move to a Central location
+			if (!i || isOut(i)) return
+			for (const en of g.enemies) if (en.engaged === i.idx && !hasTrait(en.code, 'nightgaunt')) en.engaged = null
+			const sq = g.locs.find((l) => l.code === ELINA.square)
+			if (sq && i.loc !== sq.id) {
+				say(g, `Something on black wings carries ${i.name} off and drops them in Innsmouth Square.`)
+				moveTo(g, i, sq.id)
+			}
+			return
+		}
+		case 'elinaDawson': {
+			const x = g.invs[Number(s.choice)]
+			if (!x) return
+			take(g.setAside, ELINA.dawson)
+			x.play.push(inPlay(g, { uid: g.uid++, code: ELINA.dawson }, x.idx))
+			return say(g, `Thomas Dawson sticks with ${x.name} (+1 willpower, +1 combat; no ally slot).`)
+		}
+		case 'elinaAccuseNow':
+			if (s.choice !== 'yes') return say(g, 'The investigators keep digging.')
+			return elinaAccuse(g, s.inv)
+		case 'elinaAccuseSuspect': {
+			const hid = HIDEOUTS.filter((c) => !g.locs.some((l) => l.code === c))
+			g.prompt = {
+				kind: 'choose', inv: s.inv, title: `The Accusation: ${nameOf(s.choice)} — and where is Agent Harper held?`,
+				text: 'Not a Hideout in play. Those marked “ruled out” have turned up in the Leads deck.',
+				options: hid.map((c) => ({ id: c, label: `${nameOf(c)}${e.seen.includes(c) ? ' (ruled out)' : ''}`, code: c })),
+				then: 'elinaAccuseHideout', data: s.choice,
+			}
+			return
+		}
+		case 'elinaAccuseHideout':
+			return elinaReveal(g, s.inv, s.data, s.choice)
+	}
+}
+function elinaIntoPlay(g: Game, code: string) {
+	const e = g.elina!
+	if (code === ELINA.fog) {
+		e.fog++
+		say(g, 'Fog over Innsmouth rolls in next to the agenda: each location gets +1 shroud.')
+	} else {
+		e.furtive++
+		say(g, 'Furtive Locals: the town clams up — investigators cannot parley.')
 	}
 }
