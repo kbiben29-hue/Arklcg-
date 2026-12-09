@@ -272,6 +272,14 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$alert_rule'],
 			{ title: 'Massive', text: 'An enemy with massive (Black Amanita, at Night) is engaged with each investigator at its location and does not move with them. It attacks each of them in the enemy phase, then exhausts.' },
 		].filter((x): x is Story => !!x)
+	if (scenario === 'in_too_deep')
+		return ([
+			{ title: 'Investigator Setup', text: 'Each investigator begins at the Desolate Coastline (far east), with damage and horror equal to their trauma. Your deck is the one saved in the deck builder (spend the experience The Syzygy made available there first), plus any story assets the campaign added.' },
+			{ title: story.barriers_rule?.title ?? 'Barriers', text: [story.barriers_rule?.text, ...(T.scenarios.in_too_deep?.setup.find((x) => x.id === 'barriers_rule')?.bullets ?? []).map((b) => '• ' + b)].join('\n') },
+			{ title: story.location_adjacency?.title ?? 'Location Adjacency', text: [story.location_adjacency?.text, ...(T.scenarios.in_too_deep?.setup.find((x) => x.id === 'location_adjacency')?.bullets ?? []).map((b) => '• ' + b)].join('\n') },
+			{ title: 'Keys', text: 'Five streets get a random facedown key when they are revealed; the black key waits at the hideout where Agent Harper was held. Take a key from a location with no clues (free). Keys open the flashbacks: 2 at Innsmouth Square (V), 5 at The Little Bookshop (VI), all 7 at Sawbone Alley (VII), the black key at Innsmouth Jail (VIII).' },
+			{ title: 'Getting Out', text: 'Get to the Railroad Station in the far west and resign there. Every street has a Parley to clear a barrier; the act clears one for 1 per investigator + 1 clues. The tide rises with every agenda, and ending your turn in a fully flooded street hurts. When the last agenda falls, Innsmouth is swallowed by the sea.' },
+		] as Story[]).filter((x) => !!x?.text)
 	if (scenario === 'the_vanishing_of_elina_harper')
 		return ([
 			{ title: 'Investigator Setup', text: 'Five weeks earlier, in Innsmouth. Each investigator begins at Innsmouth Square, with damage and horror equal to their trauma. Each investigator may now spend the experience under “Unspent Experience”: upgrade your deck in the deck builder before you start this scenario — the table uses the decks saved there.' },

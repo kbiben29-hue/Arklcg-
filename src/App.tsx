@@ -8,7 +8,7 @@ import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
 import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
-import { Table } from './ui/Table'
+import { Syzygy, Table } from './ui/Table'
 import { Evening } from './ui/Evening'
 import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
@@ -16,7 +16,7 @@ import { Reinforce } from './ui/Reinforce'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy'
 
 export default function App() {
 	const saved = loadSaved()
@@ -52,7 +52,7 @@ export default function App() {
 	const farm = game?.scenario === 'the_longest_night'
 	const morning = game?.scenario === 'dawn_of_the_final_day'
 	const heath = game?.scenario === 'the_silent_heath'
-	const town = game?.scenario === 'the_vanishing_of_elina_harper'
+	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
 	useEffect(
 		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town)) ? (town ? 'innsmouth' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, town],
@@ -260,6 +260,32 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** Interlude II (The Syzygy), after Elina Harper: from the title screen. */
+	const syzygyReady = tic?.step === 'the_syzygy'
+	/** Scenario III, In Too Deep: the log's decks (or the deck builder's, upgraded with the spendable experience) plus
+	 * the story assets the campaign added (Elina Harper, Teachings of the Order). */
+	const deepReady = tic?.step === 'in_too_deep'
+	const startDeep = () => {
+		const l = loadTicLog()
+		if (!l) return
+		const decks = l.investigators.map((code, k) => {
+			const m = party.members.find((x) => x.code === code)
+			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
+			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
+		})
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'in_too_deep',
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			tic: { memories: l.memories, flags: l.flags, added: l.added },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	const startSurvey = () => {
 		const l = loadValeLog()
 		if (!l?.carry || !l.decks) return
@@ -310,6 +336,8 @@ export default function App() {
 				onFinal={finalReady ? startFinal : undefined}
 				onHeath={heathReady ? startHeath : undefined}
 				onElina={elinaReady && !(game?.scenario === 'the_vanishing_of_elina_harper' && !game.over) ? startElina : undefined}
+				onSyzygy={syzygyReady ? () => setScreen('syzygy') : undefined}
+				onDeep={deepReady && !(game?.scenario === 'in_too_deep' && !game.over) ? startDeep : undefined}
 				onFinalEvening={log && (log.step === 'the_final_evening' || log.finalEveningOutcome) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				onNew={(campaign) => {
@@ -364,6 +392,7 @@ export default function App() {
 				onHeath={startHeath}
 				onFinalEvening={openFinalEvening}
 				onElina={startElina}
+				onDeep={startDeep}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
@@ -371,6 +400,7 @@ export default function App() {
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
+	else if (screen === 'syzygy') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #17302c, #050b0a)' }}><Syzygy g={null} onHome={() => setScreen('home')} onDeep={startDeep} /></div>
 	else
 		body = (
 			<Home

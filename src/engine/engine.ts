@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { DawnState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { DawnState, DeepState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -93,7 +93,7 @@ export interface Setup {
 	/** hidden campaign log counts (dance_count) */
 	counts?: Record<string, number>
 	/** The Innsmouth Conspiracy: the campaign log so far (Memories Recovered…) */
-	tic?: { memories: string[]; flags?: string[] }
+	tic?: { memories: string[]; flags?: string[]; added?: string[] }
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -154,6 +154,8 @@ export function shroud(g: Game, l: Location): number {
 	if (g.night) s = nightShroud(g, l, s)
 	if (g.heath) s = heathShroud(g, l, s)
 	if (g.elina) s = elinaShroud(g, l, s)
+	// Fish Street Bridge: +1 shroud for each barrier between it and any connecting location
+	if (g.deep && l.code === DEEP.bridge) s += barriersAround(g, l.id)
 	return Math.max(0, s)
 }
 export function enemyHp(g: Game, e: Enemy) {
@@ -162,6 +164,7 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.house) return houseHp(g, e)
 	if (g.heath) return heathHp(g, e)
 	if (g.elina) return elinaHp(g, e)
+	if (g.deep) return deepHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	const c = card(e.code) as { hp?: number; hpPer?: boolean }
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
@@ -171,6 +174,7 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (e.code === ROCK.miner) return loc(g, e.loc)?.x ?? 0
 	const v = (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
 	if (g.elina) return elinaStat(g, e, s, v)
+	if (g.deep) return deepStat(g, e, v)
 	// Brood Queen: +1 fight for each other Insect enemy in play
 	if (g.heath && e.code === HEATH.queen && s === 'fight') return v + Math.max(0, insectsInPlay(g) - 1)
 	// Poisonblossom (Night): +1 fight for each overgrowth on it
@@ -359,6 +363,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'the_vanishing_of_elina_harper') {
 		setupElina(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'in_too_deep') {
+		setupDeep(g, s)
 		run(g)
 		return g
 	}
@@ -679,6 +688,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('night')) return nightStep(g, s)
 			if (s.k.startsWith('heath')) return heathStep(g, s)
 			if (s.k.startsWith('elina')) return elinaStep(g, s)
+			if (s.k.startsWith('deep')) return deepStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -720,6 +730,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.house ? [{ k: 'houseEnemyEnds' }] : []),
 			...(g.heath ? [{ k: 'heathEnemyEnds' }] : []),
 			...(g.elina ? [{ k: 'elinaEnemyEnds' }] : []),
+			...(g.deep ? [{ k: 'deepEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
 	} else if (p === 'upkeep') {
@@ -748,7 +759,8 @@ function turnStart(g: Game, i: Investigator) {
 	if (g.night) nightTurnStart(g, i)
 	if (g.heath) heathTurnStart(g, i)
 	const l = loc(g, i.loc)
-	i.gasping = !!l && l.flood === 2
+	// the struggle for air is The Pit of Despair's rule
+	i.gasping = g.scenario === 'the_pit_of_despair' && !!l && l.flood === 2
 	i.breathed = false
 	if (i.gasping) say(g, `${i.name} begins the turn at a fully flooded location and struggles for air!`)
 }
@@ -772,6 +784,7 @@ function endTurn(g: Game, i: Investigator) {
 			later(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Fish Graveyard' })
 		}
 		if (canAdvanceAct(g)) later(g, { k: 'askAct', inv: i.idx })
+		if (g.deep) deepTurnEnds(g, i)
 		if (i.hand.some((c) => c.code === HEMLOCK_CURSE)) later(g, { k: 'curseTurnEnd', inv: i.idx })
 		// Frozen in Fear: at the end of your turn, test Willpower (3); if you succeed, discard it
 		const fz = i.threat.find((t) => t.code === NIGHT.frozen)
@@ -799,6 +812,10 @@ function upkeep(g: Game) {
 		for (const e of g.enemies) if (g.elina.stalled.includes(e.uid)) e.exhausted = true
 		g.elina.stalled = []
 	}
+	if (g.deep) {
+		for (const e of g.enemies) if (g.deep.stalled.includes(e.uid)) e.exhausted = true
+		g.deep.stalled = []
+	}
 	engageAll(g)
 	const order = rotate(g)
 	now(g,
@@ -811,6 +828,7 @@ function upkeep(g: Game) {
 		...(g.night ? [{ k: 'nightRoundEnds' }] : []),
 		...(g.heath ? [{ k: 'heathRoundEnds' }] : []),
 		...(g.elina ? [{ k: 'elinaRoundEnds' }] : []),
+		...(g.deep ? [{ k: 'deepRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -831,6 +849,7 @@ export function agendaCard(g: Game) {
 	if (isFinal(g)) return ENC[FINAL.agenda]
 	if (isHeath(g)) return ENC[HEATH.agendas[g.agenda.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.agendas[g.agenda.stage - 1]]
+	if (isDeep(g)) return ENC[DEEP.agendas[g.agenda.stage - 1]]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
@@ -839,6 +858,7 @@ export function actCard(g: Game) {
 	if (isFinal(g)) return ENC[FINAL.act]
 	if (isHeath(g)) return ENC[HEATH.acts[g.act.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.acts[g.act.stage - 1]]
+	if (isDeep(g)) return ENC[DEEP.acts[0]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
@@ -849,7 +869,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -862,6 +882,7 @@ function advanceAgenda(g: Game) {
 	if (isNight(g)) return nightAgenda(g)
 	if (isHeath(g)) return heathAgenda(g)
 	if (isElina(g)) return elinaAgenda(g)
+	if (isDeep(g)) return deepAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -894,6 +915,7 @@ function advanceAct(g: Game) {
 	if (isNight(g)) return nightAct(g)
 	if (isHeath(g)) return heathAct(g)
 	if (isElina(g)) return elinaCheckAct(g)
+	if (isDeep(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -959,6 +981,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isHollow(g)) return hollowRevealed(g, l, !!s.ignore, s.inv, s.from)
 	if (isNight(g)) return nightRevealed(g, l, s.inv)
 	if (isHeath(g)) return heathRevealed(g, l, s.inv)
+	if (isDeep(g)) return deepRevealed(g, l)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -1026,6 +1049,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isNight(g)) return nightLocAbilities(g, i, l)
 	if (isHeath(g)) return heathLocAbilities(g, i, l)
 	if (isElina(g)) return elinaLocAbilities(g, i, l)
+	if (isDeep(g)) return deepLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -1111,7 +1135,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1137,6 +1161,8 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		}
 		case 'move': {
 			if (!needAction(1 + frozen(g, i)) || !connected(g, l.id).includes(it.loc)) return false
+			// In Too Deep: barriers block the way
+			if (g.deep && !deepOpen(g, l.id, it.loc)) return false
 			if (isRock(g)) {
 				const why = rockCantMove(g, i, it.loc)
 				if (why) return false
@@ -1249,7 +1275,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				later(g, testStep(g, i, 'c', 3, 'treachery', 'Fungal Rot', { onWin: [{ k: 'houseRotGone', inv: i.idx, uid: t.uid }], onFail: [{ k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: 'Fungal Rot' }] }))
 				return
 			}
-			if (t.code === ELINA.look) {
+			if (t.code === ELINA.look || t.code === DEEP.look) {
 				if (!needAction()) return false
 				g.prompt = null
 				spendAction(g, i)
@@ -1573,6 +1599,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isNight(g)) return nightLocAbility(g, i, l, what)
 	if (isHeath(g)) return heathLocAbility(g, i, l, what)
 	if (isElina(g)) return elinaLocAbility(g, i, l, what)
+	if (isDeep(g)) return deepLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1617,9 +1644,10 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
 	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
+	if (g.deep && from !== id) deepEntered(g, i, from, to)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
@@ -1666,6 +1694,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 	if (e.code === LURKING) now(g, { k: 'damage', inv: idx, dmg: 1, hor: 0, direct: false, src: 'Lurking Deep One' })
 	if (e.code === YOUNG_DEEP_ONE) now(g, { k: 'damage', inv: idx, dmg: 0, hor: 1, direct: false, src: 'Young Deep One' })
 	if (e.code === DEEP_ONE_BULL) now(g, { k: 'bullDiscard', inv: idx })
+	if (g.deep) deepAfterEngage(g, e, i)
 	if (e.code === PIT.amalgam && i.keys.length) {
 		g.prompt = {
 			kind: 'choose',
@@ -1683,6 +1712,7 @@ function hunters(g: Game) {
 	if (isHollow(g)) return hollowHunters(g)
 	if (isNight(g)) return nightMoves(g)
 	if (isHeath(g)) return heathMoves(g)
+	if (isDeep(g)) return deepHunters(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
 		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
@@ -1731,6 +1761,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isHeath(g) && heathTreachery(g, i, code, surge)) return
 	if (isElina(g) && c.type === 'enemy') return elinaEnemyDrawn(g, i, code)
 	if (isElina(g) && elinaTreachery(g, i, code, surge)) return
+	if (isDeep(g) && c.type === 'enemy') return deepEnemyDrawn(g, i, code)
+	if (isDeep(g) && deepTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -1938,7 +1970,7 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
 	if (g.heath) heathAfterAttack(g, e)
 	if (g.elina) dawsonReacts(g, i)
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina)!.massive.push(uid)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -2056,7 +2088,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isElina(g) ? 'no_resolution' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isElina(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2069,6 +2101,7 @@ function endScenario(g: Game, res: string) {
 	if (isNight(g)) res = nightEnding(g, res)
 	if (isHeath(g)) res = heathEnding(g, res)
 	if (isElina(g)) res = elinaEnding(g, res)
+	if (isDeep(g)) res = deepEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -2076,7 +2109,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2197,7 +2230,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			return
 		}
 		case 'move': {
-			const opts = connected(g, l.id)
+			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id))
 			if (!opts.length) return
 			g.prompt = {
 				kind: 'choose',
@@ -2345,6 +2378,12 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 	if (isNight(g)) return nightToken(g, tok, i, hard)
 	if (isHeath(g)) return heathToken(g, tok, i, hard)
 	if (isElina(g) && ['skull', 'cultist', 'tablet', 'elder_thing'].includes(tok)) return elinaToken(g, tok, hard)
+	if (isDeep(g)) {
+		const v = deepToken(g, tok, i, hard)
+		if (v) return v
+	}
+	// a curse token: -2 (it leaves the bag once revealed)
+	if (tok === 'curse') return { v: -2, note: 'Curse: -2. It returns to the token pool.' }
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2409,11 +2448,13 @@ function revealToken(g: Game) {
 	else if (isNight(g)) t.after.push(...nightTokenAfter(g, tok, t.success!, hard, i))
 	else if (isHeath(g)) t.after.push(...heathTokenAfter(g, tok, t.success!, hard, i))
 	else if (isElina(g)) t.after.push(...elinaTokenAfter(g, tok, t.success!, hard, i))
+	else if (isDeep(g)) t.after.push(...deepTokenAfter(g, tok, t.success!, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
 		if (tok === 'elder_thing' && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
 	}
+	if (tok === 'curse') take(g.bag, 'curse')
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 
@@ -11164,5 +11205,903 @@ function elinaIntoPlay(g: Game, code: string) {
 	} else {
 		e.furtive++
 		say(g, 'Furtive Locals: the town clams up — investigators cannot parley.')
+	}
+}
+
+// ================================================================ In Too Deep (The Innsmouth Conspiracy, Scenario III)
+// The tide is rising over Innsmouth. Fifteen streets in a 5×3 grid (adjacent = connected), 24 barriers between them
+// (the guide's diagram), the Railroad Station far to the west. Parley at the locations to clear barriers, gather keys
+// to read Flashbacks V–VIII, and resign at the station before the sea takes the town.
+export const DEEP = {
+	scenario: '07123',
+	agendas: ['07124', '07125', '07126', '07127'],
+	acts: ['07128'],
+	order: '07129',
+	sawbone: '07130',
+	slums: '07131',
+	water: '07132',
+	jail: '07133',
+	green: '07134',
+	bookshop: '07135',
+	bridge: '07136',
+	grocery: '07137',
+	harbour: '07138',
+	square: '07139',
+	gilman: '07140',
+	refinery: '07141',
+	station: '07142',
+	coastline: '07143',
+	shoggoth: '07144',
+	ravager: '07145',
+	emerging: '07146',
+	invasion: '07147',
+	pulled: '07148',
+	inundated: '07149',
+	joe: '07150',
+	teachings: '07151',
+	tidal: '07100',
+	syzygy: '07101',
+	mob: '07062b',
+	troublemaker: '07105',
+	look: '07106',
+	furtive: '07107',
+}
+/** The guide's Location Placement (x = west → east, y = north → south). */
+export const DEEP_AT: [string, number, number][] = [
+	[DEEP.station, 0, 0], [DEEP.order, 1, 0], [DEEP.green, 2, 0], [DEEP.refinery, 3, 0], [DEEP.water, 4, 0],
+	[DEEP.bookshop, 0, 1], [DEEP.grocery, 1, 1], [DEEP.square, 2, 1], [DEEP.bridge, 3, 1], [DEEP.harbour, 4, 1],
+	[DEEP.sawbone, 0, 2], [DEEP.gilman, 1, 2], [DEEP.jail, 2, 2], [DEEP.slums, 3, 2], [DEEP.coastline, 4, 2],
+]
+/** The guide's 24 barriers: [x, y, x2, y2, count]. */
+const DEEP_BARRIERS: [number, number, number, number, number][] = [
+	[0, 0, 1, 0, 4], [0, 0, 0, 1, 1], [1, 0, 2, 0, 1], [2, 0, 3, 0, 3], [3, 0, 4, 0, 1],
+	[0, 1, 1, 1, 2], [1, 1, 2, 1, 2], [2, 1, 3, 1, 2], [3, 1, 4, 1, 1],
+	[0, 2, 1, 2, 1], [1, 2, 2, 2, 3], [2, 2, 3, 2, 1], [3, 2, 4, 2, 2],
+]
+/** The Suspects come into play at these locations when they are out for blood. */
+const DEEP_SUSPECT_HOME: Record<string, string> = {
+	'07078': DEEP.grocery,
+	'07081': DEEP.gilman,
+	'07080': DEEP.bookshop,
+	'07079': DEEP.refinery,
+	'07077': DEEP.bridge,
+	'07076': DEEP.harbour,
+}
+const SUSPECT_BY_KEY: Record<string, string> = { burnham: '07078', gilman: '07081', little: '07080', marsh: '07079', allen: '07077', friendly: '07076' }
+const HIDEOUT_BY_KEY: Record<string, string> = { innsmouth_jail: DEEP.jail, shoreward_slums: DEEP.slums, sawbone_alley: DEEP.sawbone, house_on_water_street: DEEP.water, order_of_dagon: DEEP.order, new_church_green: DEEP.green }
+const COASTAL = [DEEP.slums, DEEP.water, DEEP.bridge, DEEP.harbour, DEEP.refinery, DEEP.coastline]
+const MIDTOWN = [DEEP.order, DEEP.slums, DEEP.jail, DEEP.green, DEEP.bridge, DEEP.grocery, DEEP.square, DEEP.gilman, DEEP.refinery]
+const KEYED = [DEEP.order, DEEP.slums, DEEP.water, DEEP.green, DEEP.gilman]
+export const TEACHINGS = [
+	{ id: 'curse', label: 'Remove all curse tokens from the chaos bag' },
+	{ id: 'flood', label: 'Remove a flood token from a location (lower its flood level)' },
+	{ id: 'defeat', label: 'Defeat a non-Elite enemy at your location' },
+]
+export const isDeep = (g: Game) => g.scenario === 'in_too_deep'
+
+/** Barriers between two locations. */
+export const barriersBetween = (g: Game, a: string, b: string) => g.deep?.barriers[edgeKey(a, b)] ?? 0
+/** Can an investigator move from a to b (no barrier between them)? */
+export const deepOpen = (g: Game, a: string, b: string) => !g.deep || barriersBetween(g, a, b) === 0
+const atLoc = (g: Game, code: string) => g.locs.find((l) => l.code === code)
+function addBarrier(g: Game, a: string, b: string): boolean {
+	const d = g.deep!
+	// Desolate Coastline: card effects cannot place barriers between it and connecting locations
+	if ([a, b].some((id) => loc(g, id)?.code === DEEP.coastline)) return false
+	const k = edgeKey(a, b)
+	d.barriers[k] = (d.barriers[k] ?? 0) + 1
+	say(g, `A barrier goes up between ${deepName(g, a)} and ${deepName(g, b)}.`)
+	return true
+}
+function removeBarrier(g: Game, k: string) {
+	const d = g.deep!
+	if (!d.barriers[k]) return
+	d.barriers[k]--
+	if (!d.barriers[k]) delete d.barriers[k]
+	const [a, b] = k.split('|')
+	say(g, `A barrier between ${deepName(g, a)} and ${deepName(g, b)} is cleared.`)
+}
+const deepName = (g: Game, id: string) => {
+	const l = loc(g, id)
+	if (!l) return '?'
+	return l.revealed ? nameOf(l.code) : ((card(l.code) as { backName?: string }).backName ?? nameOf(l.code))
+}
+/** The edges around a location that have barriers. */
+const barrierEdges = (g: Game, id: string) => connected(g, id).filter((n) => barriersBetween(g, id, n) > 0).map((n) => edgeKey(id, n))
+export const barriersAround = (g: Game, id: string) => connected(g, id).reduce((n, x) => n + barriersBetween(g, id, x), 0)
+/** The connecting location to the east (the same row). */
+const eastOf = (g: Game, id: string) => {
+	const l = loc(g, id)
+	return l ? locAt(g, l.x + 1, l.y) : undefined
+}
+const westOf = (g: Game, id: string) => {
+	const l = loc(g, id)
+	return l ? locAt(g, l.x - 1, l.y) : undefined
+}
+/** Shortest paths with barriers blocking (or not). */
+function deepDistances(g: Game, from: string, open: boolean): Record<string, number> {
+	const d: Record<string, number> = { [from]: 0 }
+	const q = [from]
+	while (q.length) {
+		const cur = q.shift()!
+		for (const n of connected(g, cur)) if (d[n] == null && (!open || barriersBetween(g, cur, n) === 0)) (d[n] = d[cur] + 1), q.push(n)
+	}
+	return d
+}
+const keysHeld = (g: Game) => g.invs.reduce((n, i) => n + i.keys.length, 0)
+
+function setupDeep(g: Game, s: Setup) {
+	const flags = s.tic?.flags ?? []
+	const d: DeepState = {
+		barriers: {},
+		used: [],
+		flashbacks: [],
+		furtive: 0,
+		stalled: [],
+		massive: [],
+		memories: [...(s.tic?.memories ?? [])],
+		notes: [],
+		added: [],
+		removed: [],
+		teachings: flags.filter((f) => f.startsWith('teachings:')).map((f) => f.slice(10)),
+		adds: [],
+		keysRead: [],
+	}
+	g.deep = d
+	// tokens added to the bag earlier in the campaign (Flashback VII's +1)
+	for (const t of s.tic?.added ?? []) g.bag.push(t)
+	for (const [code, x, y] of DEEP_AT) addLoc(g, code, x, y)
+	for (const [x, y, x2, y2, n] of DEEP_BARRIERS) d.barriers[edgeKey(locAt(g, x, y)!.id, locAt(g, x2, y2)!.id)] = n
+	const coast = atLoc(g, DEEP.coastline)!
+	for (const i of g.invs) i.loc = coast.id
+	// keys: the black key on the circled hideout (if any), the other six facedown
+	const hid = flags.find((f) => f.startsWith('hideout:'))
+	const black = hid ? atLoc(g, HIDEOUT_BY_KEY[hid.slice(8)]) : undefined
+	g.keysAside = { up: [], down: shuffle<Key>(['red', 'blue', 'green', 'yellow', 'purple', 'white', ...(black ? [] : (['black'] as Key[]))], rng(g)) }
+	if (black) {
+		black.keys.push('black')
+		black.hiddenKeys.push('black')
+	}
+	// floods
+	for (const c of [DEEP.water, DEEP.harbour, DEEP.coastline]) atLoc(g, c)!.flood = 1
+	g.setAside = [DEEP.ravager, DEEP.ravager, '01181', '01181', DEEP.joe, DEEP.teachings, DEEP.shoggoth, DEEP.mob]
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!['in_too_deep', 'creatures_of_the_deep', 'rising_tide', 'syzygy', 'the_locals', 'agents_of_cthulhu'].includes(c.set)) continue
+		if (!['enemy', 'treachery'].includes(c.type) || [DEEP.ravager, DEEP.shoggoth, '01181'].includes(c.code)) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		drawOpening(g, i)
+	})
+	coast.revealed = true
+	coast.clues = clueValue(g, coast.code)
+	say(g, 'The sea rises steadily as you make your way along the coast toward Innsmouth.')
+	notice(g, { kind: 'notice', style: 'story', title: 'Barriers', code: DEEP.scenario, text: strip(GUIDE.in_too_deep?.story.barriers_rule?.text) + '\n\n' + (GUIDE.in_too_deep?.setup.find((x) => x.id === 'barriers_rule')?.bullets ?? []).map((b) => '• ' + strip(b)).join('\n') })
+	if (black) notice(g, { kind: 'notice', style: 'location', title: 'The black key', code: black.code, text: `The black key waits at ${nameOf(black.code)}, where Agent Harper was held: information regarding the suspect who kidnapped her.` })
+	// Suspects out for blood come into play (no clues on them)
+	for (const f of flags.filter((f) => f.endsWith('_out_for_blood'))) {
+		const code = SUSPECT_BY_KEY[f.replace('_out_for_blood', '')]
+		const at = code && atLoc(g, DEEP_SUSPECT_HOME[code])
+		if (!at) continue
+		g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at.id, keys: [] })
+		say(g, `${nameOf(code)} is out for blood, waiting at ${nameOf(at.code)}.`)
+		notice(g, { kind: 'notice', style: 'card', title: `${nameOf(code)} is out for blood`, code, text: card(code).text })
+	}
+	g.steps = []
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- location abilities
+type LocAb = { what: string; label: string; action: boolean; code?: string; cost?: number }
+export function deepLocAbilities(g: Game, i: Investigator, l: Location): LocAb[] {
+	const d = g.deep!
+	const out: LocAb[] = []
+	const edges = barrierEdges(g, l.id)
+	const parley = !d.furtive
+	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
+	// the act: spend 1 per investigator + 1 clues, as a group: remove 1 barrier
+	const need = players(g) + 1
+	if (edges.length && active(g).reduce((n, x) => n + x.clues, 0) >= need) out.push({ what: 'actClear', label: `Through the Labyrinth: spend ${need} clues as a group to remove 1 barrier here`, action: false, code: DEEP.acts[0] })
+	const clear = (what: string, label: string, action: boolean, ok = true, cost?: number) => {
+		if (edges.length && parley && ok) out.push({ what, label: `Parley: ${label}`, action, cost })
+	}
+	switch (l.code) {
+		case DEEP.order:
+			clear('order', 'test Intellect (3) to remove 1 barrier', true, true, 2)
+			break
+		case DEEP.sawbone:
+			clear('sawbone', `test Willpower (${players(g)}) to remove 1 barrier`, true)
+			if (keysHeld(g) >= 7 && !d.flashbacks.includes('vii') && parley) out.push({ what: 'fb7', label: 'Parley: read Flashback VII (the investigators control 7 keys)', action: false })
+			break
+		case DEEP.slums:
+			clear('slums', 'take 1 damage to remove 1 barrier', false)
+			break
+		case DEEP.water:
+			clear('water', 'discard 1 card from your hand to remove 1 barrier', false, i.hand.length > 0)
+			break
+		case DEEP.jail:
+			clear('jail', 'spend 3 resources to remove 1 barrier', true, i.resources >= 3)
+			if (i.keys.includes('black') && !d.flashbacks.includes('viii') && parley) out.push({ what: 'fb8', label: 'Parley: read Flashback VIII (you control the black key)', action: false })
+			break
+		case DEEP.green:
+			clear('green', 'remove 1 barrier (no clues here)', true, l.clues === 0)
+			break
+		case DEEP.bookshop:
+			clear('bookshop', 'draw the top card of the encounter deck to remove 1 barrier', true, true, 2)
+			if (keysHeld(g) >= 5 && !d.flashbacks.includes('vi') && parley) out.push({ what: 'fb6', label: 'Parley: read Flashback VI (the investigators control 5 or more keys)', action: false })
+			break
+		case DEEP.bridge:
+			clear('bridge', 'add 2 curse tokens to the chaos bag to remove 1 barrier', true)
+			break
+		case DEEP.grocery:
+			clear('grocery', 'test your lowest skill (2) to remove 1 barrier', true)
+			break
+		case DEEP.harbour:
+			clear('harbour', 'remove 1 barrier', true, true, 2)
+			break
+		case DEEP.square:
+			if (edges.length && parley && connected(g, l.id).length > 1) out.push({ what: 'square', label: 'Parley: move 1 barrier here to a different connecting location', action: true })
+			if (keysHeld(g) >= 2 && !d.flashbacks.includes('v') && parley) out.push({ what: 'fb5', label: 'Parley: read Flashback V (the investigators control 2 or more keys)', action: false })
+			break
+		case DEEP.gilman:
+			clear('gilman', 'test Combat or Agility (2) to remove 1 barrier', true)
+			break
+		case DEEP.refinery:
+			if (i.keys.length) {
+				const open = connected(g, l.id).filter((n) => deepOpen(g, l.id, n))
+				if (open.length) out.push({ what: 'refineryMove', label: 'You control a key: move to a connecting location', action: false })
+			}
+			clear('refinery', 'discard an asset you control to remove 1 barrier', true, i.play.length > 0)
+			break
+		case DEEP.station:
+			out.push({ what: 'resign', label: 'Resign: you escape the submerged town', action: true })
+			break
+	}
+	// Joe Sargent: spend 1 ticket to move to a connecting location that is not fully flooded
+	const joe = i.play.find((c) => c.code === DEEP.joe && c.uses > 0)
+	if (joe && connected(g, l.id).some((n) => deepOpen(g, l.id, n) && loc(g, n)!.flood < 2)) out.push({ what: 'joe', label: `Joe Sargent: spend 1 ticket (${joe.uses} left) to move to a connecting location that is not fully flooded`, action: false, code: DEEP.joe })
+	// Teachings of the Order: exhaust, choose an effect not chosen yet this campaign
+	const tea = i.play.find((c) => c.code === DEEP.teachings && !c.exhausted)
+	if (tea && TEACHINGS.some((t) => !d.teachings.includes(t.id))) out.push({ what: 'teachings', label: 'Teachings of the Order: exhaust it for an effect not yet chosen this campaign', action: false, code: DEEP.teachings })
+	return out
+}
+/** Pick which barrier at a location to remove (on the map / as a choice). */
+function pickBarrier(g: Game, i: Investigator, l: Location, title: string, then = 'deepClear') {
+	const edges = barrierEdges(g, l.id)
+	if (!edges.length) return
+	if (edges.length === 1) return now(g, { k: then, inv: i.idx, choice: edges[0] })
+	g.prompt = {
+		kind: 'choose', inv: i.idx, title,
+		options: edges.map((k) => {
+			const other = k.split('|').find((x) => x !== l.id)!
+			return { id: k, label: `${deepName(g, other)} (${barriersBetween(g, l.id, other)} barrier${barriersBetween(g, l.id, other) > 1 ? 's' : ''})`, code: loc(g, other)!.code, back: !loc(g, other)!.revealed }
+		}),
+		then,
+	}
+}
+function deepLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const d = g.deep!
+	const win: Step[] = [{ k: 'deepPick', inv: i.idx }]
+	switch (what) {
+		case 'keys':
+			return deepTakeKeys(g, i, l)
+		case 'actClear':
+			groupSpendClues(g, i, players(g) + 1)
+			say(g, `The investigators spend ${players(g) + 1} clues to clear a path.`)
+			return pickBarrier(g, i, l, 'Through the Labyrinth: remove 1 barrier between your location and…')
+		case 'order':
+			return now(g, testStep(g, i, 'i', 3, 'other', 'Esoteric Order of Dagon (Parley)', { parley: true, onWin: win }))
+		case 'sawbone':
+			return now(g, testStep(g, i, 'w', players(g), 'other', 'Sawbone Alley (Parley)', { parley: true, onWin: win }))
+		case 'slums':
+			now(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: 'Shoreward Slums' })
+			return later(g, ...win)
+		case 'water':
+			if (!i.hand.length) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The House on Water Street: discard 1 card from your hand', options: i.hand.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'deepDiscardClear' }
+			return
+		case 'jail':
+			i.resources -= 3
+			say(g, `${i.name} slips the warden 3 resources.`)
+			return now(g, ...win)
+		case 'green':
+		case 'harbour':
+			return now(g, ...win)
+		case 'bookshop':
+			now(g, ...win)
+			return drawEncounter(g, i)
+		case 'bridge':
+			g.bag.push('curse', 'curse')
+			say(g, '2 curse tokens are added to the chaos bag.')
+			return now(g, ...win)
+		case 'grocery': {
+			const low = (['w', 'i', 'c', 'a'] as Skill[]).sort((a, b) => skillValue(g, i, a) - skillValue(g, i, b))[0]
+			return now(g, testStep(g, i, low, 2, 'other', 'First National Grocery (Parley)', { parley: true, onWin: win }))
+		}
+		case 'gilman':
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Gilman House: test Combat or Agility (2)?',
+				options: (['c', 'a'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+				then: 'deepGilman',
+			}
+			return
+		case 'refinery':
+			if (!i.play.length) return say(g, `${i.name} has no asset left to give up.`)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Marsh Refinery: discard an asset you control', options: i.play.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'deepAssetClear' }
+			return
+		case 'refineryMove':
+		case 'joe': {
+			if (what === 'joe') {
+				const joe = i.play.find((c) => c.code === DEEP.joe && c.uses > 0)
+				if (!joe) return
+				joe.uses--
+				say(g, `Joe Sargent drives ${i.name} through the flood (${joe.uses} ticket${joe.uses === 1 ? '' : 's'} left).`)
+			}
+			const opts = connected(g, l.id).filter((n) => deepOpen(g, l.id, n) && (what !== 'joe' || loc(g, n)!.flood < 2))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Move to a connecting location', options: opts.map((id) => ({ id, label: deepName(g, id), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })), then: 'pickMove' }
+			return
+		}
+		case 'square': {
+			const edges = barrierEdges(g, l.id)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Innsmouth Square: move which barrier?',
+				options: edges.map((k) => {
+					const other = k.split('|').find((x) => x !== l.id)!
+					return { id: k, label: `From ${deepName(g, other)}`, code: loc(g, other)!.code, back: !loc(g, other)!.revealed }
+				}),
+				then: 'deepSquareFrom',
+			}
+			return
+		}
+		case 'resign':
+			i.resigned = true
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			say(g, `${i.name} reaches the Railroad Station and escapes the submerged town (resigned).`)
+			if (!active(g).length) now(g, { k: 'deepAllOut' })
+			else now(g, { k: 'endTurn', inv: i.idx })
+			return
+		case 'fb5':
+		case 'fb6':
+		case 'fb7':
+		case 'fb8':
+			return deepFlashback(g, i, ({ fb5: 'v', fb6: 'vi', fb7: 'vii', fb8: 'viii' } as Record<string, string>)[what])
+		case 'teachings':
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Teachings of the Order: choose an effect you have not yet chosen this campaign',
+				options: TEACHINGS.map((t) => ({ id: t.id, label: t.label, disabled: d.teachings.includes(t.id), code: DEEP.teachings })),
+				then: 'deepTeachings', optional: true,
+			}
+			return
+	}
+}
+function groupSpendClues(g: Game, i: Investigator, n: number) {
+	let need = n
+	for (const x of [i, ...active(g).filter((x) => x !== i)]) {
+		const k = Math.min(need, x.clues)
+		x.clues -= k
+		need -= k
+	}
+}
+/** Take the keys at your location: the first time, read what the black / the other keys stand for. */
+function deepTakeKeys(g: Game, i: Investigator, l: Location) {
+	const d = g.deep!
+	const real = l.keys.map((k, n) => (k === '?' ? l.hiddenKeys[n] : (k as Key)))
+	takeKeys(g, i, l)
+	for (const k of real) {
+		const kind = k === 'black' ? 'black' : 'other'
+		if (d.keysRead.includes(kind)) continue
+		d.keysRead.push(kind)
+		notice(g, { kind: 'notice', style: 'story', title: `The ${k} key`, code: DEEP.scenario, text: kind === 'black' ? 'Black: information regarding the suspect who kidnapped Agent Harper.' : 'Red / Blue / Green / Yellow / Purple / White: information from the still-human citizens of Innsmouth regarding the state of the town.' })
+	}
+}
+
+// ---------------------------------------------------------------- flashbacks
+const FLASHBACK: Record<string, { story: string; memory: string; title: string }> = {
+	v: { story: 'flashback_5_story', memory: 'a deal with Joe Sargent', title: 'Flashback V' },
+	vi: { story: 'flashback_6_story', memory: 'a followed lead', title: 'Flashback VI' },
+	vii: { story: 'flashback_7_story', memory: 'an intervention', title: 'Flashback VII' },
+	viii: { story: 'flashback_8_story', memory: 'a jailbreak', title: 'Flashback VIII' },
+}
+function deepFlashback(g: Game, i: Investigator, id: string) {
+	const d = g.deep!
+	const f = FLASHBACK[id]
+	if (d.flashbacks.includes(id)) return
+	d.flashbacks.push(id)
+	if (!d.memories.includes(f.memory)) d.memories.push(f.memory)
+	say(g, `${f.title}: ${f.memory}.`)
+	notice(g, { kind: 'notice', style: 'story', title: f.title, code: DEEP.scenario, text: strip(GUIDE.in_too_deep?.story[f.story]?.text) + `\n\nMemories Recovered: ${f.memory}.` })
+	switch (id) {
+		case 'v': {
+			// Joe Sargent into play under the control of an investigator at Innsmouth Square
+			take(g.setAside, DEEP.joe)
+			const sq = atLoc(g, DEEP.square)
+			const here = active(g).filter((x) => x.loc === sq?.id)
+			if (here.length > 1) return later(g, { k: 'deepAsk', p: { kind: 'choose', inv: i.idx, title: 'Joe Sargent: who takes control of him?', options: here.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'deepJoe' } })
+			return later(g, { k: 'deepJoe', inv: i.idx, choice: String((here[0] ?? i).idx) })
+		}
+		case 'vi': {
+			const opts = active(g)
+			return later(g, { k: 'deepAsk', p: { kind: 'choose', inv: i.idx, title: 'Teachings of the Order: any one investigator may add it to their deck and put it into play', options: opts.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'deepTeach', optional: true } })
+		}
+		case 'vii':
+			g.bag.push('+1')
+			d.added.push('+1')
+			return say(g, 'A +1 token is added to the chaos bag for the rest of the campaign.')
+		case 'viii':
+			return later(g, {
+				k: 'deepAsk',
+				p: {
+					kind: 'choose', inv: i.idx, title: 'A jailbreak: remove one of these tokens from the chaos bag for the rest of the campaign',
+					options: (['cultist', 'tablet', 'elder_thing'] as const).map((t) => ({ id: t, label: `Remove ${t.replace('_', ' ')}`, disabled: !g.bag.includes(t) })),
+					then: 'deepRemoveToken',
+				},
+			})
+	}
+}
+
+// ---------------------------------------------------------------- movement, enemies
+/** Forced / reaction effects after you enter a location. */
+function deepEntered(g: Game, i: Investigator, from: string | null, l: Location) {
+	// First National Grocery: after you enter it from a connecting location, place 1 barrier between both locations
+	if (l.code === DEEP.grocery && from && connected(g, l.id).includes(from)) addBarrier(g, from, l.id)
+	// Railroad Station: after you enter it, if it is flooded, test Agility (2); if you fail, take 1 damage
+	if (l.code === DEEP.station && l.flood > 0) later(g, testStep(g, i, 'a', 2, 'other', 'Railroad Station', { onFail: [{ k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: 'Railroad Station' }] }))
+	// Innsmouth Harbour: after you enter it, you may move to The House on Water Street
+	const water = atLoc(g, DEEP.water)
+	if (l.code === DEEP.harbour && water && deepOpen(g, l.id, water.id)) later(g, { k: 'deepAsk', p: { kind: 'choose', inv: i.idx, title: 'Innsmouth Harbour: move on to The House on Water Street?', options: [{ id: water.id, label: deepName(g, water.id), code: water.code, back: !water.revealed }], then: 'pickMove', optional: true } })
+}
+function deepRevealed(g: Game, l: Location) {
+	if (KEYED.includes(l.code)) placeKeyFacedown(g, l)
+	// Innsmouth Square: spawn the set-aside Innsmouth Shoggoth here, exhausted
+	if (l.code === DEEP.square && g.setAside.includes(DEEP.shoggoth)) {
+		take(g.setAside, DEEP.shoggoth)
+		g.enemies.push({ uid: g.uid++, code: DEEP.shoggoth, damage: 0, doom: 0, exhausted: true, engaged: null, loc: l.id, keys: [] })
+		say(g, 'Something vast heaves itself up out of the flooded square: the Innsmouth Shoggoth.')
+		notice(g, { kind: 'notice', style: 'card', title: 'Innsmouth Shoggoth', code: DEEP.shoggoth, text: card(DEEP.shoggoth).text })
+	}
+}
+function deepHp(g: Game, e: Enemy) {
+	const c = card(e.code) as { hp?: number; hpPer?: boolean }
+	let hp = (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
+	if (e.code === DEEP.shoggoth) hp += 2 * players(g)
+	if (e.code === DEEP.mob) hp += 4 * players(g)
+	return hp
+}
+function deepStat(g: Game, e: Enemy, v: number) {
+	// Ravager from the Deep: +1 fight/evade while flooded (+2 if fully flooded)
+	if (e.code === DEEP.ravager) v += loc(g, e.loc)?.flood ?? 0
+	return v
+}
+/** Hunters follow the shortest path not blocked by barriers (or ignore them if there is none); the Shoggoth ignores
+ * them and tears through each barrier it moves through. */
+function deepHunters(g: Game) {
+	for (const e of g.enemies) {
+		if (e.engaged != null || e.exhausted || !e.loc) continue
+		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
+		const shog = e.code === DEEP.shoggoth
+		let open = !shog
+		let dist = deepDistances(g, e.loc, open)
+		let targets = active(g).filter((i) => i.loc && dist[i.loc] != null)
+		if (!targets.length && open) {
+			open = false
+			dist = deepDistances(g, e.loc, false)
+			targets = active(g).filter((i) => i.loc && dist[i.loc] != null)
+		}
+		targets.sort((a, b) => dist[a.loc!] - dist[b.loc!] || (a.idx === g.lead ? -1 : b.idx === g.lead ? 1 : 0))
+		if (!targets.length || dist[targets[0].loc!] === 0) continue
+		const goal = targets[0].loc!
+		const back = deepDistances(g, goal, open)
+		const step = connected(g, e.loc)
+			.filter((n) => !open || barriersBetween(g, e.loc!, n) === 0)
+			.sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (!step) continue
+		const from = e.loc
+		e.loc = step
+		say(g, `${nameOf(e.code)} hunts toward ${targets[0].name}.`)
+		if (shog) while (barriersBetween(g, from, step) > 0) removeBarrier(g, edgeKey(from, step))
+	}
+	engageAll(g)
+}
+function deepEnemyDrawn(g: Game, i: Investigator, code: string) {
+	const l = loc(g, i.loc)
+	// Emerging Deep One: enters play exhausted and unengaged unless its location is fully flooded
+	if (code === DEEP.emerging && l && l.flood < 2) {
+		g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: true, engaged: null, loc: l.id, keys: [] })
+		return say(g, 'An Emerging Deep One drags itself out of the water, not yet ready.')
+	}
+	// Innsmouth Troublemaker: spawn at the location with the most clues
+	if (code === DEEP.troublemaker) {
+		const most = Math.max(...g.locs.map((x) => x.clues))
+		const at = heathNearest(g, i.loc, g.locs.filter((x) => x.clues === most).map((x) => x.id))
+		g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] })
+		say(g, `${nameOf(code)} spawns at ${deepName(g, at)}.`)
+		return engageAll(g)
+	}
+	spawnEngaged(g, code, i)
+}
+function deepAfterEngage(g: Game, e: Enemy, i: Investigator) {
+	const l = loc(g, i.loc)
+	// Emerging Deep One: after it engages you, if your location is flooded, it attacks you
+	if (e.code === DEEP.emerging && l && l.flood > 0) now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+	// Ravager from the Deep: test Combat (2); if you fail, place 1 barrier to the west
+	if (e.code === DEEP.ravager) now(g, testStep(g, i, 'c', 2, 'treachery', 'Ravager from the Deep', { onFail: [{ k: 'deepWestBarrier', inv: i.idx }] }))
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function deepToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string } | null {
+	const l = loc(g, i.loc)
+	switch (tok) {
+		case 'skull': {
+			const east = l ? 4 - l.x : 0
+			return { v: -(hard ? 2 : 1) * east, note: `-${hard ? 2 : 1} for each location to the east of yours (${east}).` }
+		}
+		case 'cultist':
+			return { v: hard ? -4 : -2, note: 'If you fail, move to the connecting location to the east, ignoring barriers.' }
+		case 'tablet':
+			return { v: hard ? -5 : -3, note: 'If you fail, place 1 barrier between your location and a connecting location with none.' }
+		case 'elder_thing': {
+			const x = l ? barriersAround(g, l.id) : 0
+			return { v: -(hard ? 2 : 1) * x, note: `-X: X is ${hard ? 'twice ' : ''}the barriers around your location (${x}).` }
+		}
+	}
+	return null
+}
+function deepTokenAfter(g: Game, tok: string, success: boolean, i: Investigator): Step[] {
+	if (success) return []
+	if (tok === 'cultist') return [{ k: 'deepPushEast', inv: i.idx, keys: false }]
+	if (tok === 'tablet') return [{ k: 'deepTabletBarrier', inv: i.idx }]
+	return []
+}
+
+// ---------------------------------------------------------------- encounter cards
+function deepTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const d = g.deep!
+	const l = loc(g, i.loc)
+	const name = nameOf(code)
+	switch (code) {
+		case DEEP.invasion: {
+			g.encDiscard.push(code)
+			g.encDeck = shuffle([...g.encDeck, ...g.encDiscard.filter((c) => c !== code)], rng(g))
+			g.encDiscard = [code]
+			const east = l ? g.locs.filter((x) => x.y === l.y && x.x > l.x).sort((a, b) => a.x - b.x) : []
+			for (const at of east) {
+				while (g.encDeck.length) {
+					const c = g.encDeck.shift()!
+					if (ENC[c]?.type === 'enemy' && hasTrait(c, 'deep one') && /Hunter\./.test(ENC[c].text ?? '')) {
+						g.enemies.push({ uid: g.uid++, code: c, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at.id, keys: [] })
+						say(g, `Deep One Invasion: ${nameOf(c)} spawns at ${deepName(g, at.id)}.`)
+						break
+					}
+					g.encDiscard.push(c)
+				}
+			}
+			engageAll(g)
+			return true
+		}
+		case DEEP.pulled:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'deepPushEast', inv: i.idx, keys: true }] }))
+			return true
+		case DEEP.inundated: {
+			g.encDiscard.push(code)
+			let n = 0
+			if (l) for (const x of connected(g, l.id)) if (!barriersBetween(g, l.id, x) && addBarrier(g, l.id, x)) n++
+			if (!n) surge()
+			return true
+		}
+		case DEEP.tidal: {
+			g.encDiscard.push(code)
+			const at = [...new Set(active(g).map((x) => x.loc!).filter(Boolean))]
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Tidal Alignment (Peril): choose a location with an investigator — its flood level rises and each investigator there takes 1 damage',
+				options: at.map((id) => ({ id, label: `${deepName(g, id)}${loc(g, id)!.flood === 2 ? ' (fully flooded)' : ''}`, code: loc(g, id)!.code })),
+				then: 'deepTidal',
+			}
+			return true
+		}
+		case DEEP.syzygy:
+			g.encDiscard.push(code)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Syzygy (Peril): you must decide',
+				options: [
+					{ id: 'res', label: 'Each investigator loses 3 resources' },
+					{ id: 'hor', label: 'Each investigator takes 2 horror' },
+					{ id: 'doom', label: 'Place 1 doom on the current agenda (it may advance)' },
+				],
+				then: 'deepSyzygy',
+			}
+			return true
+		case DEEP.look:
+			i.threat.push(threatCard(g, code, i.idx))
+			say(g, `${i.name} catches their reflection: the Innsmouth Look.`)
+			now(g, { k: 'checkDefeat' })
+			return true
+		case DEEP.furtive:
+			now(g, testStep(g, i, 'i', 3, 'treachery', name, { onWin: [{ k: 'deepFurtive', inv: i.idx, both: false }], onFail: [{ k: 'deepFurtive', inv: i.idx, both: true }] }))
+			return true
+	}
+	void d
+	return false
+}
+
+// ---------------------------------------------------------------- agenda, act, ending
+function deepAgenda(g: Game) {
+	const d = g.deep!
+	const a = agendaCard(g)
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.backFlavor) })
+	const flood = (codes: string[] | null) => {
+		for (const l of g.locs) if ((!codes || codes.includes(l.code)) && l.flood < 2) raiseFlood(g, l)
+	}
+	switch (g.agenda.stage) {
+		case 1:
+			flood(COASTAL)
+			for (const c of [DEEP.ravager, DEEP.ravager, '01181', '01181']) take(g.setAside, c)
+			g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, DEEP.ravager, DEEP.ravager, '01181', '01181'], rng(g))
+			g.encDiscard = []
+			say(g, 'Ravagers from the Deep and Young Deep Ones join the encounter deck.')
+			break
+		case 2: {
+			flood(MIDTOWN)
+			const sq = atLoc(g, DEEP.square)
+			if (sq && g.setAside.includes(DEEP.mob)) {
+				take(g.setAside, DEEP.mob)
+				const mob: Enemy = { uid: g.uid++, code: DEEP.mob, damage: 0, doom: 0, exhausted: false, engaged: null, loc: sq.id, keys: [] }
+				const k = g.keysAside.down.splice(pick(Math.max(1, g.keysAside.down.length), rng(g)), 1)[0]
+				if (k) mob.keys.push(k)
+				g.enemies.push(mob)
+				say(g, `An Angry Mob gathers in Innsmouth Square${k ? ', carrying a key' : ''}.`)
+			}
+			break
+		}
+		case 3:
+			flood(null)
+			for (const x of active(g)) later(g, { k: 'mythosDraw', inv: x.idx })
+			break
+		case 4:
+			// Swallowed by the Sea: Innsmouth was consumed by the rising tide; everyone still here is defeated (1 physical trauma)
+			d.notes.push('Innsmouth was consumed by the rising tide.', '#innsmouth_was_consumed_by_the_rising_tide')
+			for (const x of active(g)) {
+				x.defeated = true
+				x.physical = (x.physical ?? 0) + 1
+				say(g, `${x.name} is swallowed by the sea (defeated, 1 physical trauma).`)
+			}
+			g.steps = []
+			return later(g, { k: 'deepAllOut' })
+	}
+	g.agenda.stage++
+}
+/** Everyone is out: if any surviving investigator resigned, the act advances (→R1, they made it to their vehicles). */
+function deepAllOut(g: Game) {
+	if (g.over) return
+	later(g, { k: 'end', res: 'deep' })
+}
+function deepEnding(g: Game, res: string) {
+	const d = g.deep!
+	// Through the Labyrinth — Objective: if each surviving investigator has resigned, advance (→R1)
+	if (res !== 'R1') res = g.invs.some((i) => i.resigned && !i.defeated) ? 'R1' : 'no_resolution'
+	if (res === 'R1' && !d.notes.includes('#made_it_safely_to_their_vehicles')) {
+		const a = actCard(g)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.backFlavor) })
+		d.notes.push('The investigators made it safely to their vehicles.', '#made_it_safely_to_their_vehicles')
+	}
+	const chain = res === 'no_resolution' ? ['no_resolution_defeated', 'R1'] : ['R1']
+	const vehicles = d.notes.includes('#made_it_safely_to_their_vehicles')
+	g.over = { resolution: 'R1', xp: 0, trauma: {}, bonusXp: vehicles ? 2 : 0, log: [...d.notes], chain }
+	g.prompt = null
+	g.steps = []
+	return 'R1'
+}
+/** Forced (the agenda): when your turn ends at a fully flooded location. */
+function deepTurnEnds(g: Game, i: Investigator) {
+	const l = loc(g, i.loc)
+	if (!l || l.flood < 2 || isOut(i)) return
+	const st = g.agenda.stage
+	say(g, `${i.name} ends the turn in deep water.`)
+	later(g, { k: 'damage', inv: i.idx, dmg: 1, hor: st >= 2 ? 1 : 0, direct: false, src: agendaCard(g).name })
+	if (st >= 3) later(g, { k: 'deepRandomDiscard', inv: i.idx, n: st - 2 })
+}
+
+// ---------------------------------------------------------------- steps
+function deepStep(g: Game, s: Step) {
+	const d = g.deep!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const l = i ? loc(g, i.loc) : undefined
+	switch (s.k) {
+		case 'deepAsk':
+			if (s.p.kind === 'choose' && !s.p.options.length) return
+			g.prompt = s.p
+			return
+		case 'deepAllOut':
+			return deepAllOut(g)
+		case 'deepEnemyEnds':
+			for (const uid of d.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			d.massive = []
+			return
+		case 'deepRoundEnds':
+			if (d.furtive) {
+				d.furtive--
+				g.encDiscard.push(DEEP.furtive)
+				say(g, 'One Furtive Locals is discarded.')
+			}
+			return
+		case 'deepPick':
+			if (!i || !l) return
+			return pickBarrier(g, i, l, 'Remove 1 barrier between your location and…')
+		case 'deepClear':
+			return removeBarrier(g, s.choice)
+		case 'deepDiscardClear': {
+			const c = i!.hand.find((x) => x.uid === Number(s.choice))
+			if (c) discardFromHand(g, i!, c)
+			return now(g, { k: 'deepPick', inv: s.inv })
+		}
+		case 'deepAssetClear': {
+			const c = i!.play.find((x) => x.uid === Number(s.choice))
+			if (c) {
+				discardInPlay(g, i!, c)
+				say(g, `${i!.name} gives up ${nameOf(c.code)}.`)
+			}
+			return now(g, { k: 'deepPick', inv: s.inv })
+		}
+		case 'deepGilman':
+			return now(g, testStep(g, i!, s.choice as Skill, 2, 'other', 'Gilman House (Parley)', { parley: true, onWin: [{ k: 'deepPick', inv: s.inv }] }))
+		case 'deepSquareFrom': {
+			const sq = l!
+			const other = (s.choice as string).split('|').find((x) => x !== sq.id)!
+			const to = connected(g, sq.id).filter((x) => x !== other && loc(g, x)!.code !== DEEP.coastline)
+			g.prompt = {
+				kind: 'choose', inv: s.inv, title: 'Innsmouth Square: …and put it between the square and',
+				options: to.map((id) => ({ id, label: deepName(g, id), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })),
+				then: 'deepSquareTo', data: s.choice,
+			}
+			return
+		}
+		case 'deepSquareTo':
+			removeBarrier(g, s.data)
+			addBarrier(g, l!.id, s.choice)
+			return
+		case 'deepWestBarrier': {
+			const w = l && westOf(g, l.id)
+			if (w) addBarrier(g, l!.id, w.id)
+			return
+		}
+		case 'deepPushEast': {
+			// the cultist / Pulled Back: move to the connecting location to the east, ignoring barriers
+			if (!i || isOut(i) || !l) return
+			const e = eastOf(g, l.id)
+			if (e) {
+				for (const en of g.enemies) if (en.engaged === i.idx) en.engaged = null
+				say(g, `The current drags ${i.name} east.`)
+				moveTo(g, i, e.id)
+			}
+			if (s.keys && i.keys.length) {
+				const here = loc(g, i.loc)!
+				for (const k of i.keys) (here.keys.push(k), here.hiddenKeys.push(k))
+				say(g, `${i.name} loses hold of ${i.keys.length} key${i.keys.length > 1 ? 's' : ''}: they are on ${deepName(g, here.id)}.`)
+				i.keys = []
+			}
+			return
+		}
+		case 'deepTabletBarrier': {
+			if (!l) return
+			const opts = connected(g, l.id).filter((x) => !barriersBetween(g, l.id, x) && loc(g, x)!.code !== DEEP.coastline && l.code !== DEEP.coastline)
+			if (!opts.length) return
+			if (opts.length === 1) return void addBarrier(g, l.id, opts[0])
+			g.prompt = { kind: 'choose', inv: s.inv, title: 'Place 1 barrier between your location and…', options: opts.map((id) => ({ id, label: deepName(g, id), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })), then: 'deepPlaceBarrier' }
+			return
+		}
+		case 'deepPlaceBarrier':
+			addBarrier(g, l!.id, s.choice)
+			return
+		case 'deepTidal': {
+			const at = loc(g, s.choice)
+			if (!at) return
+			const raised = raiseFlood(g, at)
+			for (const x of active(g).filter((x) => x.loc === at.id)) later(g, { k: 'damage', inv: x.idx, dmg: 1, hor: 0, direct: false, src: 'Tidal Alignment' })
+			if (!raised) later(g, { k: 'surge', inv: s.inv })
+			return
+		}
+		case 'deepSyzygy':
+			if (s.choice === 'res') for (const x of active(g)) x.resources = Math.max(0, x.resources - 3)
+			else if (s.choice === 'hor') for (const x of active(g)) later(g, { k: 'damage', inv: x.idx, dmg: 0, hor: 2, direct: false, src: 'Syzygy' })
+			else {
+				g.agenda.doom++
+				later(g, { k: 'checkDoom' })
+			}
+			return say(g, `Syzygy: ${({ res: 'each investigator loses 3 resources', hor: 'each investigator takes 2 horror', doom: '1 doom on the agenda' } as Record<string, string>)[s.choice]}.`)
+		case 'deepFurtive':
+			if (s.both) {
+				d.furtive++
+				return now(g, { k: 'damage', inv: s.inv, dmg: 1, hor: 0, direct: false, src: 'Furtive Locals' })
+			}
+			g.prompt = {
+				kind: 'choose', inv: s.inv, title: 'Furtive Locals: either',
+				options: [
+					{ id: 'hurt', label: 'Take 1 damage' },
+					{ id: 'play', label: 'Put it into play next to the agenda (no one can parley)', code: DEEP.furtive },
+				],
+				then: 'deepFurtivePick',
+			}
+			return
+		case 'deepFurtivePick':
+			if (s.choice === 'play') {
+				d.furtive++
+				return say(g, 'Furtive Locals: the town clams up — no one can parley.')
+			}
+			g.encDiscard.push(DEEP.furtive)
+			return now(g, { k: 'damage', inv: s.inv, dmg: 1, hor: 0, direct: false, src: 'Furtive Locals' })
+		case 'deepRandomDiscard':
+			for (let n = 0; n < s.n && i!.hand.length; n++) {
+				const c = i!.hand[pick(i!.hand.length, rng(g))]
+				discardFromHand(g, i!, c)
+				say(g, `The flood tears ${nameOf(c.code)} from ${i!.name}'s hands.`)
+			}
+			return
+		case 'deepJoe': {
+			const x = g.invs[Number(s.choice)]
+			if (!x) return
+			const c = inPlay(g, { uid: g.uid++, code: DEEP.joe }, x.idx)
+			c.uses = 3
+			c.useKind = 'tickets'
+			x.play.push(c)
+			return say(g, `Joe Sargent pulls up in his bus: he will drive ${x.name} (3 tickets).`)
+		}
+		case 'deepTeach': {
+			if (s.choice === 'skip') return
+			const x = g.invs[Number(s.choice)]
+			if (!x) return
+			take(g.setAside, DEEP.teachings)
+			x.play.push(inPlay(g, { uid: g.uid++, code: DEEP.teachings }, x.idx))
+			d.adds.push({ inv: x.idx, code: DEEP.teachings })
+			return say(g, `${x.name} adds Teachings of the Order to their deck and puts it into play.`)
+		}
+		case 'deepRemoveToken':
+			take(g.bag, s.choice)
+			d.removed.push(s.choice)
+			return say(g, `The ${String(s.choice).replace('_', ' ')} token is removed from the chaos bag for the rest of the campaign.`)
+		case 'deepTeachings': {
+			if (s.choice === 'skip' || !i) return
+			const tea = i.play.find((c) => c.code === DEEP.teachings && !c.exhausted)
+			if (!tea || d.teachings.includes(s.choice)) return
+			tea.exhausted = true
+			d.teachings.push(s.choice)
+			d.notes.push(`#teachings:${s.choice}`)
+			if (s.choice === 'curse') {
+				g.bag = g.bag.filter((t) => t !== 'curse')
+				return say(g, 'Teachings of the Order: every curse token leaves the chaos bag.')
+			}
+			if (s.choice === 'flood') {
+				const fl = g.locs.filter((x) => x.flood > 0)
+				if (!fl.length) return
+				g.prompt = { kind: 'choose', inv: i.idx, title: 'Teachings of the Order: lower which location’s flood level?', options: fl.map((x) => ({ id: x.id, label: `${deepName(g, x.id)} (${x.flood === 2 ? 'fully' : 'partially'} flooded)`, code: x.code, back: !x.revealed })), then: 'deepDrain' }
+				return
+			}
+			const ens = g.enemies.filter((e) => e.loc === i.loc && !hasTrait(e.code, 'elite'))
+			if (!ens.length) return say(g, 'There is no non-Elite enemy here.')
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Teachings of the Order: defeat which enemy?', options: ens.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), then: 'deepSmite' }
+			return
+		}
+		case 'deepDrain': {
+			const x = loc(g, s.choice)
+			if (!x || !x.flood) return
+			x.flood--
+			return say(g, `The water drains from ${deepName(g, x.id)} (${x.flood ? 'partially flooded' : 'unflooded'}).`)
+		}
+		case 'deepSmite':
+			return now(g, { k: 'hitEnemy', inv: s.inv, enemy: Number(s.choice), n: 99, src: 'enc' })
 	}
 }

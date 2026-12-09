@@ -244,6 +244,12 @@ export interface TicLog {
 	flags: string[]
 	/** the next step of the campaign (the_vanishing_of_elina_harper, the_syzygy, …) */
 	step: string
+	/** chaos tokens added to the bag for the rest of the campaign (Flashback VII's +1) */
+	added?: string[]
+	/** story assets each investigator has added to their deck (Elina Harper, Teachings of the Order) */
+	story?: string[][]
+	/** experience made spendable (The Syzygy: "each investigator may now spend…"), spend it in the deck builder */
+	spendable?: number[]
 }
 export const loadTicLog = (): TicLog | null => read<TicLog | null>('ark.tic', null)
 export const saveTicLog = (l: TicLog) => write('ark.tic', l)
