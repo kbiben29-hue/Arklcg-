@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
-import { ELINA, FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
+import { DEEP, ELINA, FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { useStageWidth } from './Stage'
 
@@ -30,11 +30,12 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	// Pearl Ridge on Day Three: the white heath under a prismatic sky, and the brood below
 	const heath = game.scenario === 'the_silent_heath'
 	// Innsmouth, five weeks earlier: the square at night in the fog, and the bus driver who never blinks
-	const town = game.scenario === 'the_vanishing_of_elina_harper'
-	const glow = town ? '#9fc7b8' : heath ? '#cfeaff' : morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
-	const bg = town ? ELINA.square : heath ? HEATH.ruins : morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
-	const face = town ? ELINA.dawson : heath ? HEATH.queen : farm ? NIGHT.ursine : house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
-	const intro = town ? [guide.story.intro_1?.text, [guide.setup.find((x) => x.id === 'info_summary')?.text, ...(guide.setup.find((x) => x.id === 'info_summary')?.bullets ?? []).map((b) => '• ' + b)].join('\n'), guide.story.intro_2?.text].filter(Boolean).join('\n\n') : heath ? [guide.story.intro_day_3?.text, guide.story.intro_3?.text, guide.story.intro_5?.text].filter(Boolean).join('\n\n') : morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
+	const town = game.scenario === 'the_vanishing_of_elina_harper' || game.scenario === 'in_too_deep'
+	const deep = game.scenario === 'in_too_deep'
+const glow = town ? '#9fc7b8' : heath ? '#cfeaff' : morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
+	const bg = deep ? DEEP.coastline : town ? ELINA.square : heath ? HEATH.ruins : morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
+	const face = deep ? ELINA.harper : town ? ELINA.dawson : heath ? HEATH.queen : farm ? NIGHT.ursine : house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
+	const intro = deep ? guide.story.intro?.text : town ? [guide.story.intro_1?.text, [guide.setup.find((x) => x.id === 'info_summary')?.text, ...(guide.setup.find((x) => x.id === 'info_summary')?.bullets ?? []).map((b) => '• ' + b)].join('\n'), guide.story.intro_2?.text].filter(Boolean).join('\n\n') : heath ? [guide.story.intro_day_3?.text, guide.story.intro_3?.text, guide.story.intro_5?.text].filter(Boolean).join('\n\n') : morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
 			<Art code={bg} back={woods} crop={vale || town ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: town ? 'brightness(0.5) saturate(0.55) hue-rotate(40deg) contrast(1.05) blur(1px)' : heath ? 'brightness(0.6) saturate(0.7) contrast(1.1) hue-rotate(-8deg)' : morning ? 'brightness(0.68) saturate(0.85) sepia(0.18) contrast(1.05)' : farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />

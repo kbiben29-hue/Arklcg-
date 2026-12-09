@@ -22,6 +22,8 @@ export function Home({
 	onFinalEvening,
 	onFate,
 	onElina,
+	onSyzygy,
+	onDeep,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -49,6 +51,10 @@ export function Home({
 	onFate?: () => void
 	/** The Innsmouth Conspiracy: Scenario II, The Vanishing of Elina Harper (after The Pit of Despair) */
 	onElina?: () => void
+	/** Interlude II, The Syzygy */
+	onSyzygy?: () => void
+	/** Scenario III, In Too Deep */
+	onDeep?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -62,6 +68,16 @@ export function Home({
 				{canContinue && (
 					<button className="btn glow" style={{ width: 340, fontSize: 21, margin: '8px 0 4px' }} onClick={onContinue}>
 						Continue{continueName ? ` · ${continueName}` : ''}
+					</button>
+				)}
+				{onSyzygy && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onSyzygy}>
+						Innsmouth · Interlude II: The Syzygy
+					</button>
+				)}
+				{onDeep && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onDeep}>
+						Innsmouth · Scenario III: In Too Deep
 					</button>
 				)}
 				{onElina && (

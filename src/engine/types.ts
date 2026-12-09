@@ -443,11 +443,39 @@ export interface ElinaState {
 	elinaAt?: string
 }
 
+/** In Too Deep: barriers between the streets of a flooding Innsmouth, keys, the flashbacks. */
+export interface DeepState {
+	/** barriers between two adjacent locations (edgeKey → count) */
+	barriers: Record<string, number>
+	/** limits: 'joe@turn'…; flashbacks read: 'v', 'vi', 'vii', 'viii' */
+	used: string[]
+	flashbacks: string[]
+	/** copies of Furtive Locals next to the agenda deck (no one can parley) */
+	furtive: number
+	/** Innsmouth Troublemakers that do not ready during the next upkeep phase */
+	stalled: number[]
+	/** Massive enemies (Innsmouth Shoggoth, Angry Mob) that attacked this enemy phase */
+	massive: number[]
+	/** the Memories Recovered (from the campaign log, plus this scenario's) */
+	memories: string[]
+	/** campaign log lines and #flags recorded during the scenario */
+	notes: string[]
+	/** chaos tokens added / removed for the rest of the campaign */
+	added: string[]
+	removed: string[]
+	/** Teachings of the Order: the effects already chosen this campaign */
+	teachings: string[]
+	/** story assets added to decks this scenario */
+	adds: { inv: number; code: string }[]
+	/** which key texts have been read ('black', 'other') */
+	keysRead: string[]
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath' | 'the_vanishing_of_elina_harper'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep'
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
 	final?: FinalState
 	/** The Longest Night (Night 2) */
@@ -456,6 +484,8 @@ export interface Game {
 	heath?: HeathState
 	/** The Vanishing of Elina Harper (The Innsmouth Conspiracy, Scenario II) */
 	elina?: ElinaState
+	/** In Too Deep (The Innsmouth Conspiracy, Scenario III) */
+	deep?: DeepState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */

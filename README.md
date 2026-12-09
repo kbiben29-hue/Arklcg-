@@ -127,6 +127,12 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   half right), The Rescue, Thomas Dawson joining you if you decided to stick together, every encounter card, the
   chaos tokens, and the resolutions with the campaign log. A sea-fog ambience: water against the wharves, gulls, the
   bell buoy, shuffling feet, something croaking in the alleys, chanting from the Order's hall.
+- **Interlude II: The Syzygy**: the story follows your campaign log; Elina Harper may join a deck, and your
+  experience becomes spendable (upgrade in the deck builder).
+- **Scenario III: In Too Deep**, fully automated: the flooding town in the guide's grid with its 24 barriers drawn
+  between the streets, every street's Parley to clear the way, keys and Flashbacks V–VIII (Joe Sargent, Teachings of
+  the Order, the +1 token, the jailbreak), the Innsmouth Shoggoth, the rising tide with every agenda, every encounter
+  card, the chaos tokens, and the escape at the Railroad Station.
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final

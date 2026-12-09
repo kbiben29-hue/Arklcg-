@@ -298,6 +298,28 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			}
 		}
 
+		// In Too Deep: a barrier cleared (planks wrenched away) or thrown up (a thud), the tide rising, a flashback
+		if (g.deep && a.deep) {
+			const bars = (x: Game) => Object.values(x.deep!.barriers).reduce((n, v) => n + v, 0)
+			if (bars(g) < bars(a)) play('grind', 0.1)
+			if (bars(g) > bars(a)) play('thud', 0.1)
+			const water = (x: Game) => x.locs.reduce((n, l) => n + l.flood, 0)
+			if (water(g) > water(a)) play('surf', 0.2, 1)
+			if (g.deep.flashbacks.length > a.deep.flashbacks.length) {
+				play('whispers', 0.1, 0.5, 2)
+				flash('ink', 1200)
+			}
+			if (g.agenda.stage > a.agenda.stage) {
+				play('surf', 0.1, 1.2)
+				shake(6)
+			}
+			if (g.enemies.some((e) => e.code === '07144') && !a.enemies.some((e) => e.code === '07144')) {
+				play('slither', 0.3)
+				play('growl', 0.8)
+				shake(10)
+			}
+		}
+
 		// Hemlock House: planks hammered over a room (a seal); a room crashing down; fire spreading
 		if (g.house && a.house) {
 			const seals = (x: Game) => x.locs.reduce((n, l) => n + (l.seal ?? 0), 0)

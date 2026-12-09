@@ -77,6 +77,9 @@ import {
 	rescueProgress,
 	isSuspect,
 	LEAD_KEY,
+	DEEP,
+	deepOpen,
+	barriersAround,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -89,7 +92,7 @@ import { addTrauma, loadTicLog, loadValeLog, saveTicLog, saveValeLog, type TicLo
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -169,7 +172,9 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.night && <Chaff />}
 			{g.heath && <Ash />}
 			{g.elina && <TownFog thick={g.elina.fog} />}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => setPop({ kind: g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' })} />
+			{g.deep && <TownFog thick={0} />}
+			{g.deep && <FloodTide stage={g.agenda.stage} />}
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -184,7 +189,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -278,6 +283,10 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									<span className="muted">Bring it down · {g.locs.length} room{g.locs.length === 1 ? '' : 's'} left</span>
 								)}
 							</span>
+						) : g.deep ? (
+							<span style={{ fontSize: 13 }} title="Objective: get to the Railroad Station (far west) and resign there">
+								<span style={{ color: '#8c8' }}>◉</span> {have} · ⇠ Railroad Station{g.invs.some((i) => i.resigned) ? ` · ${g.invs.filter((i) => i.resigned).length} escaped` : ''}
+							</span>
 						) : g.elina ? (
 							<span style={{ fontSize: 13 }}>
 								{g.act.stage === 1 ? (
@@ -337,6 +346,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			</div>
 			{g.vale && <DayMarker g={g} left={center + 226} onPursuit={onPursuit} />}
 			{g.elina && <HarperMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.deep && <DeepMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.depths && (
 				<div className="frame" style={{ left: center + 226, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
 					<div className="title" style={{ color: '#8cc' }}>
@@ -539,7 +549,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina
+	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const W = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
 	const H = W * ratio
@@ -547,7 +557,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	const ch = Math.min(H * 1.1, area.h / rows)
 	const ox = area.x + (area.w - cw * cols) / 2
 	const oy = area.y + (area.h - ch * rows) / 2
-	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id))) : [])
+	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id)) : [])
 	const at = (x: number, y: number) => ({ left: ox + (x - minX) * cw + (cw - W) / 2, top: oy + (y - minY) * ch + (ch - H) / 2 })
 	const pos = (l: Location) => at(l.x, l.y)
 	const pick = mapPick(g)
@@ -646,8 +656,8 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 				))}
 			{cartLoc && <MineCart g={g} at={pos(cartLoc)} W={W} dir={g.rock!.cart!.dir} />}
 			{g.hollow && <LanternGlow g={g} pos={pos} W={W} H={H} />}
-			{g.night &&
-				Object.entries(g.night.barriers).map(([k, n]) => {
+			{(g.night || g.deep) &&
+				Object.entries((g.night ?? g.deep)!.barriers).map(([k, n]) => {
 					const [a, b] = k.split('|').map((id) => g.locs.find((l) => l.id === id))
 					if (!a || !b || !n) return null
 					const pa = pos(a)
@@ -660,8 +670,8 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 							key={k}
 							className={'barrier' + (vertical ? ' across' : '') + (edgePick.includes(k) ? ' pick' : '')}
 							style={{ left: x - 17 + (vertical ? W * 0.3 : 0), top: y - 11 }}
-							title={`${n} barrier${n > 1 ? 's' : ''} between ${spotName(g, a)} and ${spotName(g, b)}: a beast moving by its keyword removes one instead of moving`}
-							onClick={() => (edgePick.includes(k) ? act({ t: 'choose', id: k }) : openZoom(NIGHT.ref))}
+							title={g.deep ? `${n} barrier${n > 1 ? 's' : ''} between ${card(a.code).name} and ${card(b.code).name}: no one can move this way until they are cleared` : `${n} barrier${n > 1 ? 's' : ''} between ${spotName(g, a)} and ${spotName(g, b)}: a beast moving by its keyword removes one instead of moving`}
+							onClick={() => (edgePick.includes(k) ? act({ t: 'choose', id: k }) : openZoom(g.deep ? DEEP.scenario : NIGHT.ref))}
 						>
 							<span className="planks" />
 							{n > 1 && <b>{n}</b>}
@@ -792,7 +802,7 @@ function LocTile({
 					{enemyHp(g, site) - site.damage}♥{site.exhausted ? ' · zZ' : ''}
 				</div>
 			)}
-			{l.revealed && l.flood > 0 && (
+			{(l.revealed || !!g.deep) && l.flood > 0 && (
 				<>
 					<div className="flood" style={{ height: l.flood === 2 ? '72%' : '36%' }} />
 					<div className="flood-status" title={l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}>
@@ -2951,8 +2961,9 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void }) {
-	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} />
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void }) {
+	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
+	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
@@ -3201,7 +3212,9 @@ function PitEnd({ g, onHome, onNew, onElina }: { g: Game; onHome: () => void; on
 }
 
 /** The Vanishing of Elina Harper is over: the resolutions, the accusation, the campaign log — saved once. */
-function ElinaEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function ElinaEnd({ g, onHome, onNew, onDeep }: { g: Game; onHome: () => void; onNew: () => void; onDeep?: () => void }) {
+	const [syz, setSyz] = useState(false)
+	if (syz) return <Syzygy g={g} onHome={onHome} onDeep={onDeep} />
 	const o = g.over!
 	const e = g.elina!
 	const guide = GUIDE[g.scenario]
@@ -3263,7 +3276,222 @@ function ElinaEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: ()
 					))}
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
 						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						Next in the campaign: Interlude II, The Syzygy, then Scenario III, In Too Deep — still being built.
+						Next in the campaign: Interlude II, The Syzygy, then Scenario III, In Too Deep.
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+					<button className="btn" onClick={onHome}>
+						Title screen
+					</button>
+					{saved === 'yes' && (
+						<button className="btn glow" onClick={() => setSyz(true)}>
+							Interlude II: The Syzygy →
+						</button>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+/** Interlude II: The Syzygy — the story by the campaign log; Elina Harper may join a deck; experience becomes spendable. */
+export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => void; onDeep?: () => void }) {
+	const log = loadTicLog()
+	const st = GUIDE.the_syzygy
+	const ok = !!log?.flags.includes('mission_succeeded')
+	const failed = !!log?.flags.includes('mission_failed')
+	const pages: { text: string; elina?: boolean }[] = [
+		{ text: st?.story.syzygy_1?.text ?? '' },
+		...(failed ? [{ text: st?.story.syzygy_2?.text ?? '' }] : ok ? [{ text: st?.story.syzygy_3?.text ?? '', elina: true }] : []),
+		{ text: st?.story.syzygy_4?.text ?? '' },
+	].filter((x) => x.text)
+	const [page, setPage] = useState(0)
+	const [who, setWho] = useState<number | null>(null)
+	const [done, setDone] = useState(!!log?.flags.includes('the_syzygy'))
+	const names = (log?.investigators ?? []).map((c) => card(c)?.name ?? c)
+	const finish = () => {
+		const l = loadTicLog()
+		if (!l || l.flags.includes('the_syzygy')) return setDone(true)
+		const story = l.investigators.map((_, k) => [...(l.story?.[k] ?? [])])
+		if (ok && who != null && who >= 0) story[who].push('07083')
+		const next: TicLog = {
+			...l,
+			updated: Date.now(),
+			story,
+			// "Each investigator may now spend the experience recorded under Unspent Experience"
+			spendable: l.investigators.map((_, k) => (l.spendable?.[k] ?? 0) + (l.xp[k] ?? 0)),
+			xp: l.investigators.map(() => 0),
+			notes: [...l.notes, ...(ok && who != null && who >= 0 ? [`${names[who]} added Elina Harper to their deck.`] : [])],
+			flags: [...l.flags, 'the_syzygy'],
+			step: 'in_too_deep',
+		}
+		saveTicLog(next)
+		setDone(true)
+	}
+	const last = page === pages.length - 1
+	const cur = pages[page]
+	void g
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={st?.name ?? 'The Syzygy'} sub={`${st?.header ?? 'Interlude II'} · ${page + 1} / ${pages.length}`} w={840}>
+				<div className="story" style={{ whiteSpace: 'pre-line', maxHeight: 340, overflowY: 'auto' }}>{strip(cur?.text)}</div>
+				{cur?.elina && !done && (
+					<div style={{ marginTop: 10 }}>
+						<b>Any one investigator may add the Elina Harper story asset to their deck</b> <span className="muted">(it doesn’t count against deck size)</span>
+						<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+							{(log?.investigators ?? []).map((c, k) => (
+								<div key={c} onClick={() => setWho(k)} style={{ cursor: 'pointer', textAlign: 'center', outline: who === k ? '3px solid #7a2a1a' : undefined, borderRadius: 6, padding: 2 }}>
+									<CardView code={c} w={92} />
+									<div style={{ fontSize: 13 }}>{names[k]}</div>
+								</div>
+							))}
+							<div onClick={() => setWho(-1)} style={{ cursor: 'pointer', textAlign: 'center', outline: who === -1 ? '3px solid #7a2a1a' : undefined, borderRadius: 6, padding: 2 }}>
+								<CardView code="07083" w={92} />
+								<div style={{ fontSize: 13 }}>No one</div>
+							</div>
+						</div>
+					</div>
+				)}
+				{last && (
+					<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+						<b>Campaign log</b>
+						<div>With a fragment of your memories returned, each investigator may now spend the experience recorded under Unspent Experience: {(log?.investigators ?? []).map((_, k) => `${names[k]} ${(log?.xp[k] ?? 0) + (log?.spendable?.[k] ?? 0) - (done ? log?.xp[k] ?? 0 : 0)}`).join(', ')}. Upgrade your decks in the deck builder before In Too Deep.</div>
+					</div>
+				)}
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					{page > 0 && (
+						<button className="btn" onClick={() => setPage(page - 1)}>
+							Back
+						</button>
+					)}
+					{!last ? (
+						<button className="btn glow" disabled={!!cur?.elina && !done && who == null} onClick={() => setPage(page + 1)}>
+							Continue
+						</button>
+					) : !done ? (
+						<button className="btn glow" disabled={!log} onClick={finish}>
+							Record in the campaign log
+						</button>
+					) : (
+						<>
+							<button className="btn" onClick={onHome}>
+								Title screen
+							</button>
+							{onDeep && (
+								<button className="btn glow" onClick={onDeep}>
+									Scenario III: In Too Deep →
+								</button>
+							)}
+						</>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+/** In Too Deep: the sea climbing up the edge of the screen as the agenda advances. */
+function FloodTide({ stage }: { stage: number }) {
+	return (
+		<div className={'flood-tide s' + stage} aria-hidden>
+			<div className="wave" />
+			<div className="wave w2" />
+		</div>
+	)
+}
+
+/** In Too Deep: barriers left, keys held, flashbacks read (tap / hold: the scenario reference card). */
+function DeepMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const d = g.deep!
+	const bars = Object.values(d.barriers).reduce((a, b) => a + b, 0)
+	const keys = g.invs.reduce((n, i) => n + i.keys.length, 0)
+	return (
+		<div className="frame harper-marker" style={{ left, top: 6, width: 176, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Barriers · keys held · flashbacks read. Tap: the scenario reference card">
+			<div className="title" style={{ color: '#bfe0ee', fontSize: 15, whiteSpace: 'nowrap' }}>
+				≈ The Rising Tide
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+				<span style={{ color: '#c9a35b' }}>▤</span>{bars} · ⚷{keys} · ✦{d.flashbacks.length}/4
+				{d.furtive ? <span style={{ color: '#e0a070' }}> · no parley</span> : null}
+			</div>
+		</div>
+	)
+}
+
+/** In Too Deep is over: the resolution, the campaign log (memories, tokens, story assets) — saved once. */
+function DeepEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const d = g.deep!
+	const guide = GUIDE[g.scenario]
+	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>('none')
+	useEffect(() => {
+		const log = loadTicLog()
+		const mark = `deep:${g.seed}`
+		if (!log) return
+		if (log.flags.includes(mark)) return void setSaved('yes')
+		const n = log.investigators.length
+		if (n !== g.invs.length || !g.invs.every((i, k) => log.investigators[k] === i.code)) return
+		const story = log.investigators.map((_, k) => [...(log.story?.[k] ?? [])])
+		for (const a of d.adds) story[a.inv]?.push(a.code)
+		const next: TicLog = {
+			...log,
+			updated: Date.now(),
+			decks: g.invs.map(deckCodes),
+			xp: g.invs.map((_, k) => (log.xp[k] ?? 0) + o.xp),
+			memories: [...new Set([...log.memories, ...d.memories])],
+			removed: [...log.removed, ...d.removed],
+			added: [...(log.added ?? []), ...d.added],
+			story,
+			trauma: addTrauma({ trauma: log.trauma } as never, n, o.trauma),
+			notes: [...log.notes, ...lines],
+			flags: [...new Set([...log.flags, ...flags, 'in_too_deep', mark])],
+			step: 'devil_reef',
+		}
+		setSaved(saveTicLog(next) ? 'yes' : 'no')
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [g])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={chain.at(-1)?.title ?? 'The End'} sub={guide.name} w={860}>
+				<div style={{ maxHeight: 330, overflowY: 'auto' }}>
+					{chain.map((r) => (
+						<div key={r.id} style={{ marginBottom: 10 }}>
+							{chain.length > 1 && <b className="title" style={{ fontSize: 18 }}>{r.title}</b>}
+							<div className="story" style={{ whiteSpace: 'pre-line' }}>{strip(r.text)}</div>
+						</div>
+					))}
+				</div>
+				<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+					<b>Campaign log</b>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					{d.memories.length > 0 && <div>Memories recovered: {d.memories.join('; ')}.</div>}
+					{d.added.length > 0 && <div>Added to the chaos bag for the campaign: {d.added.join(', ')}.</div>}
+					{d.removed.length > 0 && <div>Removed from the chaos bag for the campaign: {d.removed.map((t) => t.replace('_', ' ')).join(', ')}.</div>}
+					{d.adds.map((a) => (
+						<div key={a.code}>{g.invs[a.inv].name} adds {card(a.code).name} to their deck.</div>
+					))}
+					<div>
+						Unspent Experience: +{o.xp} each{o.bonusXp ? ` (2 for reaching the vehicles)` : ''} — don’t spend it yet.
+					</div>
+					{g.invs.map((i) => (
+						<div key={i.idx}>
+							{i.name}: {i.defeated ? 'defeated' : i.resigned ? 'escaped' : 'stayed'}
+							{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+						</div>
+					))}
+					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
+						Next in the campaign: Scenario IV, Devil Reef — still being built.
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>

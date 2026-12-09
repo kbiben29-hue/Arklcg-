@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
-of Despair, Interlude I, Puzzle Pieces, and Scenario II, The Vanishing of Elina Harper, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far). The home screen
+of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
+Scenario III, In Too Deep, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -177,6 +178,26 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `elinaTreachery` (reuses Rock's `rockCryptChill` and Night's `nightHunting`). `elinaEnding`: `over.chain`
   ([no_resolution,] R1…R7), `#mission_failed`/`#mission_succeeded`, `#kidnapper:<key>`, `#hideout:<key>`.
   Steps named `elina*` go to `elinaStep`.
+  In Too Deep (Innsmouth Scenario III) is the very last section of engine.ts (`isDeep(g)`, `DEEP` codes, `g.deep`).
+  `DEEP_AT` is the guide's 5×3 grid (x west → east), plain grid adjacency; `DEEP_BARRIERS` the guide's 24 barriers
+  (from arkham-cards-data's `resource_dividers`) in `deep.barriers[edgeKey]`. `deepOpen`/`barriersBetween` block
+  investigator moves (the 'move' intent, card moves, Joe, the Refinery; the UI's move targets), `addBarrier` never at
+  Desolate Coastline, `removeBarrier`. `setupDeep`: Coastline start, floods (Water Street, Harbour, Coastline), the
+  black key on the `#hideout:` from Elina's log (else it is in the facedown pool of 7), suspects
+  `*_out_for_blood` spawn at `DEEP_SUSPECT_HOME` without clues, `tic.added` tokens into the bag. `deepRevealed`: keys
+  on `KEYED` streets, the Shoggoth at the Square. `deepLocAbilities` (every street's Parley to clear a barrier →
+  `deepPick` → `deepClear`; the act's `actClear` for players + 1 clues; Square moves a barrier; Refinery/Joe moves;
+  Station resign; `fb5`–`fb8` flashbacks by keys held → `deepFlashback`: Joe Sargent 3 tickets, Teachings of the Order
+  (into play + `d.adds`), +1 token (`d.added`), remove a token (`d.removed`); Teachings' once-per-campaign effects in
+  `d.teachings` → `#teachings:<id>`). `deepEntered` (Grocery barrier behind you, Station flooded test, Harbour → Water
+  Street), `deepHunters` (shortest open path, else ignore barriers; the Shoggoth tears through), `deepTurnEnds` (the
+  agenda's fully-flooded damage), `deepToken`/`deepTokenAfter` (`deepPushEast`, `deepTabletBarrier`), curse tokens
+  (-2, leave the bag) in `tokenValue`. `deepTreachery`: Deep One Invasion, Pulled Back, Inundated, Tidal Alignment,
+  Syzygy, the Locals (`d.furtive`); Rising Tides/Undertow/Riptide/Assault/Bull/Lurking/Young/Dreams are the Pit's.
+  `deepAgenda` (1b Coastal floods + Ravagers/Young Deep Ones; 2b Midtown + Angry Mob with a key; 3b everything +
+  encounter draws; 4b consumed: everyone left defeated, 1 physical trauma). `deepEnding`: anyone resigned → R1 +
+  `#made_it_safely_to_their_vehicles` (+2 XP), else no_resolution_defeated → R1. The struggle for air (`gasping`) is
+  the Pit's rule only. Steps named `deep*` go to `deepStep`.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -227,7 +248,13 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   memories, removed tokens, trauma, notes, `flags`, `step`. The Pit's end screen (`PitEnd`) saves it once per game
   (`pit:<seed>` flag), reads Interlude I: Puzzle Pieces (+1 XP per memory) and offers Scenario II (`startElina` in
   App.tsx uses the decks saved in the deck builder, so experience can be spent there, else the log's decks).
-  `ElinaEnd` adds the XP, trauma, notes and flags and sets step `the_syzygy` (not built). The table: `TownFog`,
+  `ElinaEnd` adds the XP, trauma, notes and flags and sets step `the_syzygy`, then offers `Syzygy` (Interlude II, also
+  the home screen's 'syzygy' screen): the story by mission_failed/succeeded, Elina Harper (07083) into `story[k]`,
+  `spendable` += xp (xp → 0), step `in_too_deep`. `startDeep` (App.tsx): builder decks (else the log's) + `story`
+  assets, trauma, `removed`/`added`, flags. `DeepEnd` saves decks, XP, memories, removed/added, story (+ Teachings),
+  trauma, notes, flags, step `devil_reef` (not built). In Too Deep's table: compact tiles with barriers drawn on the
+  gaps (shared with The Longest Night), flood shown on unrevealed streets, `DeepMarker` (barriers, keys, flashbacks),
+  `FloodTide` rising with the agenda; fx for barriers, floods, flashbacks, the Shoggoth. The table: `TownFog`,
   `HarperMarker` (tap: `HarperNotebook`, the crossed-off Possible Suspects / Hideouts), suspects' clue badges and
   parley buttons on the enemy pop, Elina Harper's chip at the hideout; the `innsmouth` ambience (wharf water, gulls,
   the bell buoy, `croak`, `surf`, steps, chanting) and fx (page, croak, stamp on the accusation, wings at agenda 1b).
@@ -289,8 +316,10 @@ The bag starts from campaign difficulty and the log’s token changes. Draws use
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-1. Innsmouth: Interlude II, The Syzygy, then Scenario III, In Too Deep, and the rest of the campaign, reading
-   `ark.tic` (memories, `mission_*`, `*_out_for_blood`, the kidnapper, removed tokens, trauma, XP). Elina Harper's
+1. Innsmouth: Scenario IV, Devil Reef, and the rest of the campaign, reading `ark.tic` (memories, flags such as
+   `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
+   added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
+   Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Elina Harper's
    guesses to check against the real cards: the location connections (`elinaConnected`) and which dotted space
    each Hideout takes (`HIDEOUT_AT`); Suspects count as Victory 0 (the act needs the kidnapper in the victory
    display); Priest/Initiate "any empty location" is chosen by the lead investigator.

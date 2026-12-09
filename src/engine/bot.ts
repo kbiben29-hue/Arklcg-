@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { canFlipAct, connected, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { canFlipAct, connected, deepOpen, DEEP, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -19,6 +19,16 @@ export function botMove(g: Game, r: () => number): Intent {
 			if (p.then === 'rockCartAnswer') return { t: 'choose', id: /OFF THE RAILS|Cave-In/.test(p.title) && o.some((x) => x.id === 'cancel') ? 'cancel' : 'go' }
 			// The Silent Heath: always open the Warrens when the clues are there
 			if (p.then === 'heathActAnswer') return { t: 'choose', id: 'yes' }
+			// In Too Deep: clear the barrier that leads west (or north/south toward the station)
+			if (p.then === 'deepClear' && g.deep) {
+				const me = g.invs[p.inv]
+				const score = (id: string) => {
+					const other = id.split('|').find((x) => x !== me.loc)
+					const l = other ? loc(g, other) : undefined
+					return l ? l.x * 2 + l.y * 0.5 : 99
+				}
+				return { t: 'choose', id: [...o].sort((a, b) => score(a.id) - score(b.id))[0].id }
+			}
 			// The Vanishing of Elina Harper: accuse once the leads have narrowed things down (or time runs short)
 			if (p.then === 'elinaAccuseNow') return { t: 'choose', id: g.round >= 4 + Math.floor(r() * 6) || g.agenda.stage >= 2 ? 'yes' : 'skip' }
 			if ((p.then === 'elinaAccuseSuspect' || p.then === 'elinaAccuseHideout') && o.some((x) => !x.label.includes('ruled out'))) {
@@ -109,6 +119,27 @@ export function botMove(g: Game, r: () => number): Intent {
 				// engage an aloof Insect sometimes, so it can be fought
 				const aloof = g.enemies.find((e) => e.loc === i.loc && e.engaged == null && !fightTargets(g, i).includes(e))
 				if (aloof && r() < 0.15) return { t: 'engage', enemy: aloof.uid }
+			}
+			// In Too Deep: head west for the Railroad Station along open streets; clear barriers when the way is shut
+			if (g.deep && !g.enemies.some((e) => e.engaged === i.idx)) {
+				const ok = (x: { action: boolean; cost?: number }) => !x.action || i.actions >= (x.cost ?? 1)
+				const pick = (w: string) => la.find((x) => x.what === w && ok(x))
+				for (const w of ['resign', 'keys', 'fb5', 'fb6', 'fb7', 'fb8']) if (pick(w)) return { t: 'loc', loc: l.id, what: w }
+				const station = g.locs.find((x) => x.code === DEEP.station)!
+				// distances to the station through open streets
+				const dist: Record<string, number> = { [station.id]: 0 }
+				const q = [station.id]
+				while (q.length) {
+					const c = q.shift()!
+					for (const n of connected(g, c)) if (dist[n] == null && deepOpen(g, c, n)) (dist[n] = dist[c] + 1), q.push(n)
+				}
+				const next = connected(g, l.id).filter((n) => deepOpen(g, l.id, n) && dist[n] != null && (dist[l.id] == null || dist[n] < dist[l.id]))
+				if (next.length && i.actions >= 1 && r() < 0.85) return { t: 'move', loc: next[0] }
+				const clear = la.filter((x) => ok(x) && !['keys', 'resign', 'joe', 'teachings', 'refineryMove', 'square'].includes(x.what) && !x.what.startsWith('fb'))
+				if (clear.length && r() < 0.8) return { t: 'loc', loc: l.id, what: clear[Math.floor(r() * clear.length)].what }
+				// nothing to clear here: walk west/north through open streets
+				const wander = connected(g, l.id).filter((n) => deepOpen(g, l.id, n) && (loc(g, n)!.x < l.x || (loc(g, n)!.x === l.x && r() < 0.5)))
+				if (!clear.length && wander.length && i.actions >= 1 && r() < 0.6) return { t: 'move', loc: wander[Math.floor(r() * wander.length)] }
 			}
 			// The Vanishing of Elina Harper: follow leads, use the town, and lay low only late
 			if (g.elina) {

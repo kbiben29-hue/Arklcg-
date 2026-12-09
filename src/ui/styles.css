@@ -1930,3 +1930,53 @@ input.search:focus {
 .lead-row.truth .name::before {
 	content: '◯ ';
 }
+
+/* ---------------------------------------------------------------- In Too Deep: the sea climbing into town */
+.flood-tide {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 7%;
+	pointer-events: none;
+	transition: height 3s ease-in-out;
+	background: linear-gradient(#1d4a5c00, #12384a55 40%, #0a2431aa);
+}
+.flood-tide.s2 {
+	height: 14%;
+}
+.flood-tide.s3 {
+	height: 22%;
+}
+.flood-tide.s4 {
+	height: 30%;
+}
+.flood-tide .wave {
+	position: absolute;
+	left: -10%;
+	right: -10%;
+	top: -6px;
+	height: 14px;
+	border-radius: 50%;
+	background: radial-gradient(60% 100% at 50% 100%, #7fb3c444, transparent 70%);
+	animation: tideswell 7s ease-in-out infinite alternate;
+}
+.flood-tide .wave.w2 {
+	top: 2px;
+	animation-duration: 11s;
+	animation-direction: alternate-reverse;
+	opacity: 0.7;
+}
+@keyframes tideswell {
+	0% {
+		transform: translateX(-3%) scaleY(0.8);
+	}
+	100% {
+		transform: translateX(3%) scaleY(1.3);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.flood-tide .wave {
+		animation: none;
+	}
+}
