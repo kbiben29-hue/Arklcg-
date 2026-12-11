@@ -1980,3 +1980,102 @@ input.search:focus {
 		animation: none;
 	}
 }
+
+/* ---------------------------------------------------------------- Traces to Nowhere: Arkham at night, the Otherworld */
+.traces-marker {
+	background: linear-gradient(#1b1812f2, #100e0af2);
+}
+/* beyond the Black Door: a violet, ozone-heavy haze */
+.ozone {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	background: radial-gradient(80% 70% at 50% 50%, #2a0f4a10 30%, #12041fd9 100%);
+	mix-blend-mode: screen;
+}
+.ozone .swirl {
+	position: absolute;
+	inset: -30%;
+	background:
+		radial-gradient(30% 25% at 30% 40%, #9b5cff1f, transparent 70%),
+		radial-gradient(25% 30% at 70% 60%, #5cc8ff14, transparent 70%),
+		radial-gradient(20% 20% at 55% 25%, #ff5cf012, transparent 70%);
+	filter: blur(22px);
+	animation: ozone 38s linear infinite;
+}
+.ozone .swirl.s2 {
+	animation-duration: 57s;
+	animation-direction: reverse;
+	opacity: 0.8;
+}
+@keyframes ozone {
+	0% {
+		transform: rotate(0deg) scale(1);
+	}
+	50% {
+		transform: rotate(180deg) scale(1.08);
+	}
+	100% {
+		transform: rotate(360deg) scale(1);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ozone .swirl {
+		animation: none;
+	}
+}
+/* a Witness's or Suspect's codex letter, and the damage / horror on them */
+.codex-letter {
+	position: absolute;
+	left: -4px;
+	top: -4px;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 2px;
+	border-radius: 8px;
+	font: 12px/16px var(--title);
+	text-align: center;
+	color: #2a2117;
+	background: #f2d58a;
+	border: 1px solid #5b4632;
+	box-shadow: 0 1px 3px #000;
+}
+.story-hurt {
+	position: absolute;
+	right: -3px;
+	bottom: -3px;
+	font-size: 10px;
+	color: #ffd8d0;
+	background: #2a1410;
+	border: 1px solid #c86;
+	border-radius: 7px;
+	padding: 0 3px;
+}
+.abducted-back {
+	display: inline-block;
+	width: 22px;
+	height: 30px;
+	border-radius: 3px;
+	background: linear-gradient(135deg, #3c2f4a, #17111d);
+	border: 1px solid #a993c4;
+	box-shadow: 0 2px 4px #000a;
+}
+/* a unique card in hand while a copy is abducted */
+.hand-card.locked .card {
+	filter: grayscale(1) brightness(0.55);
+}
+.hand-card .locked-note {
+	position: absolute;
+	top: 30px;
+	left: 4px;
+	right: 4px;
+	font-size: 11px;
+	text-align: center;
+	color: #f5e2a8;
+	background: #1a1208e6;
+	border: 1px solid #8a6a3a;
+	border-radius: 4px;
+	padding: 1px 2px;
+	pointer-events: none;
+}

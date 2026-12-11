@@ -18,6 +18,15 @@ const buildOnly = (code: string) => {
 	return !!c && c.type === 'location' && BUILD_ONLY_SETS.includes(c.set)
 }
 
+/** Traces to Nowhere's double-sided cards (scenario reference, agendas, acts, locations with a story side, the Abductor /
+ * Dimensional Shambler and the culprits): arkham.build first, then ArkhamDB — whether ArkhamDB swaps their sides like
+ * other recent double-sided cards couldn't be checked. */
+const buildFirst = (code: string) => {
+	const c = ENC[code]
+	if (!c || (c.set !== 'traces_to_nowhere' && c.set !== 'dimensional_madness')) return false
+	return ['scenario', 'agenda', 'act', 'location', 'story'].includes(c.type) || /^730(19|20|21|53)/.test(code)
+}
+
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
 export function useImage(code: string, back = false): string | null {
 	// reprinted investigators' pictures can be stored sideways, so show the oldest printing first
@@ -35,7 +44,9 @@ export function useImage(code: string, back = false): string | null {
 	// bucket has them all, so it is the last resort for each printing
 	const urls = buildOnly(code)
 		? [imgBuild(code, back)]
-		: alts.flatMap((c) => [
+		: buildFirst(code)
+			? [imgBuild(code, back), img(code, back).replace('.png', '.jpg'), img(code, back)]
+			: alts.flatMap((c) => [
 				...(jpgFirst(c) ? [img(c, back).replace('.png', '.jpg'), img(c, back)] : [img(c, back), img(c, back).replace('.png', '.jpg')]),
 				imgBuild(c, back),
 			])

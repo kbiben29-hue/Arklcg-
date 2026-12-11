@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -887,6 +887,67 @@ const SFX = {
 		tone(c, o, { f: 2400, t: t + 0.01, a: 0.001, rel: 0.35, peak: 0.05 })
 		SFX.shriek(c, t + 0.12)
 	},
+	/** a streetcar a few blocks off: the rumble of iron wheels on the rails, and its bell, twice */
+	streetcar(c: AudioContext, t: number, vol = 1) {
+		const pan = rnd(-0.8, 0.8)
+		const o = out(c, 0.35 * vol, 0.6, pan)
+		noise(c, o, { t, a: 2.2, hold: 1.2, rel: 2.8, peak: 0.45, brown: true, type: 'lowpass', f: 140, to: 260 })
+		noise(c, o, { t: t + 0.8, a: 1.5, hold: 1, rel: 2, peak: 0.06, type: 'bandpass', f: 1900, q: 6 })
+		const b = out(c, 0.09 * vol, 0.8, pan)
+		for (const d of [1.2, 1.55]) tone(c, b, { f: 1318, t: t + d, a: 0.002, rel: 0.9, peak: 0.5, type: 'triangle' })
+	},
+	/** a jazz band behind a speakeasy door: muffled piano and a muted horn, a bar or two, then the door shuts */
+	jazz(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.12 * vol, 0.5, rnd(-0.7, 0.7))
+		const scale = [196, 233.1, 261.6, 277.2, 293.7, 349.2, 392, 466.2]
+		const beat = rnd(0.22, 0.28)
+		const notes = 8 + Math.floor(Math.random() * 8)
+		let s = t
+		for (let i = 0; i < notes; i++) {
+			// swung eighths: long, short
+			s += beat * (i % 2 ? 0.66 : 1.34)
+			tone(c, o, { f: scale[(i * 3) % 4] / 2, t: s, a: 0.005, rel: 0.25, peak: 0.35, type: 'triangle', lp: 500 })
+			if (Math.random() < 0.55) tone(c, o, { f: scale[Math.floor(Math.random() * scale.length)], t: s, a: 0.03, hold: beat * 0.6, rel: 0.12, peak: 0.22, type: 'sawtooth', lp: 750, vib: 4, vibRate: 5.5 })
+		}
+	},
+	/** wet clicks in the dark: something with too many mouths, close */
+	clicks(c: AudioContext, t: number, vol = 1) {
+		const pan = rnd(-0.9, 0.9)
+		const n = 4 + Math.floor(Math.random() * 7)
+		for (let i = 0; i < n; i++) {
+			const s = t + i * rnd(0.05, 0.16)
+			const o = out(c, 0.22 * vol, 0.7, pan)
+			noise(c, o, { t: s, a: 0.002, rel: 0.03, peak: 0.6, f: rnd(1800, 3600), q: 9 })
+			tone(c, o, { f: rnd(240, 420), to: rnd(90, 160), t: s, a: 0.003, rel: 0.05, peak: 0.25, glide: 0.05 })
+		}
+	},
+	/** the Dimensional Shambler: a tearing, rising screech that bends back down into a gurgle */
+	screech(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.24 * vol, 0.8, rnd(-0.5, 0.5))
+		tone(c, o, { f: 380, to: 2400, type: 'sawtooth', t, a: 0.15, hold: 0.35, rel: 0.8, peak: 0.4, lp: 3200, glide: 0.5, vib: 60, vibRate: 23 })
+		tone(c, o, { f: 401, to: 2280, type: 'square', t, a: 0.15, hold: 0.3, rel: 0.7, peak: 0.12, lp: 2600, glide: 0.55 })
+		noise(c, o, { t, a: 0.1, hold: 0.4, rel: 0.9, peak: 0.3, f: 1500, to: 300, q: 2 })
+		tone(c, o, { f: 140, to: 55, type: 'sawtooth', t: t + 0.9, a: 0.1, hold: 0.3, rel: 0.6, peak: 0.25, lp: 400, vib: 12, vibRate: 9 })
+	},
+	/** something abducts a card: a sucking rush downward into nothing */
+	abduct(c: AudioContext, t: number) {
+		const o = out(c, 0.4, 0.9)
+		noise(c, o, { t, a: 0.05, hold: 0.25, rel: 0.7, peak: 0.6, f: 2400, to: 120, q: 3 })
+		tone(c, o, { f: 330, to: 40, type: 'sawtooth', t, a: 0.02, hold: 0.2, rel: 0.6, peak: 0.25, lp: 900, glide: 0.8 })
+	},
+	/** a rescue: a hand pulled up out of the dark, a rising, hopeful chord */
+	rescue(c: AudioContext, t: number) {
+		const o = out(c, 0.3, 0.8)
+		noise(c, o, { t, a: 0.3, hold: 0.1, rel: 0.5, peak: 0.3, f: 200, to: 2000, q: 2 })
+		for (const [f, d] of [[293.7, 0.1], [370, 0.25], [440, 0.4], [587.3, 0.55]] as const) tone(c, o, { f, t: t + d, a: 0.02, hold: 0.3, rel: 1.2, peak: 0.25, type: 'triangle' })
+	},
+	/** a chaos token sealed on the scenario reference card: a heavy click and a low ring */
+	seal(c: AudioContext, t: number) {
+		const o = out(c, 0.4, 0.6)
+		noise(c, o, { t, a: 0.002, rel: 0.08, peak: 0.8, f: 900, q: 2 })
+		tone(c, o, { f: 196, t, a: 0.005, hold: 0.2, rel: 1.6, peak: 0.3, type: 'triangle' })
+		tone(c, o, { f: 293.7, t: t + 0.02, a: 0.005, hold: 0.1, rel: 1.2, peak: 0.15, type: 'sine' })
+	},
 	victory(c: AudioContext, t: number) {
 		const o = out(c, 0.45, 0.7)
 		for (const [f, d] of [[146.8, 0], [220, 0.3], [293.7, 0.6], [370, 0.9]] as const) tone(c, o, { f, t: t + d, a: 0.4, hold: 1, rel: 2, peak: 0.2, type: 'triangle' })
@@ -948,7 +1009,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : a === 'arkham' ? [[55, 0.04], [55.4, 0.04], [82.4, 0.015], [110, 0.006]] : a === 'otherworld' ? [[36.7, 0.09], [37.3, 0.09], [51.9, 0.03], [1244, 0.002], [1251, 0.002]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -1148,6 +1209,35 @@ function startBed(a: Ambience) {
 		m.connect(mb).connect(mg).connect(g)
 		m.start(t)
 		nodes.push(m)
+	} else if (a === 'arkham' || a === 'otherworld') {
+		// Arkham at night: steady rain on the cobbles and the gutters; beyond the Black Door: a low wind with no air in it
+		const ark = a === 'arkham'
+		const s = c.createBufferSource()
+		s.buffer = ark ? white : brown
+		s.loop = true
+		const f = c.createBiquadFilter()
+		f.type = ark ? 'highpass' : 'lowpass'
+		f.frequency.value = ark ? 2400 : 220
+		const sg = c.createGain()
+		sg.gain.value = ark ? 0.022 : 0.09
+		lfo(ark ? 0.05 : 0.03, ark ? 0.006 : 0.06, sg.gain)
+		if (!ark) lfo(0.02, 90, f.frequency)
+		s.connect(f).connect(sg).connect(g)
+		s.start(t)
+		nodes.push(s)
+		const r = c.createBufferSource()
+		r.buffer = brown
+		r.loop = true
+		const bp = c.createBiquadFilter()
+		bp.type = 'bandpass'
+		bp.frequency.value = ark ? 520 : 90
+		bp.Q.value = 0.8
+		const rg = c.createGain()
+		rg.gain.value = 0.05
+		lfo(0.07, 0.02, rg.gain)
+		r.connect(bp).connect(rg).connect(g)
+		r.start(t)
+		nodes.push(r)
 	} else if (a === 'innsmouth') {
 		// fog off the sea: the slow wash of water against the wharves, and a damp, low wind through the empty streets
 		const s = c.createBufferSource()
@@ -1369,6 +1459,32 @@ function startBed(a: Ambience) {
 				else if (r < 0.84) SFX.bird(ctx, t, 0.5)
 				else if (r < 0.9) SFX.whispers(ctx, t, 0.14, 2)
 				// else: nothing at all, for a while
+			} else if (a === 'arkham') {
+				// a streetcar a few blocks off, a jazz band behind a speakeasy door, steps on wet cobbles, rain off the
+				// awnings, the clock tower — and now and then, something that isn't there
+				const r = Math.random()
+				if (r < 0.16) quiet(ctx, () => SFX.streetcar(ctx!, t, 0.8), 0.6)
+				else if (r < 0.34) quiet(ctx, () => SFX.jazz(ctx!, t, 0.9), 0.45)
+				else if (r < 0.48) quiet(ctx, () => SFX.steps(ctx!, t, 0.6), 0.4)
+				else if (r < 0.6) SFX.patter(ctx, t, 0.7)
+				else if (r < 0.7) {
+					const n = 2 + Math.floor(Math.random() * 3)
+					for (let i = 0; i < n; i++) SFX.drip(ctx, t + i * rnd(0.3, 0.8), 0.5)
+				} else if (r < 0.78) SFX.bell(ctx, t, 130.8, 3, 0.18)
+				else if (r < 0.84) SFX.creak(ctx, t)
+				else if (r < 0.9) quiet(ctx, () => SFX.thunder(ctx!, t), 0.3)
+				else if (r < 0.94) quiet(ctx, () => SFX.clicks(ctx!, t, 0.5), 0.3)
+				// else: only the rain
+			} else if (a === 'otherworld') {
+				// the Otherworld: wet clicks from every side, whispers, bones shifting in the pit, and the Shambler's screech
+				const r = Math.random()
+				if (r < 0.3) SFX.clicks(ctx, t, 0.8)
+				else if (r < 0.44) SFX.whispers(ctx, t, 0.22, 2)
+				else if (r < 0.56) quiet(ctx, () => SFX.screech(ctx!, t, 0.8), 0.5)
+				else if (r < 0.68) SFX.rattle(ctx, t)
+				else if (r < 0.78) quiet(ctx, () => SFX.slither(ctx!, t), 0.6)
+				else if (r < 0.86) SFX.drip(ctx, t, 0.6)
+				// else: the silence between the stars
 			} else if (a === 'innsmouth') {
 				// gulls over the harbour, the bell buoy past the breakwater, waves, a shutter creaking, shuffling feet that
 				// stop when you turn, and from the alleys something croaking — and the chanting from the Order's hall
@@ -1423,7 +1539,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'innsmouth' ? rnd(2500, 8000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
+		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'innsmouth' || a === 'arkham' ? rnd(2500, 8000) : a === 'otherworld' ? rnd(2000, 6000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
 	}
 	next()
 }

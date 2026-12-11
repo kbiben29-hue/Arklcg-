@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
-import { apply, newGame, type Game, type Intent } from './engine/engine'
+import { apply, isOtherworld, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
 import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTicLog, loadValeLog, needsReinforcements, saveGame, saveParty, type Party } from './store'
 import { Stage } from './ui/Stage'
@@ -53,9 +53,13 @@ export default function App() {
 	const morning = game?.scenario === 'dawn_of_the_final_day'
 	const heath = game?.scenario === 'the_silent_heath'
 	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
+	const traces = game?.scenario === 'traces_to_nowhere'
+	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
+	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
+	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town)) ? (town ? 'innsmouth' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, town],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town || traces)) ? (traces ? (beyond ? 'otherworld' : 'arkham') : town ? 'innsmouth' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, town, traces, beyond],
 	)
 
 	const setParty = (p: Party) => {

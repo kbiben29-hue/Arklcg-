@@ -298,6 +298,35 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			}
 		}
 
+		// Traces to Nowhere: something abducts a card (a rush into nothing, the screen goes violet-dark), a rescue (a rising
+		// chord), a token sealed on the scenario reference card, the interlude (the floor gives way: the Shambler screeches)
+		if (g.traces && a.traces) {
+			const gone = (x: Game) => x.traces!.abducted.length + Object.values(x.traces!.beneath).reduce((n, p) => n + p.length, 0) + x.traces!.attached.length
+			const story = (x: Game) => x.victory.filter((c) => /^730(1[3-8]|3[4-7]|49)$/.test(c)).length
+			if (!g.traces.culprit && gone(g) > gone(a)) {
+				play('abduct', 0.1)
+				flash('ink', 900)
+			}
+			if (g.traces.culprit && gone(g) < gone(a) && g.traces.lost.length === a.traces.lost.length) play('rescue', 0.1)
+			if (story(g) > story(a) && g.traces.sealed.length === a.traces.sealed.length) play('rescue', 0.2)
+			if (g.traces.sealed.length > a.traces.sealed.length) {
+				play('seal', 0.1)
+				flash('dread', 900)
+			}
+			if (g.traces.lost.length > a.traces.lost.length) play('screech', 0.1, 0.7)
+			if (g.traces.culprit && !a.traces.culprit) {
+				play('collapse', 0.1)
+				play('screech', 1.2)
+				shake(14)
+				flash('dread', 2200)
+			}
+			if (g.traces.flags.length > a.traces.flags.length) play('page', 0.1)
+			if (g.enemies.some((e) => e.code === '73053a') && !a.enemies.some((e) => e.code === '73053a')) {
+				play('clicks', 0.2)
+				shake(6)
+			}
+		}
+
 		// In Too Deep: a barrier cleared (planks wrenched away) or thrown up (a thud), the tide rising, a flashback
 		if (g.deep && a.deep) {
 			const bars = (x: Game) => Object.values(x.deep!.barriers).reduce((n, v) => n + v, 0)

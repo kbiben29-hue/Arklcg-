@@ -471,11 +471,57 @@ export interface DeepState {
 	keysRead: string[]
 }
 
+/** A card beneath the scenario reference card (abducted), beneath an Otherworld location or attached to the Shambler:
+ * player cards keep their owner and uid so a rescue returns them to their owner's hand. */
+export interface Abducted {
+	code: string
+	owner?: number
+	uid?: number
+}
+
+/** Traces to Nowhere (side story): the Leads deck, abducted cards, sealed tokens, the codex, the culprit. */
+export interface TracesState {
+	/** the Leads deck, top card first: Witnesses, Suspects, encounter cards, Crooked Cops */
+	leads: string[]
+	/** abducted cards, facedown beneath the scenario reference card */
+	abducted: Abducted[]
+	/** cards facedown beneath an Otherworld location (Bone Pit, The Portal), by location id */
+	beneath: Record<string, Abducted[]>
+	/** cards attached facedown to the Dimensional Shambler (no longer abducted) */
+	attached: Abducted[]
+	/** chaos tokens sealed on the scenario reference card, in the order they were sealed */
+	sealed: string[]
+	/** codex entries done for good ('a'…'j'), and the "first time" stories read ('d', 'g') */
+	codex: string[]
+	first: string[]
+	/** remembered: found_bribe, funeral_basement, glimpsed_another_world, albrecht_is_the_culprit,
+	 * lina_opened_the_door, eugene_not_what_he_seems */
+	flags: string[]
+	/** Witness and Suspect story assets standing at locations (nobody controls them), with damage and horror */
+	story: { code: string; loc: string; d: number; h: number }[]
+	/** the culprit, once the interlude has been read */
+	culprit?: 'albrecht' | 'lina' | 'eugene'
+	/** location story sides that can't be flipped again (by code) */
+	flipped: string[]
+	/** Heavy Rain attached to locations (by location id) */
+	rain: string[]
+	/** actions to lose at the start of an investigator's next turn (Locked Out outside their turn) */
+	lose: Record<number, number>
+	/** limits: 'society@game', 'church@round'… */
+	used: string[]
+	/** cards removed from the game off the Shambler (left behind) */
+	lost: string[]
+	/** campaign log lines and #flags recorded during the scenario */
+	notes: string[]
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'traces_to_nowhere'
+	/** Traces to Nowhere (side story) */
+	traces?: TracesState
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
 	final?: FinalState
 	/** The Longest Night (Night 2) */
@@ -495,7 +541,7 @@ export interface Game {
 	/** The Twisted Hollow */
 	hollow?: HollowState
 	/** missing in games saved before Hemlock Vale: The Innsmouth Conspiracy */
-	campaign?: 'tic' | 'fhv'
+	campaign?: 'tic' | 'fhv' | 'ttn'
 	vale?: ValeState
 	difficulty: Difficulty
 	bag: string[]
@@ -535,6 +581,8 @@ export interface Game {
 		adds?: { inv: number; code: string }[]
 		/** the resolutions to read, in order (The Silent Heath: no resolution → R2 → R3 → R4) */
 		chain?: string[]
+		/** bonus experience the players split among the investigators (Traces to Nowhere: 1 per story asset) */
+		bonusPool?: number
 	}
 	/** temporary effects: "this attack deals +1 damage" etc. */
 	turnFlags: Record<string, number>

@@ -1,9 +1,9 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
-import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, card, hasTrait, type Skill, SKILLS } from '../data/data'
+import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { DawnState, DeepState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, TracesState, DawnState, DeepState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -124,6 +124,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.house) return houseConnected(g, l)
 	if (g.heath) return heathConnected(g, l)
 	if (g.elina) return elinaConnected(g, l)
+	if (g.traces) return tracesConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -154,6 +155,7 @@ export function shroud(g: Game, l: Location): number {
 	if (g.night) s = nightShroud(g, l, s)
 	if (g.heath) s = heathShroud(g, l, s)
 	if (g.elina) s = elinaShroud(g, l, s)
+	if (g.traces) s = tracesShroud(g, l, s)
 	// Fish Street Bridge: +1 shroud for each barrier between it and any connecting location
 	if (g.deep && l.code === DEEP.bridge) s += barriersAround(g, l.id)
 	return Math.max(0, s)
@@ -175,6 +177,7 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	const v = (card(e.code) as { fight?: number; evade?: number })[s] ?? 0
 	if (g.elina) return elinaStat(g, e, s, v)
 	if (g.deep) return deepStat(g, e, v)
+	if (g.traces) return tracesStat(g, e, s, v)
 	// Brood Queen: +1 fight for each other Insect enemy in play
 	if (g.heath && e.code === HEATH.queen && s === 'fight') return v + Math.max(0, insectsInPlay(g) - 1)
 	// Poisonblossom (Night): +1 fight for each overgrowth on it
@@ -242,7 +245,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' ? 'fhv' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -368,6 +371,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'in_too_deep') {
 		setupDeep(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'traces_to_nowhere') {
+		setupTraces(g, s)
 		run(g)
 		return g
 	}
@@ -689,6 +697,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('heath')) return heathStep(g, s)
 			if (s.k.startsWith('elina')) return elinaStep(g, s)
 			if (s.k.startsWith('deep')) return deepStep(g, s)
+			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -708,6 +717,8 @@ function phase(g: Game, p: Game['phase']) {
 		if (g.night) for (const i of rotate(g)) later(g, { k: 'nightEnemyDraw', inv: i.idx })
 		// The Silent Heath: when doom is placed on the agenda, while the Brood Queen is set aside
 		if (g.heath) later(g, { k: 'heathSilence' })
+		// Traces to Nowhere: after doom is placed on agendas 2–4
+		if (g.traces) later(g, { k: 'tracesDoom' })
 		later(g, { k: 'checkDoom' })
 		for (const i of rotate(g)) later(g, { k: 'mythosDraw', inv: i.idx })
 		// Hemlock House, agendas 2 and 3: when the mythos phase ends, make a predation test
@@ -722,6 +733,7 @@ function phase(g: Game, p: Game['phase']) {
 		later(
 			g,
 			...(g.hollow ? [{ k: 'hollowInvEnds' }] : []),
+			...(g.traces ? [{ k: 'tracesInvEnds' }] : []),
 			{ k: 'enemyMoves' },
 			{ k: 'enemyAttacks' },
 			...(g.night ? [{ k: 'nightCaptives' }, { k: 'nightEnemyEnds' }] : []),
@@ -731,6 +743,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.heath ? [{ k: 'heathEnemyEnds' }] : []),
 			...(g.elina ? [{ k: 'elinaEnemyEnds' }] : []),
 			...(g.deep ? [{ k: 'deepEnemyEnds' }] : []),
+			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
 	} else if (p === 'upkeep') {
@@ -758,6 +771,7 @@ function turnStart(g: Game, i: Investigator) {
 	if (g.house) houseTurnStart(g, i)
 	if (g.night) nightTurnStart(g, i)
 	if (g.heath) heathTurnStart(g, i)
+	if (g.traces) tracesTurnStart(g, i)
 	const l = loc(g, i.loc)
 	// the struggle for air is The Pit of Despair's rule
 	i.gasping = g.scenario === 'the_pit_of_despair' && !!l && l.flood === 2
@@ -829,6 +843,7 @@ function upkeep(g: Game) {
 		...(g.heath ? [{ k: 'heathRoundEnds' }] : []),
 		...(g.elina ? [{ k: 'elinaRoundEnds' }] : []),
 		...(g.deep ? [{ k: 'deepRoundEnds' }] : []),
+		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -850,6 +865,7 @@ export function agendaCard(g: Game) {
 	if (isHeath(g)) return ENC[HEATH.agendas[g.agenda.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.agendas[g.agenda.stage - 1]]
 	if (isDeep(g)) return ENC[DEEP.agendas[g.agenda.stage - 1]]
+	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
@@ -859,6 +875,7 @@ export function actCard(g: Game) {
 	if (isHeath(g)) return ENC[HEATH.acts[g.act.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.acts[g.act.stage - 1]]
 	if (isDeep(g)) return ENC[DEEP.acts[0]]
+	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
 function checkDoom(g: Game) {
@@ -869,7 +886,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isTraces(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -883,6 +900,7 @@ function advanceAgenda(g: Game) {
 	if (isHeath(g)) return heathAgenda(g)
 	if (isElina(g)) return elinaAgenda(g)
 	if (isDeep(g)) return deepAgenda(g)
+	if (isTraces(g)) return tracesAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -915,7 +933,7 @@ function advanceAct(g: Game) {
 	if (isNight(g)) return nightAct(g)
 	if (isHeath(g)) return heathAct(g)
 	if (isElina(g)) return elinaCheckAct(g)
-	if (isDeep(g)) return
+	if (isDeep(g) || isTraces(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -982,6 +1000,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isNight(g)) return nightRevealed(g, l, s.inv)
 	if (isHeath(g)) return heathRevealed(g, l, s.inv)
 	if (isDeep(g)) return deepRevealed(g, l)
+	if (isTraces(g)) return tracesRevealed(g, l)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -1050,6 +1069,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isHeath(g)) return heathLocAbilities(g, i, l)
 	if (isElina(g)) return elinaLocAbilities(g, i, l)
 	if (isDeep(g)) return deepLocAbilities(g, i, l)
+	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -1120,6 +1140,8 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 			return { ok: false, why: 'No available slot', fast }
 		}
 	}
+	// Traces to Nowhere: no copy of an abducted unique card can be played until each copy is rescued
+	if (pc.unique && g.traces && tracesLocked(g, pc.name)) return { ok: false, why: 'Abducted: rescue it first', fast }
 	if (pc.unique && active(g).some((other) => PCARDS[other.code]?.name === pc.name || other.play.some((x) => PCARDS[x.code]?.name === pc.name))) return { ok: false, why: 'Already in play', fast }
 	return { ok: true, fast }
 }
@@ -1282,6 +1304,14 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				later(g, testStep(g, i, 'w', 3, 'treachery', 'Innsmouth Look', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: t.uid }] }))
 				return
 			}
+			if (t.code === TRACES.heat || t.code === TRACES.shadow) {
+				if (!needAction()) return false
+				g.prompt = null
+				spendAction(g, i)
+				if (t.code === TRACES.shadow) later(g, testStep(g, i, 'w', 3, 'treachery', 'Approaching Shadow', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: t.uid }] }))
+				else g.prompt = { kind: 'choose', inv: i.idx, title: 'Drawing Heat: test Willpower or Agility (4)', options: (['w', 'a'] as Skill[]).map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i, x)})` })), then: 'tracesThreatTest', data: t.uid }
+				return
+			}
 			if (t.code === DREAMS) {
 				if (!needAction()) return false
 				g.prompt = null
@@ -1330,6 +1360,17 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 					text: 'There is no objective to meet: flipping Dawn of the Second Day reads codex 17. You (and only you) earn 2 bonus experience, and The Hemlock Curse follows you.',
 					options: [{ id: 'yes', label: 'Flip the act and read codex 17', code: DAWN.act }],
 					then: 'dawnFlip', optional: true,
+				}
+				return
+			}
+			// Traces to Nowhere: act 3 has no objective; flipping it anyway (Why are you here?)
+			if (isTraces(g)) {
+				if (g.act.stage !== 3) return false
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: 'Flip The Culprit?',
+					text: 'There is no objective to meet: you must explore Arkham and hunt down leads. Flip it anyway?',
+					options: [{ id: 'yes', label: 'Flip the act', code: TRACES.acts[2] }],
+					then: 'tracesWhy', optional: true,
 				}
 				return
 			}
@@ -1579,6 +1620,7 @@ function choice(g: Game, s: Step) {
 		case 'investigated': {
 			const l = loc(g, s.loc)
 			if (!l) return
+			if (g.traces && tracesInvestigated(g, i!, l, s.extra ?? 0)) return
 			discover(g, i!, 1 + (s.extra ?? 0))
 			if (g.rock) fogLifts(g, l)
 			if (g.night) nightFogLifts(g, l)
@@ -1600,6 +1642,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isHeath(g)) return heathLocAbility(g, i, l, what)
 	if (isElina(g)) return elinaLocAbility(g, i, l, what)
 	if (isDeep(g)) return deepLocAbility(g, i, l, what)
+	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1644,10 +1687,11 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
 	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.traces ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
+	if (g.traces) tracesMoved(g, i, from, id)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
@@ -1713,6 +1757,7 @@ function hunters(g: Game) {
 	if (isNight(g)) return nightMoves(g)
 	if (isHeath(g)) return heathMoves(g)
 	if (isDeep(g)) return deepHunters(g)
+	if (isTraces(g)) return tracesHunters(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
 		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
@@ -1763,6 +1808,9 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isElina(g) && elinaTreachery(g, i, code, surge)) return
 	if (isDeep(g) && c.type === 'enemy') return deepEnemyDrawn(g, i, code)
 	if (isDeep(g) && deepTreachery(g, i, code, surge)) return
+	if (isTraces(g) && (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code))) return void storyOut(g, i, code)
+	if (isTraces(g) && c.type === 'enemy') return tracesEnemyDrawn(g, i, code)
+	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -1970,6 +2018,7 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
 	if (g.heath) heathAfterAttack(g, e)
 	if (g.elina) dawsonReacts(g, i)
+	if (g.traces) tracesAfterAttack(g, e, i)
 	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
@@ -1980,7 +2029,9 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 		g.agenda.doom++
 		later(g, { k: 'checkDoom' })
 	}
-	now(g, { k: 'damage', inv: idx, dmg, hor: c.hor ?? 0, direct: false, src: nameOf(e.code) })
+	// Bruiser: its damage must be assigned to Ally assets, if able
+	if (g.traces && e.code === TRACES.bruiser) now(g, { k: 'tracesBruiser', inv: idx, dmg, hor: c.hor ?? 0 })
+	else now(g, { k: 'damage', inv: idx, dmg, hor: c.hor ?? 0, direct: false, src: nameOf(e.code) })
 	if (isRock(g)) rockAfterAttack(g, e, i)
 }
 
@@ -2051,6 +2102,8 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 				say(g, `${pc.name} is defeated.`)
 				// The Silent Heath: a defeated Crystal Remains goes beneath the nearest Lair
 				if (g.heath && isRemains(c.code)) remainsLost(g, i, c)
+				// Traces to Nowhere, agendas 1–3: a story asset that would be defeated is abducted instead
+				else if (g.traces && TTN_STORY.includes(c.code) && g.agenda.stage <= 3) abductInPlay(g, i, c.uid)
 				else discardInPlay(g, i, c)
 			}
 		}
@@ -2088,7 +2141,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isElina(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isElina(g) || isTraces(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2102,14 +2155,15 @@ function endScenario(g: Game, res: string) {
 	if (isHeath(g)) res = heathEnding(g, res)
 	if (isElina(g)) res = elinaEnding(g, res)
 	if (isDeep(g)) res = deepEnding(g, res)
+	if (isTraces(g)) res = tracesEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
 	const trauma: Record<number, { physical: number; mental: number }> = {}
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
-	g.over = { ...g.over, resolution: res, xp: xp + (g.over?.bonusXp ?? 0), trauma }
+	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isTraces(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2117,7 +2171,8 @@ function endScenario(g: Game, res: string) {
 function discover(g: Game, i: Investigator, n: number) {
 	const l = loc(g, i.loc)
 	if (!l) return
-	const k = Math.min(n, l.clues)
+	// Heavy Rain: no more than 1 clue at a time may be discovered from the attached location
+	const k = Math.min(g.traces?.rain.includes(l.id) ? 1 : n, l.clues)
 	if (!k) return
 	l.clues -= k
 	i.clues += k
@@ -2382,6 +2437,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = deepToken(g, tok, i, hard)
 		if (v) return v
 	}
+	if (isTraces(g)) {
+		const v = tracesToken(g, tok, i, hard)
+		if (v) return v
+	}
 	// a curse token: -2 (it leaves the bag once revealed)
 	if (tok === 'curse') return { v: -2, note: 'Curse: -2. It returns to the token pool.' }
 	const l = loc(g, i.loc)
@@ -2449,6 +2508,7 @@ function revealToken(g: Game) {
 	else if (isHeath(g)) t.after.push(...heathTokenAfter(g, tok, t.success!, hard, i))
 	else if (isElina(g)) t.after.push(...elinaTokenAfter(g, tok, t.success!, hard, i))
 	else if (isDeep(g)) t.after.push(...deepTokenAfter(g, tok, t.success!, i))
+	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
@@ -2494,6 +2554,7 @@ function testDone(g: Game) {
 	if (g.hollow) steps.push(...hollowTestDone(g, t))
 	if (g.night) steps.push(...nightTestDone(g, t))
 	if (g.elina) steps.push(...elinaTestDone(g, t))
+	if (g.traces) steps.push(...tracesTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
 	steps.push({ k: 'clearTest' })
@@ -2510,6 +2571,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	// Molting / Equine Hybrid: when it would take any amount of damage, reduce that amount to 1
 	if (g.night && NIGHT.reduced.includes(e.code)) n = Math.min(n, 1)
 	if (g.elina) n = wingedSoak(g, e, n, src)
+	if (g.traces && tracesHit(g, i, e, n)) return
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (e.damage < enemyHp(g, e)) return
@@ -2518,6 +2580,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.elina && priestRises(g, e)) return
 	say(g, `${nameOf(e.code)} is defeated!`)
 	if (g.elina && elinaDefeated(g, i, e)) return
+	if (g.traces && tracesDefeated(g, i, e)) return
 	if (e.code === PIT.amalgam) return toDepths(g, e, i)
 	g.enemies = g.enemies.filter((x) => x !== e)
 	if (e.keys.length) i.keys.push(...e.keys)
@@ -2762,6 +2825,7 @@ export const residentsAt = residentAt
 /** Parley abilities of the residents at your location (for the UI and the bot). */
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
 	if (g.elina) return elinaParleyOptions(g, i)
+	if (g.traces) return tracesParleyOptions(g, i)
 	if (!g.vale) return []
 	const day = g.vale.day
 	const mine = (g.rock?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
@@ -2780,6 +2844,7 @@ export function parleyOptions(g: Game, i: Investigator): { code: string; label: 
 
 function parley(g: Game, i: Investigator, code: string): boolean | void {
 	if (g.elina) return elinaParley(g, i, code)
+	if (g.traces) return tracesParley(g, i, code)
 	const opt = parleyOptions(g, i).find((o) => o.code === code)
 	if (!opt?.ok) return false
 	const p = PARLEY[code]
@@ -12104,4 +12169,1717 @@ function deepStep(g: Game, s: Step) {
 		case 'deepSmite':
 			return now(g, { k: 'hitEnemy', inv: s.inv, enemy: Number(s.choice), n: 99, src: 'enc' })
 	}
+}
+
+// ================================================================ Traces to Nowhere (side story)
+// The investigators take over Aziza Steer's search for Elias Husserl Sr. Draw from the Leads deck at Steer's Office to
+// turn up Witnesses; their Parleys read codex A–C, each sealing a chaos token on the scenario reference card (the first
+// seal advances act 1, the second act 2, whose back picks the Suspects by the two tokens). The Suspects' codex entries
+// lead to the culprit and Interlude: The Culprit, which drops everyone into an Otherworld with the Dimensional Shambler.
+// Something abducts cards along the way: they wait facedown beneath the scenario reference card until rescued.
+export const TRACES = {
+	scenario: '73001',
+	agendas: ['73002', '73003', '73004', '73023'],
+	acts: ['73005', '73006', '73007'],
+	act4: { lina: '73024', eugene: '73025', albrecht: '73026' } as Record<string, string>,
+	office: '73008',
+	merchant: '73009',
+	french: '73010',
+	church: '73011',
+	society: '73012',
+	albrecht: '73013',
+	elias: '73014',
+	eugene: '73015',
+	lina: '73016',
+	matilde: '73017',
+	yang: '73018',
+	albrechtE: '73019',
+	eugeneE: '73020',
+	linaE: '73021',
+	cops: '73022',
+	advertiser: '73027',
+	station: '73028',
+	club: '73029',
+	funeral: '73030',
+	basement: '73031',
+	estate: '73032',
+	door: '73033',
+	josephine: '73034',
+	adele: '73035',
+	gladys: '73036',
+	tamm: '73037',
+	bruiser: '73038',
+	enforcer: '73039',
+	cleaner: '73040',
+	mystery: '73041',
+	square: '73042',
+	rain: '73043',
+	heat: '73044',
+	shadow: '73045',
+	shoulder: '73046',
+	evidence: '73047',
+	lockedOut: '73048',
+	aziza: '73049',
+	portal: '73050',
+	perch: '73051',
+	pit: '73052',
+	abductor: '73053a',
+	shambler: '73053b',
+	ambushing: '73054',
+	grasp: '73055',
+	blight: '73056',
+	lost: '73057',
+	void: '73058',
+	hardboiled: '73059',
+}
+const T_ = TRACES
+export const TRACES_WITNESSES = [T_.josephine, T_.adele, T_.gladys, T_.tamm]
+export const TRACES_SUSPECTS = [T_.albrecht, T_.elias, T_.eugene, T_.lina, T_.matilde, T_.yang]
+/** Each Witness's and Suspect's codex letter. */
+export const TRACES_CODEX: Record<string, string> = {
+	[T_.josephine]: 'a', [T_.adele]: 'b', [T_.gladys]: 'c', [T_.tamm]: 'd', [T_.albrecht]: 'e',
+	[T_.matilde]: 'f', [T_.yang]: 'g', [T_.lina]: 'h', [T_.elias]: 'i', [T_.eugene]: 'j',
+}
+/** Codex A, B and C seal these tokens on the scenario reference card. */
+const SEAL_OF: Record<string, string> = { a: 'cultist', b: 'tablet', c: 'skull' }
+/** The Witnesses' Parley tests (codex A–C). */
+const WITNESS_TEST: Record<string, Skill> = { [T_.josephine]: 'w', [T_.adele]: 'i', [T_.gladys]: 'a' }
+/** The three culprits: their Suspect asset, Culprit enemy, act 4a, the Parley's skill and the flag that names them. */
+export const CULPRITS = {
+	albrecht: { asset: T_.albrecht, enemy: T_.albrechtE, act: T_.act4.albrecht, skill: 'a' as Skill, flag: 'albrecht_is_the_culprit', story: 'culprit_2', res: 'R3' },
+	lina: { asset: T_.lina, enemy: T_.linaE, act: T_.act4.lina, skill: 'w' as Skill, flag: 'lina_opened_the_door', story: 'culprit_3', res: 'R1' },
+	eugene: { asset: T_.eugene, enemy: T_.eugeneE, act: T_.act4.eugene, skill: 'c' as Skill, flag: 'eugene_not_what_he_seems', story: 'culprit_4', res: 'R2' },
+}
+/** The guide shows no location diagram: this layout is a guess from the cards (see CLAUDE.md). Row 0 north. */
+export const TRACES_AT: Record<string, [number, number]> = {
+	[T_.station]: [0, 0], [T_.merchant]: [1, 0], [T_.advertiser]: [2, 0], [T_.french]: [3, 0], [T_.estate]: [4, 0],
+	[T_.club]: [0, 1], [T_.office]: [2, 1], [T_.funeral]: [4, 1],
+	[T_.church]: [1, 2], [T_.society]: [3, 2],
+	// the Otherworld: a triangle of its own below Arkham
+	[T_.perch]: [2, 2.75], [T_.portal]: [1.35, 3.75], [T_.pit]: [2.65, 3.75],
+}
+/** Connections (by base code; the swapped Funeral Home / Meiger Estate keep their place). A guess, see CLAUDE.md. */
+export const TRACES_LINKS: [string, string][] = [
+	[T_.office, T_.merchant], [T_.office, T_.french], [T_.office, T_.church], [T_.office, T_.society], [T_.office, T_.advertiser],
+	[T_.merchant, T_.station], [T_.merchant, T_.club], [T_.merchant, T_.advertiser], [T_.advertiser, T_.french],
+	[T_.french, T_.estate], [T_.french, T_.funeral], [T_.funeral, T_.society], [T_.church, T_.society], [T_.church, T_.club],
+	[T_.portal, T_.perch], [T_.perch, T_.pit], [T_.pit, T_.portal],
+]
+const OTHERWORLD = [T_.portal, T_.perch, T_.pit]
+export const isTraces = (g: Game) => g.scenario === 'traces_to_nowhere'
+const tBase = (code: string) => (code === T_.basement ? T_.funeral : code === T_.door ? T_.estate : code)
+export const isArkham = (code: string) => hasTrait(code, 'arkham')
+export const isOtherworld = (code: string) => hasTrait(code, 'otherworld')
+const tracesAt = (g: Game, code: string) => g.locs.find((l) => tBase(l.code) === tBase(code))
+const T_STORY = GUIDE.traces_to_nowhere?.story ?? {}
+const storyText = (id: string) => strip(GUIDE.traces_to_nowhere?.story[id]?.text)
+const storyTitle = (id: string) => strip(GUIDE.traces_to_nowhere?.story[id]?.title).replace(/^\[codex\]\s*/, '')
+function tracesStory(g: Game, id: string, code: string = T_.scenario, title?: string) {
+	notice(g, { kind: 'notice', style: 'story', title: title ?? (storyTitle(id) || 'Traces to Nowhere'), code, text: storyText(id) })
+}
+
+function tracesConnected(g: Game, l: Location): string[] {
+	const a = tBase(l.code)
+	return g.locs
+		.filter((o) => o.id !== l.id && TRACES_LINKS.some(([x, y]) => (x === a && y === tBase(o.code)) || (y === a && x === tBase(o.code))))
+		.map((o) => o.id)
+}
+function tracesShroud(g: Game, l: Location, s: number) {
+	// Heavy Rain: +1 shroud
+	if (g.traces!.rain.includes(l.id)) s += 1
+	return s
+}
+function tracesStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
+	// Dimensional Shambler: +1 fight for each card attached to it (to a maximum of +4)
+	if (e.code === T_.shambler && s === 'fight') return v + Math.min(4, g.traces!.attached.length)
+	return v
+}
+/** The story assets standing at a location. */
+export const storyAt = (g: Game, id: string | null) => (g.traces?.story ?? []).filter((s) => s.loc === id)
+/** Investigators at Charles Tamm's location cannot spend clues. */
+export const tammHere = (g: Game, id: string | null) => storyAt(g, id).some((s) => s.code === T_.tamm)
+export const abductorHere = (g: Game, id: string | null) => g.enemies.some((e) => e.code === T_.abductor && e.loc === id)
+/** Cards beneath the Otherworld locations still count as abducted (those attached to the Shambler don't). */
+export function abductedAll(g: Game) {
+	const t = g.traces
+	if (!t) return []
+	return [...t.abducted, ...Object.values(t.beneath).flat()]
+}
+/** A unique player card that is abducted: no other copy may be played until each copy is rescued. */
+export function tracesLocked(g: Game, name: string) {
+	return abductedAll(g).some((a) => a.owner != null && PCARDS[a.code]?.unique && PCARDS[a.code]?.name === name)
+}
+const shamblerOf = (g: Game) => g.enemies.find((e) => e.code === T_.shambler)
+const culpritOf = (g: Game) => {
+	const c = g.traces?.culprit
+	return c ? g.enemies.find((e) => e.code === CULPRITS[c].enemy) : undefined
+}
+const witnessesInPlay = (g: Game) => (g.traces?.story ?? []).filter((s) => TRACES_WITNESSES.includes(s.code))
+
+/** Put a set-aside location into play (it keeps its place on the map). Locations with a story back come in revealed. */
+function tracesPutLoc(g: Game, code: string): Location {
+	const have = tracesAt(g, code)
+	if (have) return have
+	take(g.setAside, code)
+	const [x, y] = TRACES_AT[tBase(code)] ?? [5, 1]
+	const l = addLoc(g, code, x, y)
+	if (ENC[code + 'b']?.type === 'story') {
+		l.revealed = true
+		l.clues = clueValue(g, code)
+	}
+	say(g, `${nameOf(code)} is put into play.`)
+	return l
+}
+
+function setupTraces(g: Game, s: Setup) {
+	g.bag = [...(TTN_GUIDE.bags[s.difficulty] ?? TTN_GUIDE.bags.standard)]
+	for (const tok of g.removedTokens) take(g.bag, tok)
+	const t: TracesState = { leads: [], abducted: [], beneath: {}, attached: [], sealed: [], codex: [], first: [], flags: [], story: [], flipped: [], rain: [], lose: {}, used: [], lost: [], notes: [] }
+	g.traces = t
+	for (const code of [T_.office, T_.merchant, T_.french, T_.church, T_.society]) {
+		const [x, y] = TRACES_AT[code]
+		addLoc(g, code, x, y)
+	}
+	const office = tracesAt(g, T_.office)!
+	office.revealed = true
+	office.clues = clueValue(g, office.code)
+	for (const i of g.invs) i.loc = office.id
+	// Spawn 1 Hired Enforcer at Merchant District
+	g.enemies.push({ uid: g.uid++, code: T_.enforcer, damage: 0, doom: 0, exhausted: false, engaged: null, loc: tracesAt(g, T_.merchant)!.id, keys: [] })
+	// Aziza Steer (Has a Bone to Pick) has been abducted
+	t.abducted.push({ code: T_.aziza })
+	g.setAside = [
+		...TRACES_SUSPECTS, T_.cops, T_.albrechtE, T_.eugeneE, T_.linaE,
+		T_.advertiser, T_.station, T_.club, T_.funeral, T_.basement, T_.estate, T_.door,
+		T_.portal, T_.perch, T_.pit, T_.abductor,
+		...Object.values(ENC).filter((c) => c.set === 'dimensional_madness' && ['enemy', 'treachery'].includes(c.type) && c.code !== T_.abductor && c.code !== T_.shambler).flatMap((c) => Array(c.qty).fill(c.code) as string[]),
+	]
+	// the encounter deck: the rest of the Traces to Nowhere set
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (c.set !== 'traces_to_nowhere' || !['enemy', 'treachery'].includes(c.type)) continue
+		if ([T_.cops, T_.albrechtE, T_.eugeneE, T_.linaE].includes(c.code)) continue
+		for (let k = 0; k < c.qty - (c.code === T_.enforcer ? 1 : 0); k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	// the Leads deck: the 4 Witnesses + the top 2 encounter cards (3 with 3 or 4 investigators)
+	const top = g.encDeck.splice(0, players(g) >= 3 ? 3 : 2)
+	t.leads = shuffle([...TRACES_WITNESSES, ...top], rng(g))
+	g.invs.forEach((i) => drawOpening(g, i))
+	say(g, 'Alone in Aziza Steer’s office, you take over the search for the missing Husserls.')
+	notice(g, { kind: 'notice', style: 'story', title: 'Aziza Steer has been abducted!', code: T_.aziza, text: `${storyText('abducted_rule')}\n\n${storyText('create_leads_deck')}` })
+	g.steps = []
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- abducted and rescued
+/** Something abducts a card: it goes facedown beneath the scenario reference card. A unique player card in play with
+ * the same name is discarded. */
+function abduct(g: Game, a: Abducted, from: string) {
+	const t = g.traces!
+	t.abducted.push(a)
+	say(g, `Something abducts ${nameOf(a.code)}${from ? ` (${from})` : ''}.`)
+	const pc = a.owner != null ? PCARDS[a.code] : undefined
+	if (pc?.unique)
+		for (const x of g.invs)
+			for (const c of x.play.filter((c) => PCARDS[c.code]?.name === pc.name)) {
+				say(g, `${pc.name} is abducted: the copy in play is discarded.`)
+				discardInPlay(g, x, c)
+			}
+}
+function abductStory(g: Game, code: string) {
+	const t = g.traces!
+	const s = t.story.find((x) => x.code === code)
+	if (!s) return
+	t.story = t.story.filter((x) => x !== s)
+	abduct(g, { code }, 'a story asset')
+}
+function abductInPlay(g: Game, i: Investigator, uid: number) {
+	const c = i.play.find((x) => x.uid === uid)
+	if (!c) return
+	i.play = i.play.filter((x) => x !== c)
+	if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
+	abduct(g, { code: c.code, owner: i.idx, uid: c.uid }, `${i.name}'s`)
+}
+/** Ally assets (by trait) controlled by investigators at a location, and Witness story assets there (loc null: anywhere). */
+function allyOrWitness(g: Game, at: string | null, witnesses = true): Option[] {
+	const out: Option[] = []
+	for (const x of active(g)) {
+		if (at && x.loc !== at) continue
+		for (const c of x.play) if (hasTrait(c.code, 'ally')) out.push({ id: `p:${c.uid}`, label: `${nameOf(c.code)} (${x.name})`, code: c.code })
+	}
+	if (witnesses) for (const s of g.traces!.story) if (TRACES_WITNESSES.includes(s.code) && (!at || s.loc === at)) out.push({ id: `s:${s.code}`, label: nameOf(s.code), code: s.code })
+	return out
+}
+function abductPicked(g: Game, id: string) {
+	if (id.startsWith('s:')) return abductStory(g, id.slice(2))
+	const uid = Number(id.slice(2))
+	const x = g.invs.find((x) => x.play.some((c) => c.uid === uid))
+	if (x) abductInPlay(g, x, uid)
+}
+/** Rescue 1 card from a pile, at random: a story asset goes to the victory display (Aziza Steer into play under the
+ * control of an investigator at an Otherworld location), a player card to its owner's hand, an enemy or treachery is
+ * resolved as if drawn from the encounter deck. */
+function rescue(g: Game, i: Investigator, pile: Abducted[]) {
+	if (!pile.length) return say(g, 'There is nothing left to rescue here.')
+	const [a] = pile.splice(pick(pile.length, rng(g)), 1)
+	say(g, `${i.name} rescues ${nameOf(a.code)}!`)
+	notice(g, { kind: 'notice', style: 'card', title: `Rescued: ${nameOf(a.code)}`, code: a.code, text: card(a.code).text })
+	if (a.code === T_.aziza) {
+		const here = active(g).filter((x) => isOtherworld(loc(g, x.loc)?.code ?? ''))
+		const opts = here.length ? here : active(g)
+		if (opts.length === 1) return void now(g, { k: 'tracesAziza', choice: String(opts[0].idx) })
+		g.prompt = { kind: 'choose', inv: i.idx, title: 'Aziza Steer is rescued: who takes control of her?', options: opts.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'tracesAziza' }
+		return
+	}
+	if (TTN_STORY.includes(a.code)) {
+		g.victory.push(a.code)
+		return say(g, `${nameOf(a.code)} is safe (victory display).`)
+	}
+	if (a.owner != null && g.invs[a.owner]) {
+		g.invs[a.owner].hand.push({ uid: a.uid ?? g.uid++, code: a.code })
+		return say(g, `${nameOf(a.code)} returns to ${g.invs[a.owner].name}'s hand.`)
+	}
+	now(g, { k: 'revealEnc', inv: i.idx, code: a.code })
+}
+
+/** A story asset takes damage or horror; defeated, it is abducted instead (agendas 1–3). */
+function storyHurt(g: Game, code: string, d: number, h: number) {
+	const t = g.traces!
+	const s = t.story.find((x) => x.code === code)
+	if (!s) return
+	s.d += d
+	s.h += h
+	say(g, `${nameOf(code)} takes ${[d && `${d} damage`, h && `${h} horror`].filter(Boolean).join(' and ')}.`)
+	const c = PCARDS[code]
+	if (s.d < (c?.hp ?? 2) && s.h < (c?.san ?? 2)) return
+	if (g.agenda.stage <= 3) return abductStory(g, code)
+	t.story = t.story.filter((x) => x !== s)
+	say(g, `${nameOf(code)} is defeated.`)
+}
+
+// ---------------------------------------------------------------- the Leads deck and the story assets
+/** Steer's Office ⚡: the investigators there spend 1 clue per investigator, as a group: draw the top card of the Leads deck. */
+export function canDrawLead(g: Game, i: Investigator) {
+	const t = g.traces
+	const l = loc(g, i.loc)
+	if (!t || !l || l.code !== T_.office || !t.leads.length || tammHere(g, l.id)) return false
+	return active(g).filter((x) => x.loc === l.id).reduce((n, x) => n + x.clues, 0) >= players(g)
+}
+/** A card drawn from the Leads deck resolves as if drawn from the encounter deck. */
+function tracesLeadOut(g: Game, i: Investigator, code: string) {
+	if (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code)) return void storyOut(g, i, code)
+	if (code === T_.cops) return copsOut(g, i)
+	now(g, { k: 'revealEnc', inv: i.idx, code })
+}
+/** A Witness's or Suspect's Revelation: into play at its location (putting a set-aside location into play). */
+function storyOut(g: Game, i: Investigator | null, code: string): Location | undefined {
+	const t = g.traces!
+	take(g.setAside, code)
+	let l: Location | undefined
+	switch (code) {
+		case T_.josephine: l = tracesAt(g, T_.society); break
+		case T_.adele: l = farthestArkham(g); break
+		case T_.gladys: l = tracesPutLoc(g, T_.funeral); break
+		case T_.tamm: l = tracesAt(g, T_.office); break
+		case T_.albrecht: l = tracesPutLoc(g, T_.club); break
+		case T_.elias:
+		case T_.eugene: l = tracesPutLoc(g, T_.station); break
+		case T_.lina: l = tracesAt(g, T_.merchant); break
+		case T_.matilde: l = tracesPutLoc(g, T_.advertiser); break
+		case T_.yang: l = tracesAt(g, T_.church); break
+	}
+	l ??= loc(g, i?.loc ?? null)
+	if (!l) return
+	t.story = t.story.filter((x) => x.code !== code)
+	t.story.push({ code, loc: l.id, d: 0, h: 0 })
+	say(g, `${nameOf(code)} is at ${nameOf(l.code)}.`)
+	notice(g, { kind: 'notice', style: 'card', title: `${nameOf(code)} (codex ${TRACES_CODEX[code]?.toUpperCase()})`, code, text: card(code).text })
+	return l
+}
+/** The Arkham location farthest from each investigator (the one whose nearest investigator is farthest away). */
+function farthestArkham(g: Game): Location | undefined {
+	const ds = active(g).map((x) => (x.loc ? distances(g, x.loc) : {}))
+	let best: Location | undefined
+	let score = -1
+	for (const l of g.locs.filter((l) => isArkham(l.code))) {
+		const v = Math.min(...ds.map((d) => d[l.id] ?? 99))
+		if (v > score) (best = l), (score = v)
+	}
+	return best
+}
+/** Crooked Cops — Revelation: put it into play at a connecting location. */
+function copsOut(g: Game, i: Investigator) {
+	take(g.setAside, T_.cops)
+	const opts = connected(g, i.loc!)
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(T_.cops), code: T_.cops, text: card(T_.cops).text })
+	if (opts.length <= 1) return void tracesSpawn(g, T_.cops, opts[0] ?? i.loc!)
+	g.prompt = { kind: 'choose', inv: i.idx, title: 'Crooked Cops: put them into play at a connecting location', options: opts.map((id) => ({ id, label: tracesName(g, id), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })), then: 'tracesSpawnAt', data: T_.cops }
+}
+const tracesName = (g: Game, id: string) => nameOf(loc(g, id)?.code ?? '')
+/** An enemy comes into play at a location (Into the Pit: a Syndicate enemy at an Otherworld location goes onto the Shambler). */
+function tracesSpawn(g: Game, code: string, at: string): Enemy | undefined {
+	const l = loc(g, at)
+	const sh = shamblerOf(g)
+	if (g.agenda.stage === 4 && sh && l && isOtherworld(l.code) && hasTrait(code, 'syndicate')) {
+		g.traces!.attached.push({ code })
+		say(g, `${nameOf(code)} is dragged below: it is attached facedown to the Dimensional Shambler.`)
+		return
+	}
+	const en: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] }
+	g.enemies.push(en)
+	say(g, `${nameOf(code)} spawns at ${l ? nameOf(l.code) : 'a location'}.`)
+	engageAll(g)
+	return en
+}
+/** The Abductor in play, or set aside. */
+function abductorAside(g: Game, e: Enemy) {
+	g.enemies = g.enemies.filter((x) => x !== e)
+	if (!g.setAside.includes(T_.abductor)) g.setAside.push(T_.abductor)
+	say(g, 'The Abductor slips away into the shadows (set aside).')
+}
+function abductorTo(g: Game, at: string) {
+	const e = g.enemies.find((x) => x.code === T_.abductor)
+	if (e) {
+		e.loc = at
+		e.engaged = null
+		say(g, `The Abductor moves to ${tracesName(g, at)}.`)
+		return engageAll(g)
+	}
+	take(g.setAside, T_.abductor)
+	notice(g, { kind: 'notice', style: 'card', title: 'Abductor', code: T_.abductor, text: card(T_.abductor).text })
+	tracesSpawn(g, T_.abductor, at)
+}
+
+// ---------------------------------------------------------------- parley and the codex
+export function tracesParleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	const t = g.traces!
+	const out: { code: string; label: string; ok: boolean; why?: string }[] = []
+	const blocked = abductorHere(g, i.loc) ? 'The Abductor is here: no one can parley' : ''
+	const push = (code: string, label: string, why = '') => out.push({ code, label, ok: !(blocked || why || i.actions < 1), why: blocked || why || (i.actions < 1 ? 'No actions left' : '') })
+	for (const s of storyAt(g, i.loc)) {
+		const x = TRACES_CODEX[s.code]
+		if (!x || t.codex.includes(x)) continue
+		const X = x.toUpperCase()
+		if (WITNESS_TEST[s.code]) push(s.code, `➤ Parley: test ${SKILL_NAME[WITNESS_TEST[s.code]]} (4) — you may spend 1 clue to make it (1) · codex ${X}`)
+		else if (s.code === T_.matilde) {
+			const l = loc(g, i.loc)
+			push(s.code, `➤ Parley (codex ${X})`, !t.flags.includes('found_bribe') ? 'You haven’t found record of Matilde’s bribe' : l && l.clues > 0 ? 'There are still clues here' : '')
+		} else if (s.code !== T_.eugene) push(s.code, `➤ Parley (codex ${X})`)
+	}
+	for (const e of g.enemies.filter((e) => e.loc === i.loc)) {
+		if (e.code === T_.cops) push(`e${e.uid}`, '➤ Parley: spend 2 resources — automatically evade Crooked Cops', i.resources < 2 ? 'Not enough resources' : '')
+		if (e.code === T_.enforcer) push(`e${e.uid}`, '➤ Parley: spend 3 resources — discard Hired Enforcer', i.resources < 3 ? 'Not enough resources' : '')
+		if (e.code === T_.albrechtE) push(`e${e.uid}`, '➤ Parley: Luck Running Out (he must be hurt)', e.damage < 1 ? 'He has no damage on him yet' : '')
+		if (e.code === T_.eugeneE) push(`e${e.uid}`, '➤ Parley: You’re Coming with Me! (he must be exhausted)', !e.exhausted ? 'He must be exhausted' : '')
+		if (e.code === T_.linaE) push(`e${e.uid}`, '➤ Parley: Snap Out of It! (you must be engaged with her)', e.engaged !== i.idx ? 'You must be engaged with her' : '')
+	}
+	return out
+}
+function tracesParley(g: Game, i: Investigator, code: string): boolean | void {
+	const opt = tracesParleyOptions(g, i).find((o) => o.code === code)
+	if (!opt?.ok) return false
+	g.prompt = null
+	spendAction(g, i)
+	if (code.startsWith('e')) {
+		const e = enemy(g, Number(code.slice(1)))
+		if (!e) return false
+		say(g, `${i.name} parleys with ${nameOf(e.code)}.`)
+		if (e.code === T_.cops) {
+			i.resources -= 2
+			e.exhausted = true
+			e.engaged = null
+			say(g, `${i.name} slips the Crooked Cops 2 resources: they look the other way (evaded).`)
+		} else if (e.code === T_.enforcer) {
+			i.resources -= 3
+			g.enemies = g.enemies.filter((x) => x !== e)
+			g.encDiscard.push(e.code)
+			say(g, `${i.name} pays off the Hired Enforcer (3 resources): discarded.`)
+		} else later(g, { k: 'tracesCulpritParley', inv: i.idx, enemy: e.uid })
+	} else {
+		say(g, `${i.name} parleys with ${nameOf(code)}.`)
+		const sk = WITNESS_TEST[code]
+		if (sk) {
+			if (i.clues >= 1 && !tammHere(g, i.loc))
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: `Parley with ${nameOf(code)}: test ${SKILL_NAME[sk]} (4)`,
+					options: [
+						{ id: '4', label: `Test ${SKILL_NAME[sk]} (${skillValue(g, i, sk)}) against 4` },
+						{ id: '1', label: `Spend 1 clue: test against 1` },
+					],
+					then: 'tracesWitnessTest', data: code,
+				}
+			else later(g, tracesWitnessTest(g, i, code, 4))
+		} else later(g, { k: 'tracesCodex', inv: i.idx, x: TRACES_CODEX[code] })
+	}
+	later(g, { k: 'tracesAfterParley', inv: i.idx })
+}
+function tracesWitnessTest(g: Game, i: Investigator, code: string, diff: number): Step {
+	return testStep(g, i, WITNESS_TEST[code], diff, 'other', `Parley with ${nameOf(code)}`, { parley: true, onWin: [{ k: 'tracesCodex', inv: i.idx, x: TRACES_CODEX[code] }] })
+}
+/** Put a story asset in the victory display. */
+function storyToVictory(g: Game, code: string) {
+	const t = g.traces!
+	t.story = t.story.filter((x) => x.code !== code)
+	if (!g.victory.includes(code)) g.victory.push(code)
+	say(g, `${nameOf(code)} goes to the victory display.`)
+}
+function seal(g: Game, tok: string) {
+	const t = g.traces!
+	if (!g.bag.includes(tok)) return say(g, `There is no ${tok.replace('_', ' ')} token in the chaos bag to seal.`)
+	take(g.bag, tok)
+	t.sealed.push(tok)
+	say(g, `A ${tok.replace('_', ' ')} token is sealed on the scenario reference card.`)
+	later(g, { k: 'tracesSealed' })
+}
+/** Read a codex entry (the guide's steps) and apply its effects; the flags answer the guide's questions. */
+function tracesCodex(g: Game, i: Investigator, x: string) {
+	const t = g.traces!
+	const S = (id: string, code: string) => tracesStory(g, id, code)
+	const who = Object.keys(TRACES_CODEX).find((c) => TRACES_CODEX[c] === x)!
+	if (t.codex.includes(x)) return
+	switch (x) {
+		case 'a':
+		case 'b':
+		case 'c':
+			S(`codex_${x}_story`, who)
+			t.codex.push(x)
+			seal(g, SEAL_OF[x])
+			return storyToVictory(g, who)
+		case 'd': {
+			const first = !t.first.includes('d')
+			if (first) t.first.push('d'), S('codex_d_story_1', who)
+			tracesStory(g, 'codex_d_story_2', who, storyTitle('check_codex_d_first_time'))
+			return later(g, { k: 'tracesTammAsk', inv: i.idx })
+		}
+		case 'e':
+			if (!t.flags.includes('found_bribe')) {
+				tracesStory(g, 'codex_e_try_again_story', who, storyTitle('ask_found_bribe'))
+				return say(g, 'Albrecht refuses to give a straight answer (codex E may be triggered again).')
+			}
+			tracesStory(g, 'codex_e_story', who, storyTitle('ask_found_bribe'))
+			t.codex.push('e')
+			t.flags.push('albrecht_is_the_culprit')
+			return later(g, { k: 'tracesInterlude' })
+		case 'f':
+			S('codex_f_story', who)
+			t.codex.push('f')
+			return storyToVictory(g, who)
+		case 'g': {
+			if (!t.first.includes('g')) t.first.push('g'), S('codex_g_story_1', who)
+			tracesStory(g, 'codex_g_story_2', who, storyTitle('check_codex_g_first_time'))
+			const s = t.story.find((y) => y.code === who)
+			const here = active(g).filter((y) => y.loc === s?.loc)
+			if (here.length <= 1) return later(g, { k: 'tracesYangTest', choice: String((here[0] ?? i).idx) })
+			return later(g, { k: 'tracesAsk', p: { kind: 'choose', inv: i.idx, title: 'Vicar Yang: choose an investigator here to test Intellect (3)', options: here.map((y) => ({ id: String(y.idx), label: `${y.name} (Intellect ${skillValue(g, y, 'i')})`, code: y.code })), then: 'tracesYangTest' } })
+		}
+		case 'h':
+			if (!t.flags.includes('glimpsed_another_world')) {
+				tracesStory(g, 'codex_h_try_again_story', who, storyTitle('ask_glimpsed_another_world'))
+				return say(g, 'Lina refuses to give a straight answer (codex H may be triggered again).')
+			}
+			tracesStory(g, 'codex_h_story', who, storyTitle('ask_glimpsed_another_world'))
+			t.codex.push('h')
+			t.flags.push('lina_opened_the_door')
+			return later(g, { k: 'tracesInterlude' })
+		case 'i': {
+			S('codex_i_story', who)
+			t.codex.push('i')
+			const s = t.story.find((y) => y.code === who)
+			const at = s?.loc ?? i.loc!
+			take(g.setAside, T_.eugene)
+			t.story.push({ code: T_.eugene, loc: at, d: 0, h: 0 })
+			notice(g, { kind: 'notice', style: 'card', title: nameOf(T_.eugene), code: T_.eugene, text: card(T_.eugene).text })
+			say(g, `Eugene Peel steps onto the platform at ${tracesName(g, at)}.`)
+			// search the encounter deck and discard pile for 1 Syndicate enemy per investigator
+			for (let k = 0; k < players(g); k++) {
+				const c = [...g.encDeck, ...g.encDiscard].find((c) => ENC[c]?.type === 'enemy' && hasTrait(c, 'syndicate'))
+				if (!c) break
+				if (g.encDeck.includes(c)) take(g.encDeck, c)
+				else take(g.encDiscard, c)
+				tracesSpawn(g, c, at)
+			}
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			return storyToVictory(g, who)
+		}
+		case 'j':
+			S('codex_j_story', who)
+			t.codex.push('j')
+			t.flags.push('eugene_not_what_he_seems')
+			return later(g, { k: 'tracesInterlude' })
+	}
+}
+
+// ---------------------------------------------------------------- acts and agendas
+function tracesActBack(g: Game) {
+	const a = actCard(g)
+	say(g, `The act advances: ${a.backName ?? a.name}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.back) })
+}
+/** Act 1 advances after the first sealed token, act 2 after the second. */
+function tracesSealed(g: Game) {
+	const t = g.traces!
+	if (g.act.stage === 1 && t.sealed.length >= 1) tracesAct1(g)
+	if (g.act.stage === 2 && t.sealed.length >= 2) tracesAct2(g)
+}
+/** 1b: the Abductor comes for the Witness farthest from each investigator; Crooked Cops join the Leads deck. */
+function tracesAct1(g: Game) {
+	const t = g.traces!
+	tracesActBack(g)
+	g.act.stage = 2
+	const ws = witnessesInPlay(g)
+	if (ws.length) {
+		const ds = active(g).map((x) => (x.loc ? distances(g, x.loc) : {}))
+		const far = [...ws].sort((a, b) => Math.min(...ds.map((d) => d[b.loc] ?? 99)) - Math.min(...ds.map((d) => d[a.loc] ?? 99)))[0]
+		abductorTo(g, far.loc)
+	} else {
+		const shown: string[] = []
+		while (t.leads.length) {
+			const c = t.leads.shift()!
+			if (!TRACES_WITNESSES.includes(c)) {
+				shown.push(c)
+				continue
+			}
+			const l = storyOut(g, null, c)
+			if (l) abductorTo(g, l.id)
+			break
+		}
+		t.leads = shuffle([...t.leads, ...shown], rng(g))
+	}
+	take(g.setAside, T_.cops)
+	t.leads = shuffle([...t.leads, T_.cops], rng(g))
+	say(g, 'Crooked Cops are shuffled into the Leads deck.')
+	if (g.act.stage === 2 && t.sealed.length >= 2) tracesAct2(g)
+}
+/** 2b: the Suspects by the two sealed tokens; the funeral home's basement. */
+function tracesAct2(g: Game) {
+	const t = g.traces!
+	tracesActBack(g)
+	g.act.stage = 3
+	const two = t.sealed.slice(0, 2)
+	const has = (x: string) => two.includes(x)
+	const add = has('skull') && has('cultist') ? [T_.lina, T_.yang] : has('tablet') && has('cultist') ? [T_.albrecht, T_.matilde] : has('skull') && has('tablet') ? [T_.elias] : []
+	for (const c of add) take(g.setAside, c)
+	t.leads = shuffle([...t.leads, ...add], rng(g))
+	if (add.length) say(g, `${add.map(nameOf).join(' and ')} ${add.length > 1 ? 'are' : 'is'} shuffled into the Leads deck.`)
+	if (t.flags.includes('funeral_basement')) {
+		const l = g.locs.find((x) => x.code === T_.funeral)
+		if (l) {
+			take(g.setAside, T_.basement)
+			l.code = T_.basement
+			say(g, 'Duterte Funeral Home: Something in the Basement.')
+			notice(g, { kind: 'notice', style: 'location', title: `${nameOf(T_.basement)} (Something in the Basement)`, code: T_.basement })
+		}
+	}
+}
+function tracesAgenda(g: Game) {
+	const t = g.traces!
+	const a = agendaCard(g)
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) for (const c of [...i.play, ...i.threat]) c.doom = 0
+	say(g, `The agenda advances: ${a.backName ?? a.name}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.back) })
+	if (g.agenda.stage === 1) {
+		// shuffle the Dimensional Madness enemies and treacheries (not the Abductor) into the encounter deck
+		const dm = g.setAside.filter((c) => ENC[c]?.set === 'dimensional_madness' && ['enemy', 'treachery'].includes(ENC[c].type) && c !== T_.abductor)
+		g.setAside = g.setAside.filter((c) => !dm.includes(c))
+		g.encDeck = shuffle([...g.encDeck, ...dm], rng(g))
+		g.agenda.stage = 2
+		return
+	}
+	if (g.agenda.stage === 2) {
+		for (const i of active(g)) {
+			const c = i.deck.shift()
+			if (c) abduct(g, { code: c.code, owner: i.idx, uid: c.uid }, `the top of ${i.name}'s deck`)
+		}
+		const gone = (c: string) => c === T_.mystery || c === T_.square
+		g.encDeck = g.encDeck.filter((c) => !gone(c))
+		g.encDiscard = g.encDiscard.filter((c) => !gone(c))
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard], rng(g))
+		g.encDiscard = []
+		const top = g.encDeck.splice(0, players(g))
+		t.leads = shuffle([...t.leads, ...top], rng(g))
+		say(g, `The Mystery Deepens and Back to Square One are removed from the game; ${top.length} encounter card${top.length === 1 ? '' : 's'} join the Leads deck.`)
+		g.agenda.stage = 3
+		return
+	}
+	// 3b Time's Up / 4b End of the Line: each surviving investigator is killed
+	for (const i of active(g)) {
+		i.defeated = true
+		t.notes.push(`${i.name} was killed.`, `#killed:${i.code}`)
+		say(g, `${i.name} is killed.`)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: 'no_resolution' })
+}
+/** After doom is placed on agendas 2 and 3 (the Abductor hunts the one with most clues) or 4 (the Shambler takes one). */
+function tracesDoom(g: Game) {
+	const t = g.traces!
+	if (g.over) return
+	if (g.agenda.stage === 2 || g.agenda.stage === 3) {
+		const inv = [...rotate(g)].sort((a, b) => b.clues - a.clues)[0]
+		if (!inv) return
+		const tok = g.bag[pick(g.bag.length, rng(g))]
+		const hit = ['skull', 'cultist', 'tablet', 'elder_thing', 'auto_fail'].includes(tok)
+		say(g, `${agendaCard(g).name}: ${inv.name} (most clues) reveals ${tok.replace('_', ' ')}${hit ? ' — the Abductor comes for them!' : '.'}`)
+		if (!hit) return
+		const e = g.enemies.find((x) => x.code === T_.abductor)
+		if (e) return void now(g, { k: 'attack', enemy: e.uid, inv: inv.idx, exhaust: false, force: true })
+		take(g.setAside, T_.abductor)
+		notice(g, { kind: 'notice', style: 'card', title: 'Abductor', code: T_.abductor, text: card(T_.abductor).text })
+		return void now(g, { k: 'spawnEngaged', code: T_.abductor, inv: inv.idx })
+	}
+	if (g.agenda.stage === 4) {
+		const sh = shamblerOf(g)
+		const pile = sh?.loc ? t.beneath[sh.loc] : undefined
+		if (!sh || !pile?.length) return
+		const [a] = pile.splice(pick(pile.length, rng(g)), 1)
+		t.attached.push(a)
+		say(g, 'Into the Pit: the Dimensional Shambler drags another victim from beneath its location.')
+	}
+}
+/** The Culprit (act 3) has no objective: flipping it anyway costs everyone 1 horror (Why are you here?). */
+function tracesWhy(g: Game) {
+	const a = actCard(g)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.back) })
+	for (const x of rotate(g)) later(g, { k: 'damage', inv: x.idx, dmg: 0, hor: 1, direct: false, src: 'Why are you here?' })
+}
+
+// ---------------------------------------------------------------- Interlude: The Culprit
+function tracesInterlude(g: Game) {
+	const t = g.traces!
+	if (t.culprit) return
+	const key = t.flags.includes(CULPRITS.albrecht.flag) ? 'albrecht' : t.flags.includes(CULPRITS.lina.flag) ? 'lina' : t.flags.includes(CULPRITS.eugene.flag) ? 'eugene' : null
+	if (!key) return
+	const c = CULPRITS[key]
+	t.culprit = key
+	tracesStory(g, 'culprit_1', T_.pit)
+	// the Otherworld locations come into play; everyone moves to Bone Pit
+	for (const code of OTHERWORLD) tracesPutLoc(g, code)
+	const pit = tracesAt(g, T_.pit)!
+	for (const x of active(g)) moveTo(g, x, pit.id)
+	// the Abductor becomes the Dimensional Shambler
+	const ab = g.enemies.find((e) => e.code === T_.abductor)
+	if (ab) g.enemies = g.enemies.filter((e) => e !== ab)
+	take(g.setAside, T_.abductor)
+	const sh: Enemy = { uid: g.uid++, code: T_.shambler, damage: 0, doom: 0, exhausted: false, engaged: null, loc: pit.id, keys: [] }
+	g.enemies.push(sh)
+	notice(g, { kind: 'notice', style: 'card', title: 'Dimensional Shambler', code: T_.shambler, text: card(T_.shambler).text })
+	say(g, 'The Abductor turns: the Dimensional Shambler rises from the Bone Pit.')
+	// agenda 4a, Into the Pit
+	g.agenda.stage = 4
+	g.agenda.doom = 0
+	const ag = agendaCard(g)
+	notice(g, { kind: 'notice', style: 'agenda', title: ag.name, code: ag.code, text: strip(ag.text) })
+	// the culprit
+	tracesStory(g, c.story, c.enemy, 'Interlude: The Culprit')
+	t.story = t.story.filter((s) => s.code !== c.asset)
+	t.leads = t.leads.filter((x) => x !== c.asset)
+	t.abducted = t.abducted.filter((a) => a.code !== c.asset)
+	take(g.setAside, c.asset)
+	take(g.setAside, c.enemy)
+	say(g, `${nameOf(c.asset)} — the culprit — climbs out of the pit.`)
+	tracesSpawn(g, c.enemy, pit.id)
+	// something abducts each Suspect at an Arkham location and each card in the Leads deck
+	for (const s of [...t.story]) if (TRACES_SUSPECTS.includes(s.code) && isArkham(loc(g, s.loc)?.code ?? '')) abductStory(g, s.code)
+	for (const code of t.leads) t.abducted.push({ code })
+	if (t.leads.length) say(g, `Something abducts the ${t.leads.length} card${t.leads.length === 1 ? '' : 's'} of the Leads deck.`)
+	t.leads = []
+	// all abducted cards, shuffled: 1 per investigator onto the Shambler, the rest beneath Bone Pit
+	const all = shuffle(t.abducted, rng(g))
+	t.abducted = []
+	t.attached = all.slice(0, players(g))
+	t.beneath[pit.id] = all.slice(players(g))
+	say(g, `${t.attached.length} abducted card${t.attached.length === 1 ? ' is' : 's are'} attached to the Shambler; ${t.beneath[pit.id].length} lie beneath Bone Pit.`)
+	// act 4a for the culprit
+	g.act.stage = 4
+	const a = actCard(g)
+	notice(g, { kind: 'notice', style: 'act', title: a.name, code: a.code, text: strip(a.text) })
+	engageAll(g)
+}
+
+// ---------------------------------------------------------------- the culprits
+/** The Culprit's Parley: an investigator there tests the skill (4), less 1 per clue spent by the group there (1–4). */
+function tracesCulpritParley(g: Game, i: Investigator, uid: number) {
+	const e = enemy(g, uid)
+	if (!e) return
+	const key = (Object.keys(CULPRITS) as (keyof typeof CULPRITS)[]).find((k) => CULPRITS[k].enemy === e.code)!
+	notice(g, { kind: 'notice', style: 'story', title: nameOf(e.code + 'b'), code: e.code + 'b', text: strip(card(e.code + 'b').text) })
+	const here = active(g).filter((x) => x.loc === e.loc)
+	if (here.length <= 1) return void now(g, { k: 'tracesCulpritWho', choice: String((here[0] ?? i).idx), data: uid })
+	g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(e.code)}: who makes the test (${SKILL_NAME[CULPRITS[key].skill]} 4)?`, options: here.map((x) => ({ id: String(x.idx), label: `${x.name} (${SKILL_NAME[CULPRITS[key].skill]} ${skillValue(g, x, CULPRITS[key].skill)})`, code: x.code })), then: 'tracesCulpritWho', data: uid }
+}
+function culpritAway(g: Game, e: Enemy, to: string) {
+	e.loc = to
+	e.engaged = null
+	say(g, `${nameOf(e.code)} moves to ${tracesName(g, to)}.`)
+}
+
+// ---------------------------------------------------------------- locations
+type TLocAb = { what: string; label: string; action: boolean; code?: string; cost?: number }
+export function tracesLocAbilities(g: Game, i: Investigator, l: Location): TLocAb[] {
+	const t = g.traces!
+	const out: TLocAb[] = []
+	const clean = active(g).filter((x) => x.loc === l.id)
+	const groupClues = clean.reduce((n, x) => n + x.clues, 0)
+	const noTamm = !tammHere(g, l.id)
+	const cab = [T_.merchant, T_.station, T_.club, T_.funeral, T_.basement, T_.estate].includes(l.code)
+	switch (l.code) {
+		case T_.office:
+			if (canDrawLead(g, i)) out.push({ what: 'lead', label: `Spend ${players(g)} clue${players(g) > 1 ? 's' : ''} as a group: draw the top card of the Leads deck (${t.leads.length} left)`, action: false })
+			if (officeTargets(g).length) out.push({ what: 'notes', label: 'Study Aziza’s notes: place clues on a revealed Arkham location with no investigators', action: true })
+			break
+		case T_.church:
+			if (!t.used.includes('church@round')) out.push({ what: 'church', label: 'Rest in the sanctuary: heal 2 horror and draw 2 cards (group limit once per round)', action: true, cost: 2 })
+			break
+		case T_.society:
+			if (!t.used.includes('society@game')) out.push({ what: 'society', label: 'Disturbing stories: draw the topmost treachery in the encounter discard (it gains surge), then discover 2 clues (once per game)', action: true })
+			break
+		case T_.advertiser:
+			if (!t.used.includes('advertiser@game') && l.clues > 0) out.push({ what: 'headlines', label: 'Take 1 direct horror: browse tomorrow’s headlines — discover 2 clues (once per game)', action: true })
+			if (!t.flipped.includes(T_.advertiser)) out.push({ what: 'flip', label: 'Draw the top encounter card, then flip: Yesterday’s News', action: true, code: T_.advertiser + 'b' })
+			break
+		case T_.club:
+			out.push({ what: 'flip', label: 'Sit down at a table: Gambling Your Time Away (blackjack)', action: true, code: T_.club + 'b' })
+			break
+		case T_.funeral:
+		case T_.basement:
+		case T_.estate:
+			if (!t.flipped.includes(l.code) && l.clues === 0) out.push({ what: 'flip', label: `Flip: ${card(l.code + 'b').name}`, action: true, code: l.code + 'b' })
+			break
+		case T_.door:
+			if (!t.flipped.includes(l.code)) {
+				if (i.clues >= 2 && noTamm) out.push({ what: 'doorClues', label: 'Spend 2 clues: flip — Across the Threshold', action: true, code: l.code + 'b' })
+				out.push({ what: 'doorHorror', label: 'Take 1 horror: flip — Across the Threshold', action: true, code: l.code + 'b' })
+			}
+			if (t.flags.includes('glimpsed_another_world') && tracesAt(g, T_.perch)) out.push({ what: 'blackDoor', label: 'Pass through the Black Door: move directly to Ethereal Perch', action: true })
+			break
+		case T_.portal:
+			if (g.locs.some((x) => x.revealed && isArkham(x.code))) out.push({ what: 'portalMove', label: 'Take 1 direct horror or damage: move to any revealed Arkham location', action: true })
+			if (t.beneath[l.id]?.length) out.push({ what: 'rescue', label: `Rescue a card beneath The Portal at random (${t.beneath[l.id].length}); you may spend 2 clues to rescue another`, action: true })
+			break
+		case T_.pit:
+			if (t.beneath[l.id]?.length && groupClues >= 1 && noTamm) out.push({ what: 'pit', label: `Save those in the pit: spend 1–3 clues as a group — a card beneath Bone Pit goes beneath The Portal for each`, action: true })
+			break
+	}
+	if (cab && !g.test && g.active === i.idx) {
+		const ok = g.locs.some((x) => x.id !== l.id && isArkham(x.code) && !g.enemies.some((e) => e.loc === x.id))
+		if (ok && i.resources >= 4) out.push({ what: 'cab', label: 'Hire a cab: spend 4 resources — move to an Arkham location with no enemies', action: false })
+		if (ok && i.resources >= 2 && i.actions >= 1) out.push({ what: 'cab2', label: 'Hire a cab: spend 1 action and 2 resources — move to an Arkham location with no enemies', action: true })
+	}
+	return out
+}
+/** Steer's Office ➤: revealed Arkham locations with no investigators that can take more clues. */
+function officeTargets(g: Game) {
+	return g.locs.filter((x) => x.revealed && isArkham(x.code) && !active(g).some((i) => i.loc === x.id) && x.clues < clueValue(g, x.code))
+}
+const tLocOpts = (g: Game, ls: Location[]): Option[] => ls.map((x) => ({ id: x.id, label: nameOf(x.code), code: x.code, back: !x.revealed }))
+function tracesLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const t = g.traces!
+	switch (what) {
+		case 'lead': {
+			let need = players(g)
+			for (const x of [i, ...active(g).filter((x) => x.loc === l.id && x !== i)]) {
+				const k = Math.min(need, x.clues)
+				x.clues -= k
+				need -= k
+			}
+			const code = t.leads.shift()
+			if (!code) return
+			say(g, `${i.name} follows up a lead from Aziza’s files: ${nameOf(code)}.`)
+			return tracesLeadOut(g, i, code)
+		}
+		case 'notes': {
+			const opts = officeTargets(g)
+			if (opts.length === 1) return void now(g, { k: 'tracesNotes', inv: i.idx, choice: opts[0].id })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Aziza’s notes: place clues on which location?', options: tLocOpts(g, opts), then: 'tracesNotes' }
+			return
+		}
+		case 'church':
+			t.used.push('church@round')
+			i.horror = Math.max(0, i.horror - 2)
+			drawPlayer(g, i, 2)
+			return say(g, `${i.name} rests in South Church: heals 2 horror and draws 2 cards.`)
+		case 'society': {
+			t.used.push('society@game')
+			const k = [...g.encDiscard].reverse().findIndex((c) => ENC[c]?.type === 'treachery')
+			now(g, { k: 'discoverHere', inv: i.idx, n: 2 })
+			if (k >= 0) {
+				const idx = g.encDiscard.length - 1 - k
+				const [c] = g.encDiscard.splice(idx, 1)
+				say(g, `${i.name} hears disturbing stories of Arkham's past: ${nameOf(c)} (it gains surge).`)
+				now(g, { k: 'revealEnc', inv: i.idx, code: c }, { k: 'surge', inv: i.idx })
+			}
+			return
+		}
+		case 'headlines':
+			t.used.push('advertiser@game')
+			now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: 'Arkham Advertiser' }, { k: 'discoverHere', inv: i.idx, n: 2 })
+			return
+		case 'flip':
+			return tracesFlip(g, i, l)
+		case 'doorClues':
+			i.clues -= 2
+			return tracesFlip(g, i, l)
+		case 'doorHorror':
+			now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Beyond the Black Door' })
+			return tracesFlip(g, i, l)
+		case 'blackDoor': {
+			const perch = tracesAt(g, T_.perch)
+			if (perch) {
+				say(g, `${i.name} passes through the Black Door.`)
+				moveTo(g, i, perch.id)
+			}
+			return
+		}
+		case 'portalMove': {
+			const opts = g.locs.filter((x) => x.revealed && isArkham(x.code))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The Portal: step back into Arkham — where?', options: tLocOpts(g, opts), then: 'tracesPortalTo' }
+			return
+		}
+		case 'rescue':
+			rescue(g, i, t.beneath[l.id] ?? [])
+			if ((t.beneath[l.id]?.length ?? 0) > 0 && i.clues >= 2 && !tammHere(g, l.id)) later(g, { k: 'tracesAsk', p: { kind: 'choose', inv: i.idx, title: 'The Portal: spend 2 clues to rescue another card?', options: [{ id: 'yes', label: `Spend 2 clues: rescue another (${t.beneath[l.id].length} left)` }], then: 'tracesRescueMore', optional: true } })
+			return
+		case 'pit': {
+			const max = Math.min(3, t.beneath[l.id]?.length ?? 0, active(g).filter((x) => x.loc === l.id).reduce((n, x) => n + x.clues, 0))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Bone Pit: spend how many clues (as a group)?', text: 'For each clue spent, a card beneath Bone Pit (at random) is placed beneath The Portal, where it can be rescued.', options: [1, 2, 3].map((n) => ({ id: String(n), label: `${n} clue${n > 1 ? 's' : ''}`, disabled: n > max })), then: 'tracesPit' }
+			return
+		}
+		case 'cab':
+		case 'cab2': {
+			i.resources -= what === 'cab' ? 4 : 2
+			const opts = g.locs.filter((x) => x.id !== l.id && isArkham(x.code) && !g.enemies.some((e) => e.loc === x.id))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Hire a cab: where to?', options: tLocOpts(g, opts), then: 'pickMove' }
+			return
+		}
+	}
+}
+/** A location's story side: flip it and resolve its text. */
+function tracesFlip(g: Game, i: Investigator, l: Location) {
+	const t = g.traces!
+	const b = l.code + 'b'
+	const show = () => notice(g, { kind: 'notice', style: 'story', title: nameOf(b), code: b, text: strip(card(b).text) })
+	switch (l.code) {
+		case T_.advertiser:
+			// draw the top card of the encounter deck; after resolving it, Yesterday's News
+			drawEncounter(g, i)
+			later(g, { k: 'tracesNews', inv: i.idx })
+			return
+		case T_.club:
+			show()
+			return later(g, { k: 'tracesBlackjack', inv: i.idx, left: active(g).filter((x) => x.loc === l.id).map((x) => x.idx) })
+		case T_.funeral:
+			show()
+			t.flipped.push(l.code)
+			if (!t.flags.includes('funeral_basement')) t.flags.push('funeral_basement')
+			t.notes.push('The investigators found something strange in the funeral home basement.')
+			return say(g, 'A Glimpse Beyond: you found something strange in the funeral home basement.')
+		case T_.basement:
+		case T_.door: {
+			show()
+			t.flipped.push(l.code)
+			const perch = tracesPutLoc(g, T_.perch)
+			for (const x of active(g).filter((x) => x.loc === l.id)) moveTo(g, x, perch.id)
+			// shuffle any remaining set-aside copies of Lost to the Darkness into the encounter deck
+			const lost = g.setAside.filter((c) => c === T_.lost)
+			g.setAside = g.setAside.filter((c) => c !== T_.lost)
+			if (lost.length) g.encDeck = shuffle([...g.encDeck, ...lost], rng(g))
+			if (l.code === T_.door && !t.flags.includes('glimpsed_another_world')) {
+				t.flags.push('glimpsed_another_world')
+				t.notes.push('The investigators glimpsed another world.')
+			}
+			return say(g, `${nameOf(b)}: the world tears open beneath your feet.`)
+		}
+		case T_.estate: {
+			show()
+			// Unlocking the Truth: swap with Meiger Estate (Beyond the Black Door), keeping all tokens
+			take(g.setAside, T_.door)
+			l.code = T_.door
+			notice(g, { kind: 'notice', style: 'location', title: `${nameOf(T_.door)} (Beyond the Black Door)`, code: T_.door })
+			return say(g, 'Meiger Estate: Beyond the Black Door.')
+		}
+	}
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function tracesToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; again?: boolean } | null {
+	const l = loc(g, i.loc)
+	const other = !!l && isOtherworld(l.code)
+	switch (tok) {
+		case 'skull':
+			return { v: hard ? -3 : -2, note: hard ? 'After this test resolves, a Monster enemy at your location attacks you.' : 'If you fail, a Monster enemy at your location attacks you.' }
+		case 'cultist': {
+			const syn = g.enemies.some((e) => e.loc === i.loc && hasTrait(e.code, 'syndicate'))
+			return { v: hard ? -2 : -1, note: syn ? 'A Syndicate enemy is here: reveal another token.' : 'If there is a Syndicate enemy at your location, reveal another token.', again: syn }
+		}
+		case 'tablet':
+			return { v: other ? (hard ? -5 : -4) : hard ? -3 : -2, note: other ? 'You are at an Otherworld location.' : '' }
+		case 'elder_thing':
+			return { v: hard ? -5 : -4, note: hard ? 'If you fail, choose an Ally or Witness asset: something abducts it.' : 'If you fail, deal 1 horror to a Witness asset in play.' }
+	}
+	return null
+}
+function tracesTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'skull' && (hard || !success)) {
+		const m = g.enemies.find((e) => e.loc === i.loc && hasTrait(e.code, 'monster'))
+		if (m) return [{ k: 'attack', enemy: m.uid, inv: i.idx, exhaust: false, force: true }]
+	}
+	if (tok === 'elder_thing' && !success) return [{ k: 'tracesElder', inv: i.idx, hard }]
+	return []
+}
+
+// ---------------------------------------------------------------- tests, enemies
+function tracesTestDone(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	if ((t.kind === 'fight' || t.kind === 'evade') && typeof t.target === 'number') {
+		const e = enemy(g, t.target)
+		if (e) {
+			const txt = card(e.code).text ?? ''
+			// Abductor: when you successfully evade it, set it aside
+			if (t.success && e.code === T_.abductor) out.push({ k: 'tracesAbductorAside', enemy: e.uid })
+			if (t.kind === 'fight' && !t.success && !e.exhausted && /\bRetaliate\b/.test(txt)) {
+				say(g, `${nameOf(e.code)} retaliates!`)
+				out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+			}
+			if (t.kind === 'evade' && !t.success && !e.exhausted && /\bAlert\b/.test(txt)) {
+				say(g, `${nameOf(e.code)} is alert — it lashes out!`)
+				out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+			}
+		}
+	}
+	return out
+}
+/** Damage dealt to an enemy: the Abductor slips away, the Shambler sheds a victim and heals. True if handled. */
+function tracesHit(g: Game, i: Investigator, e: Enemy, n: number): boolean {
+	const t = g.traces!
+	if (e.code === T_.abductor) {
+		abductorAside(g, e)
+		return true
+	}
+	if (e.code !== T_.shambler || n < 1) return false
+	// Forced - when you deal damage to it: remove 1 attached card from the game, then heal 2 damage
+	if (t.attached.length) {
+		const [a] = t.attached.splice(pick(t.attached.length, rng(g)), 1)
+		t.lost.push(a.code)
+		e.damage = Math.max(0, e.damage - 2)
+		say(g, `The Shambler sheds ${nameOf(a.code)} — lost to the void (removed from the game) — and heals 2 damage.`)
+	}
+	e.damage += n
+	say(g, `${i.name} deals ${n} damage to the Dimensional Shambler.`)
+	if (e.damage < enemyHp(g, e)) return true
+	say(g, 'The Dimensional Shambler is defeated!')
+	g.enemies = g.enemies.filter((x) => x !== e)
+	g.victory.push(e.code)
+	return true
+}
+/** After an enemy is defeated: the culprit (→R4), a Syndicate enemy at Eugene Peel's location (codex J). */
+function tracesDefeated(g: Game, i: Investigator, e: Enemy): boolean {
+	const t = g.traces!
+	if (t.culprit && e.code === CULPRITS[t.culprit].enemy) {
+		g.enemies = g.enemies.filter((x) => x !== e)
+		say(g, `${nameOf(e.code)} is dead. The culprit can't be brought back to face justice.`)
+		g.steps = []
+		later(g, { k: 'end', res: 'R4' })
+		return true
+	}
+	if (hasTrait(e.code, 'syndicate') && !t.codex.includes('j') && storyAt(g, e.loc).some((s) => s.code === T_.eugene) && !abductorHere(g, e.loc))
+		later(g, { k: 'tracesAsk', p: { kind: 'choose', inv: i.idx, title: 'Eugene Peel: his cultists are down. Parley with him (codex J)?', options: [{ id: 'yes', label: 'Parley with Eugene Peel (codex J)', code: T_.eugene }], then: 'tracesJ', optional: true } })
+	return false
+}
+/** Train Station: after you successfully investigate it, instead of discovering clues, you may bring out a Syndicate. */
+function tracesInvestigated(g: Game, i: Investigator, l: Location, extra: number): boolean {
+	if (l.code !== T_.station || !hasSyndicate(g)) return false
+	g.prompt = {
+		kind: 'choose', inv: i.idx, title: 'Train Station: instead of discovering clues…',
+		options: [
+			{ id: 'clues', label: 'Discover clues as usual' },
+			{ id: 'syndicate', label: 'Search the encounter deck and discard pile for a Syndicate enemy and spawn it here' },
+		],
+		then: 'tracesStation', data: 1 + extra,
+	}
+	return true
+}
+const hasSyndicate = (g: Game) => [...g.encDeck, ...g.encDiscard].some((c) => ENC[c]?.type === 'enemy' && hasTrait(c, 'syndicate'))
+function tracesAfterAttack(g: Game, e: Enemy, i: Investigator) {
+	// Abductor: after it attacks you, something abducts an Ally or Witness asset here; set it aside
+	if (e.code === T_.abductor) return void later(g, { k: 'tracesAbductorTakes', enemy: e.uid })
+	// Ambushing Shadow: lose 1 clue or discard 1 card at random
+	if (e.code === T_.ambushing && !isOut(i)) {
+		const opts: Option[] = [{ id: 'clue', label: 'Lose 1 clue', disabled: i.clues < 1 }, { id: 'card', label: 'Discard 1 card at random from your hand', disabled: !i.hand.length }]
+		if (opts.some((o) => !o.disabled)) later(g, { k: 'tracesAsk', p: { kind: 'choose', inv: i.idx, title: 'Ambushing Shadow: you must either', options: opts, then: 'tracesAmbush' } })
+	}
+	// Those Which Grasp: choose an asset you control; something abducts it
+	if (e.code === T_.grasp && !isOut(i)) {
+		const as = i.play.filter((c) => !PCARDS[c.code]?.permanent)
+		if (as.length) later(g, { k: 'tracesAsk', p: { kind: 'choose', inv: i.idx, title: 'Those Which Grasp: choose an asset you control — something abducts it', options: as.map((c) => ({ id: `p:${c.uid}`, label: nameOf(c.code), code: c.code })), then: 'tracesAbductPick' } })
+	}
+}
+/** Patrol and Hunter in the enemy phase. */
+function tracesHunters(g: Game) {
+	for (const e of g.enemies) {
+		if (e.engaged != null || e.exhausted || !e.loc) continue
+		const txt = card(e.code).text ?? ''
+		let goals: string[] = []
+		if (e.code === T_.shambler) {
+			const t = g.traces!
+			const most = Math.max(0, ...Object.values(t.beneath).map((p) => p.length))
+			if (most > 0) goals = Object.keys(t.beneath).filter((id) => t.beneath[id].length === most && loc(g, id))
+		} else if (e.code === T_.cleaner) goals = g.locs.filter((l) => l.clues > 0).map((l) => l.id)
+		else if (/Hunter\./.test(txt)) goals = active(g).map((x) => x.loc!).filter(Boolean)
+		if (!goals.length || goals.includes(e.loc)) continue
+		const d = distances(g, e.loc)
+		const goal = [...goals].filter((x) => d[x] != null).sort((a, b) => d[a] - d[b])[0]
+		if (!goal) continue
+		const back = distances(g, goal)
+		const step = connected(g, e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (step) {
+			e.loc = step
+			say(g, `${nameOf(e.code)} moves to ${tracesName(g, step)}.`)
+		}
+	}
+	engageAll(g)
+}
+/** Enemies drawn from the encounter deck (or the Leads deck): The Cleaner's spawn, Approaching Shadow, Crooked Cops. */
+function tracesEnemyDrawn(g: Game, i: Investigator, code: string) {
+	if (code === T_.cops) return copsOut(g, i)
+	if (code === T_.cleaner) {
+		const withClues = g.locs.filter((l) => isArkham(l.code) && l.clues > 0)
+		const empty = withClues.filter((l) => !active(g).some((x) => x.loc === l.id))
+		const at = (empty.length ? empty : withClues)[0]
+		if (!at) {
+			g.encDiscard.push(code)
+			return say(g, 'The Cleaner finds nothing to clean up (discarded).')
+		}
+		return void tracesSpawn(g, code, at.id)
+	}
+	// Approaching Shadow: a non-aloof enemy drawn spawns engaged with you and attacks
+	const aloof = /\bAloof\b/.test(card(code).text ?? '')
+	const shadowed = !aloof && [i, ...active(g).filter((x) => x !== i)].find((x) => x.threat.some((c) => c.code === T_.shadow))
+	if (shadowed) {
+		const sc = shadowed.threat.find((c) => c.code === T_.shadow)!
+		shadowed.threat = shadowed.threat.filter((c) => c !== sc)
+		g.encDiscard.push(T_.shadow)
+		say(g, `Approaching Shadow: ${nameOf(code)} falls on ${shadowed.name}!`)
+		const l = loc(g, shadowed.loc)
+		if (g.agenda.stage === 4 && l && isOtherworld(l.code) && hasTrait(code, 'syndicate') && shamblerOf(g)) return void tracesSpawn(g, code, l.id)
+		const e: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: shadowed.loc, keys: [] }
+		g.enemies.push(e)
+		now(g, { k: 'attack', enemy: e.uid, inv: shadowed.idx, exhaust: false, force: true })
+		engage(g, e, shadowed)
+		return
+	}
+	const l = loc(g, i.loc)
+	if (g.agenda.stage === 4 && l && isOtherworld(l.code) && hasTrait(code, 'syndicate') && shamblerOf(g)) return void tracesSpawn(g, code, l.id)
+	spawnEngaged(g, code, i)
+}
+function tracesTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const t = g.traces!
+	const name = nameOf(code)
+	const l = loc(g, i.loc)
+	switch (code) {
+		case T_.mystery:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'i', 4, 'treachery', name, { onFail: [{ k: 'tracesMystery', inv: i.idx }] }))
+			return true
+		case T_.square:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 1 + Math.min(3, i.clues), 'treachery', name, { onFail: [{ k: 'tracesLose', inv: i.idx, n: 3 }] }))
+			return true
+		case T_.rain: {
+			const free = g.locs.filter((x) => x.clues > 0 && !t.rain.includes(x.id))
+			if (!free.length) {
+				g.encDiscard.push(code)
+				surge()
+				return true
+			}
+			const at = heathNearest(g, i.loc, free.map((x) => x.id))
+			t.rain.push(at)
+			say(g, `Heavy Rain falls on ${tracesName(g, at)} (+1 shroud; only 1 clue at a time).`)
+			return true
+		}
+		case T_.heat:
+		case T_.shadow:
+			if (i.threat.some((c) => c.code === code)) {
+				g.encDiscard.push(code)
+				say(g, `${name}: limit 1 per investigator (discarded).`)
+				return true
+			}
+			i.threat.push(threatCard(g, code, i.idx))
+			say(g, `${name} goes into ${i.name}'s threat area.`)
+			return true
+		case T_.shoulder: {
+			g.encDiscard.push(code)
+			const allies = allyOrWitness(g, i.loc, false)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Over Your Shoulder (Peril): you must decide', options: [...allies.map((o) => ({ ...o, label: `Something abducts ${o.label}` })), { id: 'horror', label: 'Take 1 direct horror' }], then: 'tracesShoulder' }
+			return true
+		}
+		case T_.evidence:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'tracesEither', inv: i.idx, code }] }))
+			return true
+		case T_.lockedOut:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 3, 'treachery', name, { onFail: [{ k: 'tracesEither', inv: i.idx, code }] }))
+			return true
+		case T_.blight:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 4, 'treachery', name, { onFail: [{ k: 'tracesBlight', inv: i.idx }] }))
+			return true
+		case T_.lost:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'c', abductedAll(g).length, 'treachery', name, { onFail: [{ k: 'damage', inv: i.idx, dmg: 2, hor: 0, direct: false, src: name }] }))
+			return true
+		case T_.void:
+			g.encDiscard.push(code)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Hungry Void (Peril): you must decide', options: [{ id: 'hurt', label: 'Take 1 damage and 1 horror' }, { id: 'doom', label: 'Place 1 doom on the current agenda (it can advance)' }], then: 'tracesVoid' }
+			return true
+	}
+	void l
+	return false
+}
+/** Drawing Heat: after you leave a location with unengaged non-Elite enemies, they ready and follow you. */
+function tracesMoved(g: Game, i: Investigator, from: string | null, to: string) {
+	if (!from || from === to || !i.threat.some((c) => c.code === T_.heat)) return
+	for (const e of g.enemies.filter((e) => e.loc === from && e.engaged == null && !hasTrait(e.code, 'elite'))) {
+		e.exhausted = false
+		e.loc = to
+		say(g, `Drawing Heat: ${nameOf(e.code)} follows ${i.name}.`)
+	}
+}
+function tracesTurnStart(g: Game, i: Investigator) {
+	const t = g.traces!
+	const n = t.lose[i.idx] ?? 0
+	if (n) {
+		i.actions = Math.max(0, i.actions - n)
+		delete t.lose[i.idx]
+		say(g, `Locked Out: ${i.name} loses ${n} action${n > 1 ? 's' : ''}.`)
+	}
+}
+/** A location revealed: Ethereal Perch brings the other Otherworld locations. */
+function tracesRevealed(g: Game, l: Location) {
+	if (l.code === T_.perch) for (const c of OTHERWORLD) if (g.setAside.includes(c)) tracesPutLoc(g, c)
+}
+
+// ---------------------------------------------------------------- the end of phases and rounds
+function tracesInvEnds(g: Game) {
+	const steps: Step[] = []
+	for (const x of rotate(g)) {
+		const l = loc(g, x.loc)
+		if (!l?.revealed) continue
+		// French Hill: test Willpower (1 + its clues); fail: discard 1 card at random
+		if (l.code === T_.french) steps.push(testStep(g, x, 'w', 1 + l.clues, 'treachery', 'French Hill', { onFail: [{ k: 'tracesRandomDiscard', inv: x.idx }] }))
+		// Bone Pit: take 1 damage or 1 horror
+		if (l.code === T_.pit) steps.push({ k: 'tracesAsk', p: { kind: 'choose', inv: x.idx, title: 'Bone Pit: the ooze drags at you — take 1 damage or 1 horror', options: [{ id: 'd', label: 'Take 1 damage' }, { id: 'h', label: 'Take 1 horror' }], then: 'tracesPitHurt' } })
+	}
+	now(g, ...steps)
+}
+function tracesEnemyEnds(g: Game) {
+	const sh = shamblerOf(g)
+	const steps: Step[] = []
+	for (const e of [...g.enemies]) {
+		// the culprit: if the Shambler is at their location, 1 damage
+		if (g.traces!.culprit && e.code === CULPRITS[g.traces!.culprit].enemy && sh && sh.loc === e.loc) {
+			say(g, `The Shambler mauls ${nameOf(e.code)}.`)
+			steps.push({ k: 'tracesCulpritHurt', enemy: e.uid })
+		}
+		// The Cleaner: flip 1 clue at his location to its doom side, onto him
+		if (e.code === T_.cleaner && !e.exhausted) {
+			const l = loc(g, e.loc)
+			if (l && l.clues > 0) {
+				l.clues--
+				e.doom++
+				say(g, `The Cleaner tidies up ${nameOf(l.code)}: a clue becomes doom on him.`)
+				steps.push({ k: 'checkDoom' })
+			}
+		}
+		// the Abductor: something abducts an Ally or Witness asset here; set it aside
+		if (e.code === T_.abductor) steps.push({ k: 'tracesAbductorTakes', enemy: e.uid })
+	}
+	now(g, ...steps)
+}
+function tracesRoundEnds(g: Game) {
+	const t = g.traces!
+	t.used = t.used.filter((u) => !u.endsWith('@round'))
+	// Heavy Rain: discard at the end of the round
+	if (t.rain.length) {
+		for (const _ of t.rain) g.encDiscard.push(T_.rain)
+		t.rain = []
+		say(g, 'The rain lets up.')
+	}
+	// Ethereal Perch: place clues up to its clue value
+	const perch = tracesAt(g, T_.perch)
+	if (perch?.revealed) perch.clues = Math.max(perch.clues, clueValue(g, perch.code))
+	// acts 1 and 2: no Witness in play and an empty Leads deck — everyone is defeated
+	if ((g.act.stage === 1 || g.act.stage === 2) && !witnessesInPlay(g).length && !t.leads.length) {
+		const a = actCard(g)
+		notice(g, { kind: 'notice', style: 'act', title: a.name, code: a.code, text: 'There are no Witnesses in play and the Leads deck is empty: the trail has gone cold. Each surviving investigator is defeated.' })
+		for (const x of active(g)) {
+			x.defeated = true
+			say(g, `${x.name} is defeated: the trail has gone cold.`)
+		}
+		g.steps = []
+		return later(g, { k: 'end', res: 'no_resolution' })
+	}
+	// act 4a: the Shambler in the victory display and the culprit at an Arkham location
+	const c = culpritOf(g)
+	if (g.act.stage === 4 && t.culprit && g.victory.includes(T_.shambler) && c && isArkham(loc(g, c.loc)?.code ?? '')) {
+		const a = actCard(g)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.back) })
+		g.steps = []
+		later(g, { k: 'end', res: CULPRITS[t.culprit].res })
+	}
+}
+function tracesEnding(g: Game, res: string) {
+	const t = g.traces!
+	const log = [...t.notes]
+	const chain: string[] = []
+	let pool = 0
+	if (res === 'no_resolution' || !['R1', 'R2', 'R3', 'R4'].includes(res)) {
+		res = 'no_resolution'
+		chain.push(res)
+		log.push('The investigators failed to solve the case.', '#failed_to_solve_the_case', 'The investigators lose.')
+	} else {
+		chain.push(res, 'R5')
+		log.push(
+			{ R1: 'The investigators saved Lina Husserl.', R2: 'The investigators stopped Eugene Peel.', R3: 'The investigators stopped Albrecht Husserl.', R4: 'The culprit is still at large.' }[res]!,
+			`#${{ R1: 'saved_lina_husserl', R2: 'stopped_eugene_peel', R3: 'stopped_albrecht_husserl', R4: 'the_culprit_is_still_at_large' }[res]}`,
+		)
+		pool = g.victory.filter((c) => TTN_STORY.includes(c)).length
+		const aziza = g.invs.find((x) => !x.defeated && x.play.some((c) => c.code === T_.aziza))
+		if (aziza) log.push(`Aziza Steer was under ${aziza.name}’s control: the investigators earn Aziza Steer (Hardboiled).`, '#aziza_reward')
+	}
+	for (const c of t.lost) log.push(`${nameOf(c)} was left behind in the Otherworld.`)
+	g.over = { resolution: res, xp: 0, trauma: {}, bonusXp: 0, bonusPool: pool, log, chain }
+	g.prompt = null
+	g.steps = []
+	return res
+}
+
+// ---------------------------------------------------------------- the scenario's steps
+function tracesStep(g: Game, s: Step) {
+	const t = g.traces!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'tracesAsk':
+			if (s.p.kind === 'choose' && !s.p.options.length) return
+			if (s.p.kind === 'choose' && 'inv' in s.p && isOut(g.invs[s.p.inv]) && !s.p.optional) return
+			g.prompt = s.p
+			return
+		case 'tracesDoom':
+			return tracesDoom(g)
+		case 'tracesInvEnds':
+			return tracesInvEnds(g)
+		case 'tracesEnemyEnds':
+			return tracesEnemyEnds(g)
+		case 'tracesRoundEnds':
+			return tracesRoundEnds(g)
+		case 'tracesSealed':
+			return tracesSealed(g)
+		case 'tracesInterlude':
+			return tracesInterlude(g)
+		case 'tracesCodex':
+			if (i) tracesCodex(g, i, s.x)
+			return
+		case 'tracesWitnessTest':
+			if (!i) return
+			if (s.choice === '1') {
+				i.clues--
+				say(g, `${i.name} spends 1 clue.`)
+			}
+			return now(g, tracesWitnessTest(g, i, s.data, Number(s.choice)))
+		case 'tracesAfterParley': {
+			// Crooked Cops: after an investigator parleys, they move directly to that investigator's location
+			if (!i || isOut(i)) return
+			for (const e of g.enemies.filter((e) => e.code === T_.cops && e.loc !== i.loc)) {
+				e.loc = i.loc
+				e.engaged = null
+				say(g, 'The Crooked Cops turn up — they’ve been following you.')
+			}
+			return engageAll(g)
+		}
+		case 'tracesTammAsk': {
+			const tamm = t.story.find((x) => x.code === T_.tamm)
+			const rich = active(g).filter((x) => x.loc === tamm?.loc && x.resources >= 4)
+			if (!rich.length) return say(g, 'No one here can pay Charles Tamm (codex D may be triggered again).')
+			g.prompt = { kind: 'choose', inv: s.inv, title: 'Charles Tamm: “Well? Do we have a deal?” — who spends 4 resources?', options: rich.map((x) => ({ id: String(x.idx), label: `${x.name} (${x.resources} resources)`, code: x.code })), then: 'tracesTammPay', optional: true }
+			return
+		}
+		case 'tracesTammPay': {
+			if (s.choice === 'skip') return say(g, 'Charles Tamm shrugs (codex D may be triggered again).')
+			const x = g.invs[Number(s.choice)]
+			if (!x || x.resources < 4) return
+			x.resources -= 4
+			say(g, `${x.name} pays Charles Tamm 4 resources: he turns in early tonight.`)
+			t.codex.push('d')
+			return storyToVictory(g, T_.tamm)
+		}
+		case 'tracesYangTest': {
+			const x = g.invs[Number(s.choice)]
+			if (!x) return
+			return now(g, testStep(g, x, 'i', 3, 'other', 'Convince Vicar Yang', { parley: true, onWin: [{ k: 'tracesYangWin', inv: x.idx }], onFail: [{ k: 'say', text: 'The vicar will need more convincing (codex G may be triggered again).' }] }))
+		}
+		case 'tracesYangWin':
+			if (t.codex.includes('g')) return
+			tracesStory(g, 'codex_g_success', T_.yang, storyTitle('check_codex_g_first_time'))
+			t.codex.push('g')
+			tracesPutLoc(g, T_.estate)
+			return storyToVictory(g, T_.yang)
+		case 'tracesJ':
+			if (s.choice !== 'yes' || !i || t.codex.includes('j')) return
+			say(g, `${i.name} parleys with Eugene Peel.`)
+			now(g, { k: 'tracesAfterParley', inv: i.idx })
+			return tracesCodex(g, i, 'j')
+		case 'tracesSpawnAt':
+			return void tracesSpawn(g, s.data, s.choice)
+		case 'tracesNotes': {
+			const l = loc(g, s.choice)
+			if (!l) return
+			const k = Math.min(players(g), clueValue(g, l.code) - l.clues)
+			l.clues += Math.max(0, k)
+			return say(g, `${i?.name ?? 'You'} study Aziza’s notes: ${k} clue${k === 1 ? '' : 's'} on ${nameOf(l.code)}.`)
+		}
+		case 'tracesNews': {
+			const l = tracesAt(g, T_.advertiser)
+			if (!l || t.flipped.includes(T_.advertiser)) return
+			notice(g, { kind: 'notice', style: 'story', title: nameOf(T_.advertiser + 'b'), code: T_.advertiser + 'b', text: strip(card(T_.advertiser + 'b').text) })
+			t.flipped.push(T_.advertiser)
+			if (!t.flags.includes('found_bribe')) {
+				t.flags.push('found_bribe')
+				t.notes.push('The investigators found record of Matilde’s bribe.')
+			}
+			return say(g, 'Yesterday’s News: you found record of Matilde’s bribe.')
+		}
+		case 'tracesBlackjack': {
+			const left = (s.left as number[]).filter((n) => g.invs[n] && !isOut(g.invs[n]) && g.invs[n].resources >= 2)
+			if (!left.length) return say(g, 'The tables at the Tick-Tock Club go quiet.')
+			const x = g.invs[left[0]]
+			g.prompt = { kind: 'choose', inv: x.idx, title: `Tick-Tock Club: ${x.name}, spend 2 resources to play blackjack?`, text: 'Reveal chaos tokens one at a time until you stop: each symbol counts 5, the auto-fail 10, the elder sign 1 or 11, numbers by their value without the sign. 18 or less: +3 resources · 19: +4 · 20: +5 · 21: +8 · 22 or more: bust.', options: [{ id: 'play', label: 'Play (2 resources)' }], then: 'tracesDeal', optional: true, data: left.slice(1) }
+			return
+		}
+		case 'tracesDeal': {
+			if (i && s.choice === 'play') {
+				i.resources -= 2
+				now(g, { k: 'tracesHit21', inv: i.idx, tokens: [] })
+			}
+			return later(g, { k: 'tracesBlackjack', left: s.data })
+		}
+		case 'tracesHit21': {
+			if (!i) return
+			const toks = [...(s.tokens as string[]), g.bag[pick(g.bag.length, rng(g))]]
+			const total = blackjackTotal(toks)
+			say(g, `${i.name} draws ${toks[toks.length - 1].replace('_', ' ')}: ${total}.`)
+			if (total > 21 || total === 21) return now(g, { k: 'tracesStand', inv: i.idx, tokens: toks })
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Blackjack: ${total} (${toks.map((x) => x.replace('_', ' ')).join(', ')})`, options: [{ id: 'hit', label: 'Draw another token' }, { id: 'stand', label: `Stop at ${total}` }], then: 'tracesHitOrStand', data: toks }
+			return
+		}
+		case 'tracesHitOrStand':
+			return now(g, { k: s.choice === 'hit' ? 'tracesHit21' : 'tracesStand', inv: s.inv, tokens: s.data })
+		case 'tracesStand': {
+			if (!i) return
+			const total = blackjackTotal(s.tokens)
+			const win = total > 21 ? 0 : total === 21 ? 8 : total === 20 ? 5 : total === 19 ? 4 : 3
+			i.resources += win
+			return say(g, total > 21 ? `${i.name} busts with ${total}.` : `${i.name} stops at ${total} and wins ${win} resources.`)
+		}
+		case 'tracesPortalTo': {
+			if (!i) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The Portal: the way back costs you…', options: [{ id: 'h', label: 'Take 1 direct horror' }, { id: 'd', label: 'Take 1 direct damage' }], then: 'tracesPortalPay', data: s.choice }
+			return
+		}
+		case 'tracesPortalPay':
+			if (!i) return
+			now(g, { k: 'damage', inv: i.idx, dmg: s.choice === 'd' ? 1 : 0, hor: s.choice === 'h' ? 1 : 0, direct: true, src: 'The Portal' })
+			return moveTo(g, i, s.data)
+		case 'tracesRescueMore': {
+			const l = loc(g, i?.loc ?? null)
+			if (s.choice !== 'yes' || !i || !l || i.clues < 2) return
+			i.clues -= 2
+			return rescue(g, i, t.beneath[l.id] ?? [])
+		}
+		case 'tracesPit': {
+			const l = loc(g, i?.loc ?? null)
+			if (!i || !l) return
+			let n = Number(s.choice)
+			let need = n
+			for (const x of [i, ...active(g).filter((x) => x.loc === l.id && x !== i)]) {
+				const k = Math.min(need, x.clues)
+				x.clues -= k
+				need -= k
+			}
+			n -= need
+			const portal = tracesAt(g, T_.portal)
+			const pile = t.beneath[l.id] ?? []
+			if (!portal) return
+			t.beneath[portal.id] ??= []
+			for (let k = 0; k < n && pile.length; k++) t.beneath[portal.id].push(...pile.splice(pick(pile.length, rng(g)), 1))
+			return say(g, `The investigators pull ${n} from the pit: beneath The Portal now ${t.beneath[portal.id].length}.`)
+		}
+		case 'tracesAziza': {
+			const x = g.invs[Number(s.choice)]
+			if (!x) return
+			const ip = inPlay(g, { uid: g.uid++, code: T_.aziza }, x.idx)
+			x.play.push(ip)
+			say(g, `Aziza Steer is back — under ${x.name}'s control.`)
+			return ensureAssetSlots(g, x, ip)
+		}
+		case 'tracesAbductorAside': {
+			const e = enemy(g, s.enemy)
+			if (e) abductorAside(g, e)
+			return
+		}
+		case 'tracesAbductorTakes': {
+			const e = enemy(g, s.enemy)
+			if (!e) return
+			const opts = allyOrWitness(g, e.loc)
+			if (opts.length > 1) now(g, { k: 'tracesAsk', p: { kind: 'choose', inv: g.lead, title: 'The Abductor: something abducts an Ally or Witness asset here — which?', options: opts, then: 'tracesAbductPick' } })
+			else if (opts.length) abductPicked(g, opts[0].id)
+			abductorAside(g, e)
+			return
+		}
+		case 'tracesAbductPick':
+			return abductPicked(g, s.choice)
+		case 'tracesElder': {
+			if (!i) return
+			if (s.hard) {
+				const opts = allyOrWitness(g, null)
+				if (!opts.length) return
+				if (opts.length === 1) return abductPicked(g, opts[0].id)
+				g.prompt = { kind: 'choose', inv: i.idx, title: 'Elder thing: choose an Ally or Witness asset — something abducts it', options: opts, then: 'tracesAbductPick' }
+				return
+			}
+			const ws = witnessesInPlay(g)
+			if (!ws.length) return
+			if (ws.length === 1) return storyHurt(g, ws[0].code, 0, 1)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Elder thing: deal 1 horror to a Witness asset', options: ws.map((w) => ({ id: w.code, label: nameOf(w.code), code: w.code })), then: 'tracesWitnessHorror' }
+			return
+		}
+		case 'tracesWitnessHorror':
+			return storyHurt(g, s.choice, 0, 1)
+		case 'tracesCulpritParley':
+			if (i) tracesCulpritParley(g, i, s.enemy)
+			return
+		case 'tracesCulpritWho': {
+			const x = g.invs[Number(s.choice)]
+			const e = enemy(g, s.data)
+			if (!x || !e) return
+			const max = Math.min(4, active(g).filter((y) => y.loc === e.loc).reduce((n, y) => n + y.clues, 0))
+			if (!max) return now(g, { k: 'tracesCulpritTest', inv: x.idx, enemy: e.uid, n: 0 })
+			g.prompt = { kind: 'choose', inv: x.idx, title: `${nameOf(e.code)}: spend clues as a group to make the test easier?`, options: [0, 1, 2, 3, 4].filter((n) => n <= max).map((n) => ({ id: String(n), label: n ? `Spend ${n} clue${n > 1 ? 's' : ''} (difficulty ${4 - n})` : 'Spend none (difficulty 4)' })), then: 'tracesCulpritClues', data: e.uid }
+			return
+		}
+		case 'tracesCulpritClues': {
+			const e = enemy(g, s.data)
+			if (!i || !e) return
+			let need = Number(s.choice)
+			for (const y of [i, ...active(g).filter((y) => y.loc === e.loc && y !== i)]) {
+				const k = Math.min(need, y.clues)
+				y.clues -= k
+				need -= k
+			}
+			return now(g, { k: 'tracesCulpritTest', inv: i.idx, enemy: e.uid, n: Number(s.choice) - need })
+		}
+		case 'tracesCulpritTest': {
+			const e = enemy(g, s.enemy)
+			if (!i || !e || !t.culprit) return
+			const c = CULPRITS[t.culprit]
+			return now(g, testStep(g, i, c.skill, 4 - s.n, 'other', nameOf(e.code + 'b'), { parley: true, onWin: [{ k: 'tracesCulpritWin', inv: i.idx, enemy: e.uid }], onFail: [{ k: 'tracesCulpritFail', inv: i.idx, enemy: e.uid }] }))
+		}
+		case 'tracesCulpritWin': {
+			const e = enemy(g, s.enemy)
+			if (!e) return
+			const portal = tracesAt(g, T_.portal)
+			if (portal && e.loc !== portal.id) return culpritAway(g, e, portal.id)
+			const opts = g.locs.filter((l) => isArkham(l.code))
+			g.prompt = { kind: 'choose', inv: s.inv, title: `${nameOf(e.code)} comes with you: move them to which Arkham location?`, options: tLocOpts(g, opts), then: 'tracesCulpritTo', data: e.uid }
+			return
+		}
+		case 'tracesCulpritTo': {
+			const e = enemy(g, s.data)
+			if (e) culpritAway(g, e, s.choice)
+			return
+		}
+		case 'tracesCulpritFail': {
+			const e = enemy(g, s.enemy)
+			if (!e || !i) return
+			const sh = shamblerOf(g)
+			now(g, { k: 'tracesCulpritBack', enemy: e.uid })
+			now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+			void sh
+			return
+		}
+		case 'tracesCulpritBack': {
+			const e = enemy(g, s.enemy)
+			const sh = shamblerOf(g)
+			if (!e) return
+			e.engaged = null
+			if (sh?.loc) culpritAway(g, e, sh.loc)
+			return
+		}
+		case 'tracesCulpritHurt': {
+			const e = enemy(g, s.enemy)
+			if (!e) return
+			e.damage++
+			if (e.damage >= enemyHp(g, e)) {
+				say(g, `${nameOf(e.code)} is defeated!`)
+				tracesDefeated(g, g.invs[g.lead], e)
+			}
+			return
+		}
+		case 'tracesStation': {
+			if (!i) return
+			if (s.choice !== 'syndicate') return discover(g, i, s.data)
+			const c = [...g.encDeck, ...g.encDiscard].find((c) => ENC[c]?.type === 'enemy' && hasTrait(c, 'syndicate'))
+			if (!c) return
+			if (g.encDeck.includes(c)) take(g.encDeck, c)
+			else take(g.encDiscard, c)
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			return void tracesSpawn(g, c, i.loc!)
+		}
+		case 'tracesMystery': {
+			if (!i) return
+			const here = loc(g, i.loc)
+			const by = g.test?.by ?? 1
+			const dest = g.locs.filter((l) => l.revealed && hasTrait(l.code, 'crime scene') && l.id !== here?.id && !active(g).some((x) => x.loc === l.id))
+			const n = Math.min(by, here?.clues ?? 0)
+			if (!n || !dest.length) return now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 2, direct: false, src: 'The Mystery Deepens' })
+			if (dest.length === 1) return now(g, { k: 'tracesMysteryTo', inv: i.idx, choice: dest[0].id, data: n })
+			g.prompt = { kind: 'choose', inv: i.idx, title: `The Mystery Deepens: move ${n} clue${n > 1 ? 's' : ''} from here to which Crime Scene?`, options: tLocOpts(g, dest), then: 'tracesMysteryTo', data: n }
+			return
+		}
+		case 'tracesMysteryTo': {
+			const here = loc(g, i?.loc ?? null)
+			const to = loc(g, s.choice)
+			if (!here || !to) return
+			const n = Math.min(s.data, here.clues)
+			here.clues -= n
+			to.clues += n
+			return say(g, `The Mystery Deepens: ${n} clue${n > 1 ? 's' : ''} move to ${nameOf(to.code)}.`)
+		}
+		case 'tracesLose':
+			if (!i) return
+			i.resources = Math.max(0, i.resources - s.n)
+			return say(g, `${i.name} loses ${s.n} resources.`)
+		case 'tracesEither': {
+			if (!i) return
+			const ev = s.code === T_.evidence
+			const allies = allyOrWitness(g, i.loc, false)
+			const opts: Option[] = [
+				ev ? { id: 'card', label: 'Discard 1 card at random from your hand', disabled: !i.hand.length } : { id: 'action', label: 'Lose 1 action' },
+				...allies.map((o) => ({ ...o, label: `${o.label} takes 1 ${ev ? 'horror' : 'damage'}` })),
+			]
+			if (!opts.some((o) => !o.disabled)) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(s.code)}: you must either`, options: opts, then: 'tracesEitherPick', data: s.code }
+			return
+		}
+		case 'tracesEitherPick': {
+			if (!i) return
+			if (s.choice === 'card') return now(g, { k: 'tracesRandomDiscard', inv: i.idx })
+			if (s.choice === 'action') {
+				if (g.active === i.idx && g.phase === 'investigation') i.actions = Math.max(0, i.actions - 1)
+				else t.lose[i.idx] = (t.lose[i.idx] ?? 0) + 1
+				return say(g, `${i.name} loses 1 action.`)
+			}
+			const uid = Number(String(s.choice).slice(2))
+			const x = g.invs.find((x) => x.play.some((c) => c.uid === uid))
+			const c = x?.play.find((c) => c.uid === uid)
+			if (!x || !c) return
+			const hor = s.data === T_.evidence
+			if (hor) c.horror++
+			else c.damage++
+			const so = soakOf(c.code)
+			say(g, `${nameOf(c.code)} takes 1 ${hor ? 'horror' : 'damage'}.`)
+			if ((so.hp && c.damage >= so.hp) || (so.san && c.horror >= so.san)) {
+				say(g, `${nameOf(c.code)} is defeated.`)
+				discardInPlay(g, x, c)
+			}
+			return
+		}
+		case 'tracesRandomDiscard': {
+			if (!i || !i.hand.length) return
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			say(g, `${i.name} discards ${nameOf(c.code)} at random.`)
+			return discardFromHand(g, i, c)
+		}
+		case 'tracesPitHurt':
+			if (!i) return
+			return now(g, { k: 'damage', inv: i.idx, dmg: s.choice === 'd' ? 1 : 0, hor: s.choice === 'h' ? 1 : 0, direct: false, src: 'Bone Pit' })
+		case 'tracesShoulder':
+			if (!i) return
+			if (s.choice === 'horror') return now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: 'Over Your Shoulder' })
+			return abductPicked(g, s.choice)
+		case 'tracesBlight': {
+			if (!i) return
+			const as = i.play.filter((c) => !PCARDS[c.code]?.permanent)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Aethereal Blight: you must either', options: [...as.map((c) => ({ id: `p:${c.uid}`, label: `Discard ${nameOf(c.code)}`, code: c.code })), { id: 'top', label: 'Remove the top 2 cards of your deck from the game', disabled: !i.deck.length }], then: 'tracesBlightPick' }
+			if (!g.prompt.options.some((o) => !o.disabled)) g.prompt = null
+			return
+		}
+		case 'tracesBlightPick': {
+			if (!i) return
+			if (s.choice === 'top') {
+				const top = i.deck.splice(0, 2)
+				const weak = top.filter((c) => PCARDS[c.code]?.subtype)
+				if (weak.length) i.deck = shuffle([...i.deck, ...weak], rng(g))
+				return say(g, `Aethereal Blight: ${top.filter((c) => !weak.includes(c)).map((c) => nameOf(c.code)).join(' and ') || 'nothing'} removed from the game.`)
+			}
+			const c = i.play.find((x) => x.uid === Number(String(s.choice).slice(2)))
+			if (c) discardInPlay(g, i, c)
+			return
+		}
+		case 'tracesVoid':
+			if (!i) return
+			if (s.choice === 'hurt') return now(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 1, direct: false, src: 'Hungry Void' })
+			g.agenda.doom++
+			say(g, 'Hungry Void: 1 doom is placed on the agenda.')
+			return now(g, { k: 'tracesDoom' }, { k: 'checkDoom' })
+		case 'tracesAmbush':
+			if (!i) return
+			if (s.choice === 'clue') {
+				i.clues = Math.max(0, i.clues - 1)
+				return say(g, `${i.name} loses 1 clue.`)
+			}
+			return now(g, { k: 'tracesRandomDiscard', inv: i.idx })
+		case 'tracesBruiser': {
+			// Bruiser: damage it deals must be assigned to Ally assets, if able
+			if (!i || isOut(i)) return
+			let d = s.dmg as number
+			for (const c of i.play.filter((c) => hasTrait(c.code, 'ally'))) {
+				const room = (soakOf(c.code).hp ?? 0) - c.damage
+				const k = Math.min(room, d)
+				if (k <= 0) continue
+				c.damage += k
+				d -= k
+				say(g, `${nameOf(c.code)} takes ${k} damage from the Bruiser.`)
+				if (c.damage >= (soakOf(c.code).hp ?? 0)) {
+					say(g, `${nameOf(c.code)} is defeated.`)
+					discardInPlay(g, i, c)
+				}
+			}
+			return now(g, { k: 'damage', inv: i.idx, dmg: d, hor: s.hor, direct: false, src: 'Bruiser' })
+		}
+		case 'tracesThreatTest': {
+			if (!i) return
+			return now(g, testStep(g, i, s.choice as Skill, 4, 'treachery', 'Drawing Heat', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: s.data }] }))
+		}
+		case 'tracesWhy':
+			if (s.choice === 'yes') tracesWhy(g)
+			return
+	}
+}
+/** Blackjack at the Tick-Tock Club: symbols 5, auto-fail 10, numbers without the sign, the elder sign 1 or 11. */
+export function blackjackTotal(toks: string[]) {
+	let total = 0
+	let signs = 0
+	for (const x of toks) {
+		if (['skull', 'cultist', 'tablet', 'elder_thing'].includes(x)) total += 5
+		else if (x === 'auto_fail') total += 10
+		else if (x === 'elder_sign') (total += 1), signs++
+		else total += Math.abs(Number(x)) || 0
+	}
+	while (signs-- > 0 && total + 10 <= 21) total += 10
+	return total
 }

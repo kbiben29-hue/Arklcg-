@@ -2,6 +2,7 @@
 import playerRaw from './player.json'
 import ticRaw from './tic.json'
 import fhvRaw from './fhv.json'
+import ttnRaw from './ttn.json'
 
 export type Cls = 'guardian' | 'seeker' | 'rogue' | 'mystic' | 'survivor' | 'neutral' | 'mythos'
 export type Skill = 'w' | 'i' | 'c' | 'a'
@@ -130,13 +131,14 @@ interface CampaignData {
 }
 const T = ticRaw as unknown as CampaignData & { rules: Record<string, string> }
 const F = fhvRaw as unknown as CampaignData & { rules: Record<string, Story> }
+const TT = ttnRaw as unknown as CampaignData
 
 export const PACKS = P.packs
 export const PLAYER: PCard[] = P.cards
 export const PCARDS: Record<string, PCard> = Object.fromEntries(PLAYER.map((c) => [c.code, c]))
 // let any printing's code find the card
 for (const c of PLAYER) for (const a of c.alt ?? []) if (!PCARDS[a]) PCARDS[a] = c
-export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards }
+export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards, ...TT.cards }
 /** Hemlock Vale story assets the campaign adds to decks (The First Evening: Worry Rock, Helen Peters; the heirlooms;
  * The Longest Night: Ajax, Dr. Rosa Marquez): playable like player cards, but never in the deckbuilding pool. */
 export const STORY_DECK = ['10703', '10713', '10714', '10715', '10642', '10702']
@@ -152,6 +154,15 @@ for (const code of TIC_STORY) {
 	if (!e || PCARDS[code]) continue
 	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tic', qty: 1, cost: e.cost ?? null, slot: code === '07082' ? undefined : e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
 }
+/** Traces to Nowhere story assets: the Suspects and Witnesses (they stand at locations; nobody controls them), Aziza
+ * Steer (Has a Bone to Pick: an ally once she is rescued) and the reward Aziza Steer (Hardboiled). Hidden: never in the
+ * deckbuilding pool. */
+export const TTN_STORY = ['73013', '73014', '73015', '73016', '73017', '73018', '73034', '73035', '73036', '73037', '73049', '73059']
+for (const code of TTN_STORY) {
+	const e = TT.cards[code]
+	if (!e || PCARDS[code]) continue
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'ttn', qty: 1, cost: e.cost ?? null, slot: e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
+}
 /** The Hemlock Curse (Day of Rain): a skill weakness the campaign adds to decks (Dawn of the Second Day). */
 export const HEMLOCK_CURSE = '10685'
 {
@@ -159,13 +170,15 @@ export const HEMLOCK_CURSE = '10685'
 	if (e && !PCARDS[HEMLOCK_CURSE])
 		PCARDS[HEMLOCK_CURSE] = { code: HEMLOCK_CURSE, name: e.name, sub: e.sub, type: 'skill', cls: 'neutral', pack: 'fhvc', qty: 1, cost: null, traits: e.traits, text: e.text, icons: e.icons, hidden: 1, subtype: 'weakness', story: 'deck' }
 }
-export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios }
+export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios, ...TT.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules
 export const PROLOGUE = T.prologue
 
 /** The Feast of Hemlock Vale: chaos bags, campaign rules (codex, residents, day and night…) and prologue. */
 export const FHV = { bags: F.bags, rules: F.rules, prologue: F.prologue }
+/** Traces to Nowhere: the chaos bag for each difficulty (the guide's choose_difficulty step) and the intro. */
+export const TTN_GUIDE = { bags: TT.bags, intro: TT.prologue }
 
 const GUIDE_TEXT = (scenario: string, id: string) => F.scenarios[scenario]?.story[id]?.text
 /** The rules to show for a scenario (Intro and Menu → Scenario rules). */
@@ -280,6 +293,15 @@ export function scenarioRules(scenario: string): Story[] {
 			{ title: 'Keys', text: 'Five streets get a random facedown key when they are revealed; the black key waits at the hideout where Agent Harper was held. Take a key from a location with no clues (free). Keys open the flashbacks: 2 at Innsmouth Square (V), 5 at The Little Bookshop (VI), all 7 at Sawbone Alley (VII), the black key at Innsmouth Jail (VIII).' },
 			{ title: 'Getting Out', text: 'Get to the Railroad Station in the far west and resign there. Every street has a Parley to clear a barrier; the act clears one for 1 per investigator + 1 clues. The tide rises with every agenda, and ending your turn in a fully flooded street hurts. When the last agenda falls, Innsmouth is swallowed by the sea.' },
 		] as Story[]).filter((x) => !!x?.text)
+	if (scenario === 'traces_to_nowhere')
+		return ([
+			{ title: 'Investigator Setup', text: 'A side story (standalone). Each investigator begins at Steer’s Office. Aziza Steer has been abducted: her card waits facedown beneath the scenario reference card.' },
+			{ title: story.abducted_rule?.title ?? 'Abducted', text: [story.abducted_rule?.text, story.something_abducts_rule?.text, story.rescued_rule?.text].filter(Boolean).join('\n\n') },
+			{ title: 'The Leads Deck', text: 'The four Witnesses and the top encounter cards (2, or 3 with 3–4 investigators) make the Leads deck. At Steer’s Office the investigators there may spend 1 clue per investigator, as a group (⚡), to draw its top card. A Witness or Suspect comes into play where their card says; anything else resolves as an encounter card.' },
+			{ title: 'Witnesses, Suspects and the Codex', text: 'Witnesses and Suspects are story assets with Parley abilities (tap their chip on the map). Each Parley reads a codex entry (A–J): A, B and C seal a chaos token on the scenario reference card — the first seal advances act 1, the second act 2, whose back picks the Suspects by the two tokens sealed. The Suspects’ entries lead to the culprit, and to Interlude: The Culprit.' },
+			{ title: 'The Otherworld', text: 'In the interlude everyone is pulled down into Bone Pit, the Abductor turns into the Dimensional Shambler, and the culprit climbs out of the pit. The abducted cards lie beneath Bone Pit (spend clues there to move them beneath The Portal, where they can be rescued) and the Shambler carries one per investigator. Defeat the Shambler and bring the culprit back to an Arkham location (their Parley) — anyone still abducted is left behind.' },
+			{ title: 'Location Placement', text: 'The guide has no diagram for Arkham, so this table lays the locations out from the cards (a guess): Steer’s Office in the middle, Merchant District and the Advertiser to the north-west, French Hill to the north-east, South Church and the Historical Society below. The Otherworld is a triangle of its own; The Portal and the Black Door are the ways between.' },
+		] as Story[]).filter((x) => !!x?.text)
 	if (scenario === 'the_vanishing_of_elina_harper')
 		return ([
 			{ title: 'Investigator Setup', text: 'Five weeks earlier, in Innsmouth. Each investigator begins at Innsmouth Square, with damage and horror equal to their trauma. Each investigator may now spend the experience under “Unspent Experience”: upgrade your deck in the deck builder before you start this scenario — the table uses the decks saved there.' },
@@ -292,10 +314,11 @@ export function scenarioRules(scenario: string): Story[] {
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }
 
-export type CampaignId = 'tic' | 'fhv'
-export const CAMPAIGNS: Record<CampaignId, { name: string; first: string; art: string }> = {
+export type CampaignId = 'tic' | 'fhv' | 'ttn'
+export const CAMPAIGNS: Record<CampaignId, { name: string; first: string; art: string; standalone?: boolean }> = {
 	tic: { name: 'The Innsmouth Conspiracy', first: 'the_pit_of_despair', art: '07042' },
 	fhv: { name: 'The Feast of Hemlock Vale', first: 'fhv_prologue', art: '10706a' },
+	ttn: { name: 'Traces to Nowhere', first: 'traces_to_nowhere', art: '73008', standalone: true },
 }
 
 export const INVESTIGATORS = PLAYER.filter((c) => c.type === 'investigator' && !c.hidden)

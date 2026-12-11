@@ -80,6 +80,14 @@ import {
 	DEEP,
 	deepOpen,
 	barriersAround,
+	TRACES,
+	TRACES_CODEX,
+	CULPRITS,
+	abductedAll,
+	isOtherworld,
+	storyAt,
+	tracesLocked,
+	TRACES_WITNESSES,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -87,10 +95,10 @@ import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './ico
 import { useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
-import { addTrauma, loadTicLog, loadValeLog, saveTicLog, saveValeLog, type TicLog } from '../store'
+import { addTrauma, loadTicLog, loadValeLog, saveTicLog, saveTtnPlay, saveValeLog, type TicLog } from '../store'
 
 type Act = (it: Intent) => void
-type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | null
+type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | null
 
 export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void }) {
 	const p = g.prompt
@@ -174,7 +182,8 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.elina && <TownFog thick={g.elina.fog} />}
 			{g.deep && <TownFog thick={0} />}
 			{g.deep && <FloodTide stage={g.agenda.stage} />}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -287,6 +296,20 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 							<span style={{ fontSize: 13 }} title="Objective: get to the Railroad Station (far west) and resign there">
 								<span style={{ color: '#8c8' }}>◉</span> {have} · ⇠ Railroad Station{g.invs.some((i) => i.resigned) ? ` · ${g.invs.filter((i) => i.resigned).length} escaped` : ''}
 							</span>
+						) : g.traces ? (
+							<span style={{ fontSize: 13 }}>
+								{g.act.stage <= 2 ? (
+									<span title="Follow up on your leads: each Witness's codex A, B or C seals a token">
+										<span style={{ color: '#8c8' }}>◉</span> {have} · {g.traces.leads.length} leads · seal {g.traces.sealed.length + 1}
+									</span>
+								) : g.act.stage === 3 ? (
+									<span className="muted">Hunt down the Suspects</span>
+								) : (
+									<span title="Defeat the Dimensional Shambler, then bring the culprit to an Arkham location">
+										{g.victory.includes(TRACES.shambler) ? '✓' : '○'} Shambler · {tracesCulpritHome(g) ? '✓' : '○'} to Arkham
+									</span>
+								)}
+							</span>
 						) : g.elina ? (
 							<span style={{ fontSize: 13 }}>
 								{g.act.stage === 1 ? (
@@ -347,6 +370,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.vale && <DayMarker g={g} left={center + 226} onPursuit={onPursuit} />}
 			{g.elina && <HarperMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.deep && <DeepMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.depths && (
 				<div className="frame" style={{ left: center + 226, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
 					<div className="title" style={{ color: '#8cc' }}>
@@ -549,7 +573,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep
+	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.traces
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const W = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
 	const H = W * ratio
@@ -854,6 +878,17 @@ function LocTile({
 					{beneathCount(g, l.id)}
 				</div>
 			)}
+			{g.traces && (g.traces.beneath[l.id]?.length ?? 0) > 0 && (
+				<div className="beneath" style={{ right: 'auto', left: W * 0.3, bottom: 'auto', top: 4 }} title={`${g.traces.beneath[l.id].length} abducted card${g.traces.beneath[l.id].length > 1 ? 's' : ''} facedown beneath this location`}>
+					<span className="back" />
+					{g.traces.beneath[l.id].length}
+				</div>
+			)}
+			{g.traces?.rain.includes(l.id) && (
+				<div className="peek-tag" title="Heavy Rain: +1 shroud; no more than 1 clue at a time may be discovered here">
+					☂ Heavy Rain
+				</div>
+			)}
 			{g.heath?.seen[l.id] && (
 				<div className="peek-tag" title="The top card beneath it, which you have looked at">
 					👁 {isRemains(g.heath.seen[l.id]) ? 'Remains' : card(g.heath.seen[l.id]).name}
@@ -893,6 +928,11 @@ function LocTile({
 					</div>
 				)}
 				{g.elina?.elinaAt === l.id && <StoryChip code={ELINA.harper} w={W * 0.46} onTap={() => openZoom(ELINA.harper)} />}
+				{g.traces &&
+					storyAt(g, l.id).map((st) => {
+						const opt = parleyOptions(g, me).find((o) => o.code === st.code)
+						return <TracesChip key={st.code} g={g} code={st.code} w={W * 0.46} hot={myTurn && here && !!opt?.ok} onTap={() => (myTurn && here && opt?.ok ? act({ t: 'parley', code: st.code }) : openZoom(st.code))} />
+					})}
 				{lantern && <StoryChip code={lanternCode(g)} w={W * 0.46} hot={myTurn && here} onTap={() => (here && myTurn ? setPop({ kind: 'loc', id: l.id }) : openZoom(lanternCode(g)))} />}
 				{attached.map((a) => (
 					<StoryChip key={a.uid} code={a.code} w={W * 0.46} danger onTap={() => (myTurn && (here || ahead) ? setPop({ kind: 'loc', id: me.loc! }) : openZoom(a.code))} />
@@ -1164,10 +1204,15 @@ function Hand({
 				return (
 					<div
 						key={c.uid}
-						className={'hand-card ' + (c.com ? 'committed ' : '') + (marked.includes(c.uid) ? 'up ' : '') + (ok ? 'ok ' : committing ? 'dim ' : '')}
+						className={'hand-card ' + (!c.com && g.traces && PCARDS[c.code]?.unique && tracesLocked(g, PCARDS[c.code].name) ? 'locked ' : '') + (c.com ? 'committed ' : '') + (marked.includes(c.uid) ? 'up ' : '') + (ok ? 'ok ' : committing ? 'dim ' : '')}
 						style={{ left: x, transform: `rotate(${rot}deg)`, zIndex: k + 1, bottom: marked.includes(c.uid) ? 10 : undefined }}
 					>
 						<CardView code={c.code} w={W} onClick={() => onTap(c.uid, c.code)} />
+						{!c.com && g.traces && PCARDS[c.code]?.unique && tracesLocked(g, PCARDS[c.code].name) && (
+							<div className="locked-note" title="A copy of this unique card has been abducted: no copy can be played until each one is rescued">
+								abducted — rescue it first
+							</div>
+						)}
 						{marked.includes(c.uid) && (
 							<div style={{ position: 'absolute', top: -22, width: '100%', textAlign: 'center', fontSize: 13 }} className="gold">
 								✔ chosen
@@ -1697,9 +1742,11 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{(g.heath || g.elina) && isAloof(g, e) && e.engaged == null ? ' · aloof (engage it to fight it)' : ''}
 				{(e.clues ?? 0) > 0 ? ` · ${e.clues} clue${e.clues === 1 ? '' : 's'} on them` : ''}
 				{g.elina && g.act.stage === 2 && e.code === g.elina.kidnapper ? ' · the kidnapper' : ''}
+				{g.traces && e.code === TRACES.shambler ? ` · ${g.traces.attached.length} abducted card${g.traces.attached.length === 1 ? '' : 's'} attached (+${Math.min(4, g.traces.attached.length)} fight; each hit sheds one and heals 2)` : ''}
+				{g.traces?.culprit && e.code === CULPRITS[g.traces.culprit].enemy ? ' · the culprit: bring them back to Arkham (Parley)' : ''}
 			</div>
 		)
-		for (const o of g.elina ? parleyOptions(g, me).filter((o) => o.code === `e${e.uid}`) : [])
+		for (const o of g.elina || g.traces ? parleyOptions(g, me).filter((o) => o.code === `e${e.uid}`) : [])
 			buttons.push(
 				<button key="parley" className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || !o.ok} onClick={() => go({ t: 'parley', code: o.code })} title={o.why}>
 					{o.label}
@@ -1820,6 +1867,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		)
 	}
 	if (pop.kind === 'harper') return <HarperNotebook g={g} close={close} />
+	if (pop.kind === 'abducted') return <AbductedPile g={g} close={close} />
 	if (pop.kind === 'pursuit') {
 		const p = g.hollow?.pursuit ?? []
 		return (
@@ -2962,6 +3010,7 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 }
 
 function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void }) {
+	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
 	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
@@ -3508,3 +3557,193 @@ function DeepEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 }
 
 export type { Skill }
+
+// ---------------------------------------------------------------- Traces to Nowhere
+const SEAL_SYM: Record<string, string> = { a: 'cultist', b: 'tablet', c: 'skull' }
+/** Is the culprit back at an Arkham location? */
+function tracesCulpritHome(g: Game) {
+	const t = g.traces
+	const e = t?.culprit ? g.enemies.find((x) => x.code === CULPRITS[t.culprit!].enemy) : undefined
+	return !!e && !isOtherworld(g.locs.find((l) => l.id === e.loc)?.code ?? 'x') && !!e.loc
+}
+/** The Abducted marker: cards facedown beneath the scenario reference card, the Leads deck, the sealed tokens. */
+function TracesMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, () => openZoom(TRACES.scenario, hardRef(g)))
+	const t = g.traces!
+	return (
+		<div className="frame traces-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.12, cursor: 'pointer' }} {...press} title="Tap: the abducted cards · hold: the scenario reference card">
+			<div className="title" style={{ color: '#e6c27a', fontSize: 15, whiteSpace: 'nowrap' }}>
+				✋ Abducted {abductedAll(g).length}
+				{t.attached.length ? <span style={{ color: '#c9a3ff', fontSize: 12 }}> · {t.attached.length} on the Shambler</span> : null}
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+				Leads {t.leads.length} · sealed {t.sealed.length ? t.sealed.map((x, k) => <ChaosToken key={k} t={x} size={16} />) : '—'}
+			</div>
+		</div>
+	)
+}
+/** A Witness or Suspect on the map: tap to parley (when you can), hold to read; the codex letter in the corner. */
+function TracesChip({ g, code, w, onTap, hot }: { g: Game; code: string; w: number; onTap: () => void; hot?: boolean }) {
+	const press = usePress(onTap, () => openZoom(code))
+	const x = TRACES_CODEX[code]
+	const st = g.traces!.story.find((s) => s.code === code)
+	return (
+		<div {...press} className="resident" style={{ position: 'relative', cursor: 'pointer' }} title={`${card(code).name}${x ? ` · codex ${x.toUpperCase()}` : ''}`}>
+			<Art code={code} crop={CROP.asset} style={{ width: w, height: w * 0.8, borderRadius: '50% 50% 6px 6px', border: `2px solid ${TRACES_WITNESSES.includes(code) ? '#b9a3ff' : '#e6c27a'}`, boxShadow: hot ? '0 0 14px #f5e2a8' : '0 2px 6px #000' }} />
+			{x && (
+				<div className="codex-letter" title={`Codex ${x.toUpperCase()}${SEAL_SYM[x] ? ` — seals a ${SEAL_SYM[x]}` : ''}`}>
+					{x.toUpperCase()}
+				</div>
+			)}
+			{st && (st.d > 0 || st.h > 0) && <div className="story-hurt">{st.d ? `${st.d}♥` : ''}{st.h ? `${st.h}✺` : ''}</div>}
+		</div>
+	)
+}
+/** The facedown pile beneath the scenario reference card, the cards beneath the Otherworld, and the Shambler's. */
+function AbductedPile({ g, close }: { g: Game; close: () => void }) {
+	const t = g.traces!
+	const piles: [string, number][] = [
+		['Beneath the scenario reference card', t.abducted.length],
+		...Object.entries(t.beneath).filter(([id]) => g.locs.some((l) => l.id === id)).map(([id, p]) => [`Beneath ${card(g.locs.find((l) => l.id === id)!.code).name}`, p.length] as [string, number]),
+		...(t.attached.length ? [['Attached to the Dimensional Shambler (no longer abducted)', t.attached.length] as [string, number]] : []),
+	]
+	const mine = (who: number) => abductedAll(g).filter((a) => a.owner === who).length
+	return (
+		<div className="overlay" onClick={close}>
+			<div className="frame pop" style={{ position: 'relative', padding: 18, width: 760 }} onClick={(e) => e.stopPropagation()}>
+				<div className="title gold" style={{ fontSize: 22 }}>Something abducts…</div>
+				<div className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>
+					Abducted cards lie facedown, out of play. In the Otherworld they can be pulled from Bone Pit to The Portal and rescued there, at random: a story asset goes to the victory display, a player card to its owner's hand, an encounter card is resolved as if just drawn.
+				</div>
+				{piles.map(([label, n]) => (
+					<div key={label} style={{ margin: '8px 0' }}>
+						<div style={{ fontSize: 15 }}>{label}: {n}</div>
+						<div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', minHeight: 30 }}>
+							{Array.from({ length: Math.min(n, 24) }, (_, k) => (
+								<span key={k} className="abducted-back" />
+							))}
+						</div>
+					</div>
+				))}
+				<div style={{ fontSize: 14, marginTop: 8 }}>
+					{g.invs.map((i) => `${i.name}: ${mine(i.idx)} of yours`).join(' · ')}
+					{t.lost.length ? ` · ${t.lost.length} lost to the void for good` : ''}
+				</div>
+				<div style={{ fontSize: 14, marginTop: 6 }}>
+					Sealed on the scenario reference card: {t.sealed.length ? t.sealed.map((x) => x.replace('_', ' ')).join(', ') : 'nothing yet'} · Leads deck: {t.leads.length}
+				</div>
+				<button className="btn" style={{ marginTop: 12 }} onClick={close}>
+					Close
+				</button>
+			</div>
+		</div>
+	)
+}
+/** Beyond the Black Door: a violet, ozone-heavy haze over the table. */
+function Ozone() {
+	return (
+		<div className="ozone" aria-hidden>
+			<div className="swirl" />
+			<div className="swirl s2" />
+		</div>
+	)
+}
+/** Traces to Nowhere is over: the resolutions (then R5), the victory display, XP and the bonus XP handed out by tapping
+ * the investigators (an even split to start), Aziza Steer's reward — saved once. */
+function TracesEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const guide = GUIDE[g.scenario]
+	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const pool = o.bonusPool ?? 0
+	const n = g.invs.length
+	const [bonus, setBonus] = useState<number[]>(() => g.invs.map((_, k) => Math.floor(pool / n) + (k < pool % n ? 1 : 0)))
+	const aziza = flags.includes('aziza_reward')
+	const victory = g.victory.filter((c) => ENC[c]?.victory || PCARDS[c]?.story)
+	// tap an investigator: they take 1 bonus XP from the one holding the most (others keep theirs)
+	const give = (k: number) =>
+		setBonus((b) => {
+			if (!pool) return b
+			const from = b.map((v, j) => [v, j] as const).filter(([v, j]) => j !== k && v > 0).sort((x, y) => y[0] - x[0])[0]
+			if (!from) return b
+			const next = [...b]
+			next[from[1]]--
+			next[k]++
+			return next
+		})
+	useEffect(() => {
+		saveTtnPlay({ seed: g.seed, resolution: o.resolution, investigators: g.invs.map((i) => i.code), xp: g.invs.map((_, k) => o.xp + (bonus[k] ?? 0)), flags, updated: Date.now() }, aziza ? TRACES.hardboiled : undefined)
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [bonus])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={chain.at(-1)?.title ?? 'The End'} sub={guide.name} w={900}>
+				<div style={{ maxHeight: 190, overflowY: 'auto' }}>
+					{chain.map((r) => (
+						<div key={r.id} style={{ marginBottom: 10 }}>
+							{chain.length > 1 && <b className="title" style={{ fontSize: 18 }}>{r.title}</b>}
+							<div className="story" style={{ whiteSpace: 'pre-line' }}>{strip(r.text)}</div>
+						</div>
+					))}
+				</div>
+				<div style={{ marginTop: 10, textAlign: 'left', fontSize: 16, maxHeight: 250, overflowY: 'auto' }}>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					{victory.length > 0 && (
+						<div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' }}>
+							<span>Victory display:</span>
+							{victory.map((c, k) => (
+								<span key={k} onClick={() => openZoom(c)} style={{ cursor: 'pointer' }}>
+									<Art code={c} crop={PCARDS[c] ? CROP.asset : CROP.enemy} style={{ width: 46, height: 34, borderRadius: 3, border: '1px solid #8a6a3a' }} />
+								</span>
+							))}
+						</div>
+					)}
+					<div>Experience: {o.xp} each (Victory X in the victory display).</div>
+					{pool > 0 && (
+						<>
+							<div style={{ marginTop: 6 }}>
+								Bonus experience: {pool} (1 for each story asset in the victory display). Tap an investigator to give them one more.
+							</div>
+							<div style={{ display: 'flex', gap: 12, marginTop: 6 }}>
+								{g.invs.map((i, k) => (
+									<div key={i.idx} onClick={() => give(k)} style={{ cursor: 'pointer', textAlign: 'center' }} title={`Give ${i.name} 1 bonus experience`}>
+										<Art code={i.code} crop={CROP.portrait} style={{ width: 56, height: 56, borderRadius: '50%', border: '2px solid #8a6a3a' }} />
+										<div style={{ fontSize: 14 }}>
+											{i.name.split(' ')[0]} +{bonus[k]}
+										</div>
+									</div>
+								))}
+							</div>
+						</>
+					)}
+					{aziza && (
+						<div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 8 }}>
+							<span onClick={() => openZoom(TRACES.hardboiled)} style={{ cursor: 'pointer' }}>
+								<Art code={TRACES.hardboiled} crop={CROP.asset} style={{ width: 60, height: 46, borderRadius: 3, border: '1px solid #8a6a3a' }} />
+							</span>
+							<span>Reward: Aziza Steer (Hardboiled) joins the player card pool — find her in the deck builder.</span>
+						</div>
+					)}
+					{g.invs.map((i) => (
+						<div key={i.idx} className="muted" style={{ color: '#5c4a2c' }}>
+							{i.name}: {o.xp + (bonus[i.idx] ?? 0)} XP{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+							{i.defeated ? ' · defeated' : ''}
+						</div>
+					))}
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+					<button className="btn glow" onClick={onHome}>
+						Title screen
+					</button>
+				</div>
+			</Parch>
+		</div>
+	)
+}
