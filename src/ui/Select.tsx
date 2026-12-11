@@ -60,7 +60,7 @@ export function Home({
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
 			<Art code={CAMPAIGNS.fhv.art} crop={CROP.location} style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
-			<div className="frame fade-in" style={{ position: 'relative', width: 760, padding: '28px 34px', textAlign: 'center' }}>
+			<div className="frame fade-in" style={{ position: 'relative', width: 1010, maxWidth: 'calc(100% - 24px)', padding: '28px 34px', textAlign: 'center' }}>
 				<div className="title" style={{ fontSize: 22, color: 'var(--muted)', letterSpacing: 2 }}>
 					Arkham Horror · The Card Game
 				</div>
@@ -141,20 +141,20 @@ export function Home({
 					</button>
 				)}
 				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
-					{(['tic', 'fhv'] as CampaignId[]).map((id) => {
+					{(['tic', 'fhv', 'ttn'] as CampaignId[]).map((id) => {
 						const c = CAMPAIGNS[id]
 						const first = GUIDE[c.first]
 						return (
-							<div key={id} className="campaign-pick" onClick={() => onNew(id)} style={{ cursor: 'pointer', width: 320 }}>
-								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 320, height: 150, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
-								<div className="title gold" style={{ fontSize: 26, marginTop: 6, lineHeight: 1.1 }}>
+							<div key={id} className="campaign-pick" onClick={() => onNew(id)} style={{ cursor: 'pointer', width: 290 }}>
+								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 290, height: 136, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
+								<div className="title gold" style={{ fontSize: 24, marginTop: 6, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
 									{c.name}
 								</div>
 								<div className="muted" style={{ fontSize: 15, margin: '2px 0 8px' }}>
-									{first.header}: {first.name}
+									{c.standalone ? 'Side story · a standalone scenario' : `${first.header}: ${first.name}`}
 								</div>
 								<button className="btn" style={{ width: 240, fontSize: 18 }}>
-									Begin this campaign
+									{c.standalone ? 'Play this side story' : 'Begin this campaign'}
 								</button>
 							</div>
 						)

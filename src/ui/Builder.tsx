@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CLASSES, PCARDS, requirements, type PCard } from '../data/data'
 import { allowedBy, check, pool, starterDeck, type Deck } from '../data/decks'
 import { weaknessPool } from '../engine/engine'
-import { deckById, loadDecks, loadHistory, pushHistory, saveDeck, uid, type Party } from '../store'
+import { deckById, loadDecks, loadHistory, loadTtn, pushHistory, saveDeck, uid, type Party } from '../store'
 import { Art, CardView, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 
@@ -121,7 +121,7 @@ export function Builder({
 	}, [cards])
 	const byName = (c: PCard) => cards.filter((x) => PCARDS[x]?.name === c.name && (PCARDS[x]?.xp ?? 0) === (c.xp ?? 0)).length
 
-	const allPool = useMemo(() => pool(inv), [inv.code])
+	const allPool = useMemo(() => pool(inv, {}, loadTtn().rewards), [inv.code])
 	const shown = allPool
 		.filter((c) => !classes.length || classes.includes(c.cls) || (c.cls2 && classes.includes(c.cls2)))
 		.filter((c) => !levels.length || levels.includes(c.xp ?? 0))

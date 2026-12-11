@@ -2,8 +2,8 @@
 //   https://github.com/Kamalisk/arkhamdb-json-data   (every card)
 //   https://github.com/zzorba/arkham-cards-data       (campaign guide: setup, story, resolutions)
 // Usage: node scripts/build-data.mjs ../arkhamdb-json-data ../arkham-cards-data
-// Writes src/data/player.json (player cards + investigators), src/data/tic.json (The Innsmouth Conspiracy)
-// and src/data/fhv.json (The Feast of Hemlock Vale).
+// Writes src/data/player.json (player cards + investigators), src/data/tic.json (The Innsmouth Conspiracy),
+// src/data/fhv.json (The Feast of Hemlock Vale) and src/data/ttn.json (the side story Traces to Nowhere).
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -113,17 +113,21 @@ const stepText = (x) => ({ title: x.title, text: clean(x.text), bullets: x.bulle
 
 /** One campaign: its scenarios (setup, story, resolutions), chaos bags and every encounter card it uses.
  * allText keeps every step with text (codex effects etc.), not only story steps. */
-function buildCampaign(code, packCodes, { allText = false, extraSets = [], ruleIds = [] } = {}) {
+function buildCampaign(code, packCodes, { allText = false, extraSets = [], ruleIds = [], side } = {}) {
 	const out = { packs: packCodes, cards: {}, scenarios: {} }
 	const dir = path.join(guide, 'campaigns', code)
-	const campaign = read(path.join(dir, 'campaign.json'))
-	const files = Object.fromEntries(
-		fs
-			.readdirSync(dir)
-			.filter((f) => f.endsWith('.json') && f !== 'campaign.json')
-			.map((f) => read(path.join(dir, f)))
-			.map((s) => [s.id, s]),
-	)
+	// a side story is one file under campaigns/side/ (no campaign.json): its scenario is stored under side.as
+	const sideFile = side && read(path.join(guide, 'campaigns', 'side', side.file))
+	const campaign = sideFile ? { scenarios: [sideFile.id], steps: sideFile.steps } : read(path.join(dir, 'campaign.json'))
+	const files = sideFile
+		? { [sideFile.id]: sideFile }
+		: Object.fromEntries(
+				fs
+					.readdirSync(dir)
+					.filter((f) => f.endsWith('.json') && f !== 'campaign.json')
+					.map((f) => read(path.join(dir, f)))
+					.map((s) => [s.id, s]),
+			)
 	const allSets = new Set(extraSets)
 	for (const id of [...campaign.scenarios, ...(campaign.hidden_scenarios ?? [])]) {
 		const s = files[id]
@@ -133,7 +137,7 @@ function buildCampaign(code, packCodes, { allText = false, extraSets = [], ruleI
 		sets.forEach((x) => allSets.add(x))
 		const story = {}
 		for (const x of s.steps) if (x.type === 'story' || x.title || (allText && x.text)) story[x.id] = stepText(x)
-		out.scenarios[id] = {
+		out.scenarios[side?.as ?? id] = {
 			name: s.scenario_name,
 			header: s.header,
 			chaos: s.chaos_bag_card,
@@ -143,9 +147,9 @@ function buildCampaign(code, packCodes, { allText = false, extraSets = [], ruleI
 			resolutions: (s.resolutions || []).map((r) => ({ id: r.id, title: r.title, text: clean(r.text), description: r.description })),
 		}
 	}
-	const diff = campaign.steps.find((x) => x.id === 'difficulty_choice')
+	const diff = campaign.steps.find((x) => x.id === (sideFile ? 'choose_difficulty' : 'difficulty_choice'))
 	out.bags = Object.fromEntries(diff.input.choices.map((c) => [c.id, c.tokens]))
-	out.prologue = clean(campaign.steps.find((x) => x.id === 'prologue')?.text)
+	out.prologue = clean(campaign.steps.find((x) => x.id === (sideFile ? 'intro' : 'prologue'))?.text)
 	out.rules = Object.fromEntries(ruleIds.map((id) => [id, clean(flat.find((r) => r.id === id)?.text)]))
 	if (files.core) for (const x of files.core.steps) if (x.id.startsWith('$') && x.text) out.rules[x.id] = stepText(x)
 	for (const c of full) {
@@ -157,7 +161,7 @@ function buildCampaign(code, packCodes, { allText = false, extraSets = [], ruleI
 			backName: c.back_name, backFlavor: clean(c.back_flavor) || undefined, traits: c.traits, shroud: c.shroud, clues: c.clues,
 			cluesFixed: c.clues_fixed, doom: c.doom, hp: c.health, hpPer: c.health_per_investigator, san: c.sanity, dmg: c.enemy_damage,
 			hor: c.enemy_horror, fight: c.enemy_fight, evade: c.enemy_evade, stage: c.stage, victory: c.victory,
-			vengeance: c.vengeance, double: c.double_sided, link: c.back_link, cost: c.cost, slot: c.slot,
+			vengeance: c.vengeance, double: c.double_sided, link: c.back_link, cost: c.cost, slot: c.slot, unique: side && c.is_unique ? 1 : undefined,
 			icons: Object.keys(icons(c)).length ? icons(c) : undefined,
 		}))
 			if (v != null && v !== '') o[k] = v
@@ -171,9 +175,13 @@ const tic = buildCampaign('tic', ['tic', 'itd', 'def', 'hhg', 'lif', 'lod', 'itm
 // The Feast of Hemlock Vale (cards are in the campaign expansion, fhvc)
 const fhv = buildCampaign('fhv', ['fhvc'], { allText: true, extraSets: ['the_first_day', 'the_second_day', 'the_final_day', 'residents', 'the_vale'] })
 
+// Traces to Nowhere (side story; the reward Aziza Steer (Hardboiled) is in its Dimensional Madness set)
+const ttn = buildCampaign('side', ['ttn'], { allText: true, side: { file: 'ttn.json', as: 'traces_to_nowhere' } })
+
 const out = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'data')
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(path.join(out, 'player.json'), JSON.stringify({ packs: Object.fromEntries(packs.map((p) => [p.code, p.name])), cards: player }))
 fs.writeFileSync(path.join(out, 'tic.json'), JSON.stringify(tic))
 fs.writeFileSync(path.join(out, 'fhv.json'), JSON.stringify(fhv))
-console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}, Hemlock Vale: ${Object.keys(fhv.cards).length}`)
+fs.writeFileSync(path.join(out, 'ttn.json'), JSON.stringify(ttn))
+console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}, Hemlock Vale: ${Object.keys(fhv.cards).length}, Traces to Nowhere: ${Object.keys(ttn.cards).length}`)

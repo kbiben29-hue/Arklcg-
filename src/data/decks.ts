@@ -152,9 +152,10 @@ export function autoScore(c: PCard): number {
 	return 0
 }
 
-export function pool(inv: PCard, choices: Record<string, string> = {}): PCard[] {
+/** The cards a deck may take; `rewards` adds hidden campaign reward cards the player has earned (Aziza Steer). */
+export function pool(inv: PCard, choices: Record<string, string> = {}, rewards: string[] = []): PCard[] {
 	return PLAYER.filter(
-		(c) => c.type !== 'investigator' && !c.hidden && !c.subtype && !c.myriad && !c.customizable && !c.bonded && allowedBy(inv, c, choices) >= 0,
+		(c) => c.type !== 'investigator' && (!c.hidden || rewards.includes(c.code)) && !c.subtype && !c.myriad && !c.customizable && !c.bonded && allowedBy(inv, c, choices) >= 0,
 	)
 }
 

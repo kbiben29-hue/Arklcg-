@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far). The home screen
+Scenario III, In Too Deep, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far), and the standalone side story *Traces to Nowhere*. The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -198,6 +198,31 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   encounter draws; 4b consumed: everyone left defeated, 1 physical trauma). `deepEnding`: anyone resigned → R1 +
   `#made_it_safely_to_their_vehicles` (+2 XP), else no_resolution_defeated → R1. The struggle for air (`gasping`) is
   the Pit's rule only. Steps named `deep*` go to `deepStep`.
+  Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
+  data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
+  `TRACES_AT`/`TRACES_LINKS` lay Arkham out around Steer's Office and the Otherworld as a triangle below it (Perch,
+  Portal, Pit) — a guess, the guide's diagram isn't in the data; `tracesConnected`, `tracesShroud` (Heavy Rain +1).
+  Abducted cards wait facedown in `t.abducted` (`abduct`: a story asset, a card in play, a deck top; a unique card
+  abducted locks its copies in hand — `tracesLocked`, the hand shows them greyed with a note), `rescue` (story asset
+  → victory display, Aziza Steer → a chosen investigator's play area). The Leads deck at the office (`canDrawLead` →
+  `tracesLeadOut`: Witnesses/Suspects as story assets at a location, `t.story`, with damage/horror; Cops, the Cleaner,
+  the Abductor). Parley (`tracesParleyOptions`/`tracesParley`, `tracesWitnessTest`) reads codex A–J
+  (`tracesCodex`, `TRACES_CODEX`); a seal (`seal`, `SEAL_OF`: cultist/tablet/skull) advances act 1 and 2
+  (`tracesAct1`/`tracesAct2`). Act 3 → `tracesWhy` → `tracesInterlude` (The Culprit: culprit parley
+  `tracesCulpritParley`, `CULPRITS` albrecht/lina/eugene → act 4 + R3/R1/R2) drops everyone into the Otherworld with
+  the Dimensional Shambler (`tracesHit`: when damaged, a random attached card is lost and it heals 2 first;
+  `tracesStat` fight +attached; patrols to the most cards beneath). `tracesAgenda` (1b Dimensional Madness set; 2b
+  abducts deck tops, removes Mystery Deepens/Back to Square One; 3b/4b everyone killed), `tracesRoundEnds` (Heavy
+  Rain, Perch clues, acts 1–2 "gone cold" → no_resolution, act 4 objective → the culprit's resolution),
+  `tracesLocAbilities` (lead, Aziza's notes, Church, Society, Headlines, the cab only on your turn, Door/Portal/Pit),
+  `tracesToken`/`tracesTokenAfter`, `tracesTreachery`, `blackjackTotal`. `tracesEnding`: `over.chain` ([res, R5] or
+  [no_resolution]), `#saved_lina_husserl`/`#stopped_eugene_peel`/`#stopped_albrecht_husserl`/
+  `#the_culprit_is_still_at_large`/`#failed_to_solve_the_case`, `over.bonusPool` = story assets in the victory
+  display, `#aziza_reward` when Aziza Steer is under control. `TracesEnd` (Table.tsx) splits the bonus XP evenly, a
+  tap gives one more to an investigator, and saves `ark.ttn` (`saveTtnPlay`: plays, rewards — Aziza Steer
+  (Hardboiled) then joins the builder's pool via `pool(inv, {}, rewards)`). The `arkham` ambience (rain, streetcar,
+  a far jazz record, clicks) / `otherworld` when most investigators are there; fx: abduct, rescue, seal, screech.
+  Steps named `traces*` go to `tracesStep`.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -323,5 +348,13 @@ The bag starts from campaign difficulty and the log’s token changes. Draws use
    guesses to check against the real cards: the location connections (`elinaConnected`) and which dotted space
    each Hideout takes (`HIDEOUT_AT`); Suspects count as Victory 0 (the act needs the kidnapper in the victory
    display); Priest/Initiate "any empty location" is chosen by the lead investigator.
-2. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).
-3. Spending XP / upgrading decks between scenarios in the deck builder.
+2. Traces to Nowhere guesses to check against the real cards: the Arkham layout and links (`TRACES_AT`,
+   `TRACES_LINKS`) and the Otherworld triangle; the codex conditions (which Witness/Suspect opens which letter); the
+   culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
+   abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even
+   split; the cab abilities only on the active turn; Heavy Rain's clue cap; the Abductor coming out at the agenda's
+   token. Card art couldn't be checked (ArkhamDB and arkham.build were blocked while building it): the double-sided
+   cards try arkham.build first (`buildFirst` in Card.tsx). The bot is rarely alive at the interlude, so act 4 is
+   covered by forced-state tests.
+3. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).
+4. Spending XP / upgrading decks between scenarios in the deck builder.

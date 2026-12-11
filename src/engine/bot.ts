@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { canFlipAct, connected, deepOpen, DEEP, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { canFlipAct, connected, deepOpen, DEEP, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -35,6 +35,11 @@ export function botMove(g: Game, r: () => number): Intent {
 				const fresh = o.filter((x) => !x.label.includes('ruled out'))
 				return { t: 'choose', id: fresh[Math.floor(r() * fresh.length)].id }
 			}
+			// Traces to Nowhere: spend the clue on a Witness, all the clues on a culprit, stand on 17+
+			if (p.then === 'tracesWitnessTest' && o.some((x) => x.id === '1')) return { t: 'choose', id: '1' }
+			if (p.then === 'tracesCulpritClues') return { t: 'choose', id: o[o.length - 1].id }
+			if (p.then === 'tracesHitOrStand') return { t: 'choose', id: /Blackjack: (1[7-9]|2\d)/.test(p.title) ? 'stand' : 'hit' }
+			if (p.then === 'tracesTammPay' && o.length) return { t: 'choose', id: o[0].id }
 			if (p.then === 'rockFaced') {
 				const safe = o.filter((x) => !x.label.includes('('))
 				if (safe.length) return { t: 'choose', id: safe[Math.floor(r() * safe.length)].id }
@@ -156,6 +161,41 @@ export function botMove(g: Game, r: () => number): Intent {
 				}
 				const aloof = g.enemies.find((e) => e.loc === i.loc && e.engaged == null && !fightTargets(g, i).includes(e))
 				if (aloof && r() < 0.05) return { t: 'engage', enemy: aloof.uid }
+			}
+			// Traces to Nowhere: follow the leads, talk to the witnesses and suspects, then go after the Shambler and the culprit
+			if (g.traces) {
+				const t = g.traces
+				const ok = (x: { action: boolean; cost?: number }) => !x.action || i.actions >= (x.cost ?? 1)
+				const use = (w: string, p: number) => la.some((x) => x.what === w && ok(x)) && r() < p
+				for (const [w, p] of [['lead', 0.85], ['rescue', 0.7], ['pit', 0.5], ['flip', 0.3], ['notes', 0.1], ['headlines', 0.3], ['society', 0.2], ['church', 0.1], ['doorHorror', 0.5], ['blackDoor', 0.2]] as const) if (use(w, p)) return { t: 'loc', loc: l.id, what: w }
+				const engagedHere = g.enemies.some((e) => e.engaged === i.idx)
+				let goals: string[] = []
+				if (g.act.stage === 4 && t.culprit) {
+					const sh = g.enemies.find((e) => e.code === TRACES.shambler)
+					const cu = g.enemies.find((e) => e.code === CULPRITS[t.culprit!].enemy)
+					if (sh?.loc) goals = [sh.loc]
+					else if (cu?.loc && isOtherworld(loc(g, cu.loc)?.code ?? '')) goals = [cu.loc]
+					// the Portal leads back to Arkham
+					if (!goals.length && use('portalMove', 0.5)) return { t: 'loc', loc: l.id, what: 'portalMove' }
+					if (sh && sh.loc === i.loc && !engagedHere && r() < 0.6) return { t: 'fight', enemy: sh.uid }
+				} else {
+					goals = t.story.filter((x) => TRACES_CODEX[x.code] && !t.codex.includes(TRACES_CODEX[x.code])).map((x) => x.loc)
+					const office = g.locs.find((x) => x.code === TRACES.office)
+					const clues = g.invs.filter((x) => !x.defeated && !x.resigned).reduce((n, x) => n + x.clues, 0)
+					if (office && t.leads.length && clues >= g.invs.length && (!goals.length || r() < 0.5)) goals = [office.id]
+				}
+				if (goals.length && !goals.includes(l.id) && !engagedHere && i.actions >= 1 && r() < 0.6) {
+					const dist: Record<string, number> = {}
+					const q = [...goals]
+					for (const x of goals) dist[x] = 0
+					while (q.length) {
+						const c = q.shift()!
+						for (const n of connected(g, c)) if (dist[n] == null) (dist[n] = dist[c] + 1), q.push(n)
+					}
+					const next = connected(g, l.id).filter((n) => dist[n] != null && (dist[l.id] == null || dist[n] < dist[l.id]))
+					if (next.length) return { t: 'move', loc: next[0] }
+				}
+				if (use('cab2', 0.03)) return { t: 'loc', loc: l.id, what: 'cab2' }
 			}
 			const vale = la.filter((x) => !x.action || i.actions >= (x.cost ?? 1))
 			if (g.rock && g.act.stage === 2) {

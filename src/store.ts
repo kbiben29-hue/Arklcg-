@@ -253,3 +253,13 @@ export interface TicLog {
 }
 export const loadTicLog = (): TicLog | null => read<TicLog | null>('ark.tic', null)
 export const saveTicLog = (l: TicLog) => write('ark.tic', l)
+
+/** Traces to Nowhere (side story): the games played, and the reward cards earned (Aziza Steer, Hardboiled → the pool). */
+export type TtnPlay = { seed: number; resolution: string; investigators: string[]; xp: number[]; flags: string[]; updated: number }
+export type TtnLog = { plays: TtnPlay[]; rewards: string[] }
+export const loadTtn = (): TtnLog => read<TtnLog>('ark.ttn', { plays: [], rewards: [] })
+export function saveTtnPlay(p: TtnPlay, reward?: string) {
+	const l = loadTtn()
+	if (l.plays.some((x) => x.seed === p.seed)) return write('ark.ttn', { ...l, plays: l.plays.map((x) => (x.seed === p.seed ? p : x)), rewards: [...new Set([...l.rewards, ...(reward ? [reward] : [])])] })
+	return write('ark.ttn', { plays: [p, ...l.plays].slice(0, 30), rewards: [...new Set([...l.rewards, ...(reward ? [reward] : [])])] })
+}

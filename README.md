@@ -133,6 +133,15 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   between the streets, every street's Parley to clear the way, keys and Flashbacks V–VIII (Joe Sargent, Teachings of
   the Order, the +1 token, the jailbreak), the Innsmouth Shoggoth, the rising tide with every agenda, every encounter
   card, the chaos tokens, and the escape at the Railroad Station.
+- **Side story: Traces to Nowhere**, a standalone scenario (pick it on the title screen). Aziza Steer has been
+  abducted; take over her search for the missing Husserls from her office. Draw leads to turn up Witnesses and
+  Suspects across rainy 1920s Arkham, parley with them to read the case codex and seal chaos tokens, and keep ahead of
+  whatever is snatching cards away (they wait facedown until you rescue them; an abducted unique card locks its copies
+  in your hand). Name the culprit — Lina, Eugene or Albrecht — then fall into the Otherworld with the Dimensional
+  Shambler to bring them home. Every encounter card, the Dimensional Madness set, blackjack at the speakeasy, the
+  resolutions with bonus experience you hand out by tapping investigators, and Aziza Steer (Hardboiled) as a reward
+  in the deck builder. Its own sounds: rain on the streets, a streetcar, a jazz record through a wall — and beyond the
+  portal, the Otherworld's hum.
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final
