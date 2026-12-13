@@ -106,13 +106,25 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   Soldiers patrol the caves; each doom on the agenda may wake the Brood Queen (codex Σ), and every Insect you killed
   comes back to her. Every encounter card (Commanding Resonance, Defend the Nest, Otherworldly Visions, Chroma Blight,
   Captivating Gleam, Fungal Rot…), the scenario's chaos tokens, Dr. Marquez's codex Θ if she's in a deck, and
-  Resolutions 1/2 → 3 → 4 with Pearl Ridge surveyed (next: The Final Evening guide viewer). Its own sounds: wind
+  Resolutions 1/2 → 3 → 4 with Pearl Ridge surveyed (next: The Final Evening). Its own sounds: wind
   over the ash heath, the dread silence, skittering in the caves, a hundred beating wings, the nursery's subsonic hum.
-- **The Final Evening guide viewer** opens from The Silent Heath’s end screen or the title screen. It shows the
-  existing guide pages and card choices, then opens a manual table at the start of scenario play. Follow your
-  physical copy while tracking card zones, round, clues, doom, chaos tokens, and notes. Both screens save progress
-  in the campaign log.
-- **Fate of the Vale** opens after recording an advancing outcome in The Final Evening. Follow the setup guide,
+- **The Feast of Hemlock Vale — Prelude: The Final Evening**, fully automated: start it from The Silent Heath’s end
+  screen (or the title screen). The Feast at dusk. If Dr. Marquez has a plan, the investigators decide — lay yourself
+  at Mother Rachel’s feet, bow to her while signalling the professor (both only at Relationship Level 3), or let
+  Dr. Marquez interrupt the feast (she comes with you: +1 intellect, +1 agility, no ally slot). The Vale on its Day
+  side, with The Crossroads and The Old Mill on their Evening sides; residents you’re close to come out as allies to
+  talk to, the others on their enemy side (aloof, elusive, hunter, retaliate, alert — each with a hard Parley that
+  sends them away); Frenzied Revelers dance at The Commons; Bertie, if he had an epiphany, follows Mother Rachel and
+  takes the blows meant for the residents. Around the Table is both the act and the agenda: parley with Mother Rachel
+  (codex 1) and she turns on you — defeat her for Resolution 1 (each time you hurt her, another resident at her side
+  attacks you). Every codex entry of the prelude (Leah, Simeon’s fireworks, William and River’s papers and the truce,
+  Gideon’s tale, Judith, Theo, the Boarding House, the chapel, the mill, the store, the schoolhouse, the Commons,
+  Bertie’s Ω, Dr. Marquez’s Θ), residents joining you, The Crossroads’ Parley that moves your damage onto a resident,
+  The Sleep if the doom runs out. If you believed her: Lambs to the Slaughter — every resident turns, evade them by 2
+  to lead them to the table… and the Colour devours you (play the prelude again, or lose the campaign). Otherwise the
+  end screen adds the experience (the prelude’s bonus included, all spendable now) and opens Fate of the Vale.
+  Bonfire sparks over the Crossroads, the murmuring Feast.
+- **Fate of the Vale** opens after The Final Evening ends with Resolution 4. Follow the setup guide,
   then use the manual table alongside your physical copy. The table starts with the saved chaos bag and trauma.
   Open **Menu → Campaign log & decks** to see the saved decks, unspent XP, and notes. Setup and table progress
   resume from the title screen. Recording a finale resolution closes the campaign.

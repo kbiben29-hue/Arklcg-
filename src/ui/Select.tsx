@@ -127,7 +127,7 @@ export function Home({
 				)}
 				{onFinalEvening && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onFinalEvening}>
-						The Final Evening →
+						Hemlock Vale · Prelude: The Final Evening
 					</button>
 				)}
 				{onFate && (

@@ -52,14 +52,15 @@ export default function App() {
 	const farm = game?.scenario === 'the_longest_night'
 	const morning = game?.scenario === 'dawn_of_the_final_day'
 	const heath = game?.scenario === 'the_silent_heath'
+	const evening = game?.scenario === 'the_final_evening'
 	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
 	const traces = game?.scenario === 'traces_to_nowhere'
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town || traces)) ? (traces ? (beyond ? 'otherworld' : 'arkham') : town ? 'innsmouth' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, town, traces, beyond],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town || traces)) ? (traces ? (beyond ? 'otherworld' : 'arkham') : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, traces, beyond],
 	)
 
 	const setParty = (p: Party) => {
@@ -124,7 +125,26 @@ export default function App() {
 	const secondReady = !!log?.decks && log.step === 'the_second_evening'
 	const nightReady = !!log?.decks && log.step === 'the_longest_night'
 	const finalReady = !!log?.decks && log.step === 'dawn_of_the_final_day' && !log.flags?.includes('lost_the_campaign')
-	const openFinalEvening = () => setScreen('finalEvening')
+	const eveReady = !!log?.decks && log.step === 'the_final_evening' && !log.flags?.includes('lost_the_campaign')
+	/** Day 3, The Final Evening: the whole decks, the campaign log (flags + areas surveyed), trauma and the bag. The
+	 * intro choice (believe, lie, interrupt) is made on the table. */
+	const startEve = () => {
+		const l = loadValeLog()
+		if (!l?.decks) return
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: l.decks![k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'the_final_evening',
+			vale: { rel: l.rel, added: l.added, why: l.why, day: 3, flags: [...(l.flags ?? []), ...(l.areas ?? []).map((a) => `area:${a}`)] },
+			trauma: l.trauma,
+			removedTokens: l.removed,
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
+	const openFinalEvening = startEve
 	const openFate = () => {
 		if (canPlayFate(loadValeLog())) setScreen('fate')
 	}
@@ -342,7 +362,7 @@ export default function App() {
 				onElina={elinaReady && !(game?.scenario === 'the_vanishing_of_elina_harper' && !game.over) ? startElina : undefined}
 				onSyzygy={syzygyReady ? () => setScreen('syzygy') : undefined}
 				onDeep={deepReady && !(game?.scenario === 'in_too_deep' && !game.over) ? startDeep : undefined}
-				onFinalEvening={log && (log.step === 'the_final_evening' || log.finalEveningOutcome) ? openFinalEvening : undefined}
+				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
