@@ -8,7 +8,7 @@ import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
 import { Builder } from './ui/Builder'
 import { Intro } from './ui/Intro'
-import { Syzygy, Table } from './ui/Table'
+import { Beneath, Syzygy, Table } from './ui/Table'
 import { Evening } from './ui/Evening'
 import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
@@ -16,7 +16,7 @@ import { Reinforce } from './ui/Reinforce'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath'
 
 export default function App() {
 	const saved = loadSaved()
@@ -285,6 +285,8 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** Interlude III (Beneath the Waves), after Devil Reef: from the title screen. */
+	const beneathReady = tic?.step === 'beneath_the_waves'
 	/** Interlude II (The Syzygy), after Elina Harper: from the title screen. */
 	const syzygyReady = tic?.step === 'the_syzygy'
 	/** Scenario III, In Too Deep: the log's decks (or the deck builder's, upgraded with the spendable experience) plus
@@ -386,6 +388,7 @@ export default function App() {
 				onHeath={heathReady ? startHeath : undefined}
 				onElina={elinaReady && !(game?.scenario === 'the_vanishing_of_elina_harper' && !game.over) ? startElina : undefined}
 				onSyzygy={syzygyReady ? () => setScreen('syzygy') : undefined}
+				onBeneath={beneathReady ? () => setScreen('beneath') : undefined}
 				onDeep={deepReady && !(game?.scenario === 'in_too_deep' && !game.over) ? startDeep : undefined}
 				onReef={reefReady && !(game?.scenario === 'devil_reef' && !game.over) ? startReef : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
@@ -451,6 +454,7 @@ export default function App() {
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
+	else if (screen === 'beneath') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #13283a, #04080c)' }}><Beneath onHome={() => setScreen('home')} /></div>
 	else if (screen === 'syzygy') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #17302c, #050b0a)' }}><Syzygy g={null} onHome={() => setScreen('home')} onDeep={startDeep} /></div>
 	else
 		body = (

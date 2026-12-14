@@ -96,6 +96,7 @@ import {
 	EVE,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
+import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
 import { useStageWidth } from './Stage'
@@ -3797,6 +3798,98 @@ function VesselChip({ g, w, onTap, hot }: { g: Game; w: number; onTap: () => voi
 }
 
 /** A story asset found in the reef, next to the key it follows. */
+/** Interlude III: Beneath the Waves — a story window for each key Devil Reef kept (+2 XP each, its token, its relic at
+ * the lighthouse), else the no-keys story; the outro; Elina Harper back; all experience becomes spendable. */
+export function Beneath({ onHome }: { onHome: () => void }) {
+	const log = loadTicLog()
+	const st = GUIDE.beneath_the_waves
+	const flags = log?.flags ?? []
+	const pages = beneathPages(flags)
+	const keys = keysKept(flags)
+	const [page, setPage] = useState(0)
+	const [done, setDone] = useState(flags.includes('beneath_the_waves'))
+	const [drop, setDrop] = useState<number[]>([])
+	const names = (log?.investigators ?? []).map((c) => card(c)?.name ?? c)
+	const elina = log ? elinaHolders(log) : []
+	const finish = () => {
+		const l = loadTicLog()
+		if (!l) return
+		saveTicLog({ ...beneathApply(l, names, drop), updated: Date.now() })
+		setDone(true)
+	}
+	const cur = pages[page]
+	const last = page === pages.length - 1
+	const now = loadTicLog()
+	const spend = (log?.investigators ?? []).map((_, k) => (done ? now?.spendable?.[k] ?? 0 : (log?.spendable?.[k] ?? 0) + (log?.xp[k] ?? 0) + keys.length * KEY_XP))
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={cur?.key ? `The ${cur.key[0].toUpperCase()}${cur.key.slice(1)} Key` : st?.name ?? 'Beneath the Waves'} sub={`${st?.header ?? 'Interlude III'}${cur?.key ? ' · Beneath the Waves' : ''} · ${page + 1} / ${pages.length}`} w={860}>
+				{cur?.key && (
+					<div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}>
+						<KeyDot k={cur.key} size={30} />
+					</div>
+				)}
+				<div className="story" style={{ whiteSpace: 'pre-line', maxHeight: cur?.key ? 250 : 330, overflowY: 'auto' }}>{strip(st?.story[cur?.id ?? '']?.text)}</div>
+				{cur?.key && (
+					<div style={{ marginTop: 10, display: 'flex', gap: 14, alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>
+						<ChaosToken t={KEY_REWARD[cur.key].token} size={44} />
+						<div style={{ textAlign: 'left' }}>
+							<div>The conspiracy deepens: every investigator records <b>+{KEY_XP} experience</b>.</div>
+							<div>
+								This token joins the chaos bag for the rest of the campaign. {KEY_REWARD[cur.key].relic[0].toUpperCase() + KEY_REWARD[cur.key].relic.slice(1)} was brought to the lighthouse.
+							</div>
+						</div>
+					</div>
+				)}
+				{last && (
+					<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+						<b>Campaign log</b>
+						<div>Thomas Dawson returns to the collection.</div>
+						{elina.length > 0 && !done && (
+							<div style={{ marginTop: 6 }}>
+								Elina Harper may come back to the deck of whoever earned her (tap to leave her out):
+								<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 6 }}>
+									{elina.map((k) => (
+										<div key={k} onClick={() => setDrop(drop.includes(k) ? drop.filter((x) => x !== k) : [...drop, k])} style={{ cursor: 'pointer', textAlign: 'center', opacity: drop.includes(k) ? 0.4 : 1, outline: drop.includes(k) ? undefined : '3px solid #7a2a1a', borderRadius: 6, padding: 2 }}>
+											<CardView code="07083" w={78} />
+											<div style={{ fontSize: 13 }}>{drop.includes(k) ? `Left out (${names[k]})` : `Back with ${names[k]}`}</div>
+										</div>
+									))}
+								</div>
+							</div>
+						)}
+						<div>
+							{keys.length ? `Keys kept: ${keys.join(', ')} — ${keys.map((k) => KEY_REWARD[k].token.replace('_', ' ')).join(', ')} added to the bag. ` : 'No keys were kept. '}
+							With a fragment of your memories returned, each investigator may now spend their experience: {names.map((n, k) => `${n} ${spend[k]}`).join(', ')}. Upgrade your decks in the deck builder before Horror in High Gear.
+						</div>
+						{done && <div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>Saved to your Innsmouth campaign log. Next: Scenario V, Horror in High Gear — still being built.</div>}
+					</div>
+				)}
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					{page > 0 && (
+						<button className="btn" onClick={() => setPage(page - 1)}>
+							Back
+						</button>
+					)}
+					{!last ? (
+						<button className="btn glow" onClick={() => setPage(page + 1)}>
+							Continue
+						</button>
+					) : !done ? (
+						<button className="btn glow" disabled={!log} onClick={finish}>
+							Record in the campaign log
+						</button>
+					) : (
+						<button className="btn glow" onClick={onHome}>
+							Title screen
+						</button>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
 function RelicChip({ code, k }: { code: string; k: string }) {
 	const press = usePress(() => openZoom(code), () => openZoom(code))
 	return (
@@ -3808,6 +3901,11 @@ function RelicChip({ code, k }: { code: string; k: string }) {
 
 /** Devil Reef is over: the resolution, the campaign log (the Terror, the tide, where the three keys are) — saved once. */
 function ReefEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const [btw, setBtw] = useState(false)
+	if (btw) return <Beneath onHome={onHome} />
+	return <ReefEndLog g={g} onHome={onHome} onNew={onNew} onBeneath={() => setBtw(true)} />
+}
+function ReefEndLog({ g, onHome, onNew, onBeneath }: { g: Game; onHome: () => void; onNew: () => void; onBeneath: () => void }) {
 	const o = g.over!
 	const r = g.reef!
 	const guide = GUIDE[g.scenario]
@@ -3864,16 +3962,21 @@ function ReefEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 					))}
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
 						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						The keys stay where they are: Interlude III, Beneath the Waves, reads them. Next in the campaign: Interlude III — still being built.
+						The keys stay where they are: Interlude III, Beneath the Waves, reads them.
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
 					<button className="btn" onClick={onNew}>
 						Play again
 					</button>
-					<button className="btn glow" onClick={onHome}>
+					<button className={saved === 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
+					{saved === 'yes' && (
+						<button className="btn glow" onClick={onBeneath}>
+							Interlude III: Beneath the Waves →
+						</button>
+					)}
 				</div>
 			</Parch>
 		</div>

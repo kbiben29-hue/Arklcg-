@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, and Scenario IV, Devil Reef, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
+Scenario III, In Too Deep, Scenario IV, Devil Reef, and Interlude III, Beneath the Waves, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -326,7 +326,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   assets, trauma, `removed`/`added`, flags. `DeepEnd` saves decks, XP, memories, removed/added, story (+ Teachings),
   trauma, notes, flags, step `devil_reef`, and offers "Scenario IV: Devil Reef →" (`startReef` in App.tsx: the same decks +
   story assets — Elina Harper is taken out in setup —, memories, flags, added tokens). `ReefEnd` saves decks, XP,
-  memories, trauma, notes, flags (+ 'devil_reef', `reef:<seed>`), step `beneath_the_waves` (not built). Devil Reef's
+  memories, trauma, notes, flags (+ 'devil_reef', `reef:<seed>`), step `beneath_the_waves`, and offers "Interlude III: Beneath the Waves →" (also the home screen's 'beneath' screen). `engine/beneath.ts` is the interlude (pure data): `beneathPages(flags)` (intro, a page per `#<key>_key_kept` — purple/white/black — or no_keys_story, outro), `beneathApply(log, names, dropElina)`: +2 XP per kept key, its token into `added` (`KEY_REWARD`: cultist / tablet / elder_thing), `idol|mantle|headdress_brought_to_the_lighthouse`, Elina Harper stays in `story` unless left out, then `spendable` += xp (xp → 0), flag `beneath_the_waves`, step `horror_in_high_gear` (not built). `Beneath` in Table.tsx shows it. Devil Reef's
   table: compact tiles, the `VesselChip` bobbing above its location (crew portraits on it, not on the tile), the
   `ReefMarker` (keys, relics, ambush, engine), relic chips next to your keys, `SeaSwell`; the `reef` ambience
   (swell, wind, gulls, surf, `hull`, bell buoy, `splash`, croaks) and fx (`engine` when it sails, `splash`, `terror`). In Too Deep's table: compact tiles with barriers drawn on the
@@ -392,8 +392,7 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-1. Innsmouth: Interlude III, Beneath the Waves (reads `#<key>_key_kept`: +2 XP and a token each, the relic brought to
-   the lighthouse), then Scenario V, Horror in High Gear, and the rest of the campaign, reading `ark.tic` (memories, flags such as
+1. Innsmouth: Scenario V, Horror in High Gear (reads `*_brought_to_the_lighthouse` later in the campaign), and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
