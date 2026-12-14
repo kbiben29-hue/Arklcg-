@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Abducted, TracesState, DawnState, DeepState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -125,6 +125,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.heath) return heathConnected(g, l)
 	if (g.elina) return elinaConnected(g, l)
 	if (g.traces) return tracesConnected(g, l)
+	if (g.reef) return reefConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -167,6 +168,7 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.heath) return heathHp(g, e)
 	if (g.elina) return elinaHp(g, e)
 	if (g.deep) return deepHp(g, e)
+	if (g.reef) return reefHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	// Mother Rachel gets +2 health per investigator
 	if (g.eve && e.code === EVE.rachel) return 2 + 2 * players(g)
@@ -217,6 +219,8 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 	if (g.eve?.allies.some((a) => a.code === EVE.marquez && a.owner === i.idx) && (s === 'i' || s === 'a')) v += 1
 	if (g.hollow) v += hollowSkill(g, i, s)
 	if (g.night) v += nightSkill(g, i, s)
+	// Headdress of Y'ha-nthlei: +1 while investigating a flooded location or attacking/evading an enemy at one
+	if (g.reef && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && holdsRelic(g, i, 'black') && floodFor(g, i) > 0) v += 1
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
@@ -380,6 +384,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'in_too_deep') {
 		setupDeep(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'devil_reef') {
+		setupReef(g, s)
 		run(g)
 		return g
 	}
@@ -638,6 +647,8 @@ function exec(g: Game, s: Step) {
 			if (i && !isOut(i)) drawPlayer(g, i, s.n, !!s.cont)
 			return
 		case 'gain':
+			// Hunting Deep One: while it is engaged with you, you cannot gain resources
+			if (i && g.reef && g.enemies.some((e) => e.code === REEF.hunting && e.engaged === i.idx)) return say(g, `The Hunting Deep One keeps ${i.name} from gaining resources.`)
 			if (i && !isOut(i)) i.resources += s.n
 			return
 		case 'discover':
@@ -707,6 +718,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('heath')) return heathStep(g, s)
 			if (s.k.startsWith('elina')) return elinaStep(g, s)
 			if (s.k.startsWith('deep')) return deepStep(g, s)
+			if (s.k.startsWith('reef')) return reefStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			return choice(g, s)
 	}
@@ -753,6 +765,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.heath ? [{ k: 'heathEnemyEnds' }] : []),
 			...(g.elina ? [{ k: 'elinaEnemyEnds' }] : []),
 			...(g.deep ? [{ k: 'deepEnemyEnds' }] : []),
+			...(g.reef ? [{ k: 'reefEnemyEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
@@ -784,8 +797,14 @@ function turnStart(g: Game, i: Investigator) {
 	if (g.heath) heathTurnStart(g, i)
 	if (g.traces) tracesTurnStart(g, i)
 	const l = loc(g, i.loc)
-	// the struggle for air is The Pit of Despair's rule
-	i.gasping = g.scenario === 'the_pit_of_despair' && !!l && l.flood === 2
+	// the struggle for air is The Pit of Despair's rule (and Devil Reef's agendas')
+	i.gasping = (g.scenario === 'the_pit_of_despair' && !!l && l.flood === 2) || (!!g.reef && floodFor(g, i) === 2)
+	// Psychic Pull: lose 1 action
+	if (g.reef?.lose.includes(i.idx)) {
+		i.actions -= g.reef.lose.filter((x) => x === i.idx).length
+		g.reef.lose = g.reef.lose.filter((x) => x !== i.idx)
+		i.actions = Math.max(0, i.actions)
+	}
 	i.breathed = false
 	if (i.gasping) say(g, `${i.name} begins the turn at a fully flooded location and struggles for air!`)
 }
@@ -841,6 +860,11 @@ function upkeep(g: Game) {
 		for (const e of g.enemies) if (g.deep.stalled.includes(e.uid)) e.exhausted = true
 		g.deep.stalled = []
 	}
+	// The Terror of Devil Reef (v. II): it cannot ready for the remainder of the round
+	if (g.reef) {
+		for (const e of g.enemies) if (g.reef.stalled.includes(e.uid)) e.exhausted = true
+		g.reef.stalled = []
+	}
 	engageAll(g)
 	const order = rotate(g)
 	now(g,
@@ -854,6 +878,7 @@ function upkeep(g: Game) {
 		...(g.heath ? [{ k: 'heathRoundEnds' }] : []),
 		...(g.elina ? [{ k: 'elinaRoundEnds' }] : []),
 		...(g.deep ? [{ k: 'deepRoundEnds' }] : []),
+		...(g.reef ? [{ k: 'reefRoundEnds' }] : []),
 		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
@@ -877,6 +902,7 @@ export function agendaCard(g: Game) {
 	if (isHeath(g)) return ENC[HEATH.agendas[g.agenda.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.agendas[g.agenda.stage - 1]]
 	if (isDeep(g)) return ENC[DEEP.agendas[g.agenda.stage - 1]]
+	if (isReef(g)) return ENC[g.agenda.stage === 1 ? (g.reef?.terror === 'v1' ? REEF.agendaV1 : REEF.agendaV2) : REEF.agenda2]
 	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
@@ -889,6 +915,7 @@ export function actCard(g: Game) {
 	if (isHeath(g)) return ENC[HEATH.acts[g.act.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.acts[g.act.stage - 1]]
 	if (isDeep(g)) return ENC[DEEP.acts[0]]
+	if (isReef(g)) return ENC[REEF.act]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
@@ -900,7 +927,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isTraces(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -914,6 +941,7 @@ function advanceAgenda(g: Game) {
 	if (isHeath(g)) return heathAgenda(g)
 	if (isElina(g)) return elinaAgenda(g)
 	if (isDeep(g)) return deepAgenda(g)
+	if (isReef(g)) return reefAgenda(g)
 	if (isTraces(g)) return tracesAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
@@ -947,7 +975,7 @@ function advanceAct(g: Game) {
 	if (isNight(g)) return nightAct(g)
 	if (isHeath(g)) return heathAct(g)
 	if (isElina(g)) return elinaCheckAct(g)
-	if (isDeep(g) || isTraces(g)) return
+	if (isDeep(g) || isReef(g) || isTraces(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -992,6 +1020,7 @@ function raiseFlood(g: Game, l: Location): boolean {
 	if (l.flood >= max) return false
 	l.flood = (l.flood + 1) as 1 | 2
 	say(g, `${nameOf(l.code)} is now ${l.flood === 2 ? 'fully' : 'partially'} flooded.`)
+	if (g.reef) idolWakes(g, l)
 	return true
 }
 function setFlood(g: Game, l: Location, lvl: 1 | 2) {
@@ -1000,6 +1029,7 @@ function setFlood(g: Game, l: Location, lvl: 1 | 2) {
 	if (l.flood >= to) return
 	l.flood = to
 	say(g, `${nameOf(l.code)} is now ${to === 2 ? 'fully' : 'partially'} flooded.`)
+	if (g.reef) idolWakes(g, l)
 }
 
 function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
@@ -1014,6 +1044,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isNight(g)) return nightRevealed(g, l, s.inv)
 	if (isHeath(g)) return heathRevealed(g, l, s.inv)
 	if (isDeep(g)) return deepRevealed(g, l)
+	if (isReef(g)) return reefRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
@@ -1084,6 +1115,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isHeath(g)) return heathLocAbilities(g, i, l)
 	if (isElina(g)) return elinaLocAbilities(g, i, l)
 	if (isDeep(g)) return deepLocAbilities(g, i, l)
+	if (isReef(g)) return reefLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
@@ -1172,7 +1204,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1200,6 +1232,15 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			if (!needAction(1 + frozen(g, i)) || !connected(g, l.id).includes(it.loc)) return false
 			// In Too Deep: barriers block the way
 			if (g.deep && !deepOpen(g, l.id, it.loc)) return false
+			// Devil Reef: no moving on your own in the vessel; swimming between Ocean locations costs 2 more actions
+			if (g.reef) {
+				const c = reefMoveCost(g, i, it.loc)
+				if (c == null || !needAction(c + frozen(g, i))) return false
+				g.prompt = null
+				spendAction(g, i, c + frozenPay(g, i))
+				later(g, { k: 'moveTo', inv: i.idx, loc: it.loc })
+				return
+			}
 			if (isRock(g)) {
 				const why = rockCantMove(g, i, it.loc)
 				if (why) return false
@@ -1334,6 +1375,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				later(g, testStep(g, i, 'w', 3, 'treachery', "Dreams of R'lyeh", { onWin: [{ k: 'discardThreat', inv: i.idx, uid: t.uid }] }))
 				return
 			}
+			if (g.reef && t.code === REEF.dragged) return reefThreat(g, i, t)
 			if (t.code === UNDERTOW) {
 				if (!i.hand.length) return false
 				g.prompt = { kind: 'pickHand', inv: i.idx, title: 'Undertow: discard 1 card from your hand to fight the pull of the tides', count: 1, then: 'undertowFight', data: t.uid, optional: true }
@@ -1550,6 +1592,7 @@ function choice(g: Game, s: Step) {
 					options: [...new Set(e.keys)].map((k) => ({ id: k, label: `Take the ${k} key` })),
 					then: 'amalgamEvadeKey', data: e.uid, optional: true }
 			}
+			if (g.reef) predatorLoot(g, i!, e)
 			// Larval Tunnel: after you successfully evade an enemy here, you may draw the card beneath it
 			if (g.heath && loc(g, i!.loc)?.code === HEATH.larval) now(g, { k: 'heathLarvalAsk', inv: i!.idx })
 			return
@@ -1658,6 +1701,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isHeath(g)) return heathLocAbility(g, i, l, what)
 	if (isElina(g)) return elinaLocAbility(g, i, l, what)
 	if (isDeep(g)) return deepLocAbility(g, i, l, what)
+	if (isReef(g)) return reefLocAbility(g, i, l, what)
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
@@ -1703,7 +1747,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
 	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.traces ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
@@ -1733,6 +1777,7 @@ function engageAll(g: Game) {
 function prey(g: Game, e: Enemy, opts: Investigator[]): Investigator {
 	if (opts.length === 1) return opts[0]
 	const t = card(e.code).text ?? ''
+	if (/Prey<\/b> - Fewest cards in hand/.test(t)) return [...opts].sort((a, b) => a.hand.length - b.hand.length)[0]
 	if (/Prey<\/b> - Lowest remaining health/.test(t)) return [...opts].sort((a, b) => a.hp - a.damage - (b.hp - b.damage))[0]
 	const m = t.match(/Prey<\/b> - Lowest \[(\w+)\]/)
 	if (m) {
@@ -1755,6 +1800,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 	if (e.code === YOUNG_DEEP_ONE) now(g, { k: 'damage', inv: idx, dmg: 0, hor: 1, direct: false, src: 'Young Deep One' })
 	if (e.code === DEEP_ONE_BULL) now(g, { k: 'bullDiscard', inv: idx })
 	if (g.deep) deepAfterEngage(g, e, i)
+	if (g.reef) reefAfterEngage(g, e, i)
 	if (e.code === PIT.amalgam && i.keys.length) {
 		g.prompt = {
 			kind: 'choose',
@@ -1773,6 +1819,7 @@ function hunters(g: Game) {
 	if (isNight(g)) return nightMoves(g)
 	if (isHeath(g)) return heathMoves(g)
 	if (isDeep(g)) return deepHunters(g)
+	if (isReef(g)) return reefHunters(g)
 	if (isTraces(g)) return tracesHunters(g)
 	if (isEve(g)) eveBertie(g)
 	for (const e of g.enemies) {
@@ -1825,6 +1872,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isElina(g) && elinaTreachery(g, i, code, surge)) return
 	if (isDeep(g) && c.type === 'enemy') return deepEnemyDrawn(g, i, code)
 	if (isDeep(g) && deepTreachery(g, i, code, surge)) return
+	if (isReef(g) && c.type === 'enemy') return reefEnemyDrawn(g, i, code)
+	if (isReef(g) && reefTreachery(g, i, code, surge)) return
 	if (isTraces(g) && (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code))) return void storyOut(g, i, code)
 	if (isTraces(g) && c.type === 'enemy') return tracesEnemyDrawn(g, i, code)
 	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
@@ -2034,11 +2083,11 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.house && e.site) now(g, { k: 'houseAfterAttack', enemy: uid, inv: idx })
 	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
 	if (g.heath) heathAfterAttack(g, e)
-	if (g.elina) dawsonReacts(g, i)
+	if (g.elina || g.reef) dawsonReacts(g, i)
 	if (g.traces) tracesAfterAttack(g, e, i)
 	// The Final Evening: an Elusive resident slips away after it attacks (if it was ready)
 	if (g.eve && !e.exhausted && /\bElusive\b/.test(keyText(g, e.code))) now(g, { k: 'eveElusive', enemy: uid })
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep)!.massive.push(uid)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -2156,11 +2205,12 @@ function checkDefeat(g: Game) {
 		if (g.house) houseGone(g, i)
 		if (g.night) nightGone(g, i)
 		if (g.heath) heathGone(g, i)
+		if (g.reef) g.reef.aboard = g.reef.aboard.filter((x) => x !== i.idx)
 	}
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isTraces(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2175,6 +2225,7 @@ function endScenario(g: Game, res: string) {
 	if (isHeath(g)) res = heathEnding(g, res)
 	if (isElina(g)) res = elinaEnding(g, res)
 	if (isDeep(g)) res = deepEnding(g, res)
+	if (isReef(g)) res = reefEnding(g, res)
 	if (isTraces(g)) res = tracesEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
@@ -2183,7 +2234,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isTraces(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2459,6 +2510,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = deepToken(g, tok, i, hard)
 		if (v) return v
 	}
+	if (isReef(g)) {
+		const v = reefToken(g, tok, i, hard)
+		if (v) return v
+	}
 	if (isTraces(g)) {
 		const v = tracesToken(g, tok, i, hard)
 		if (v) return v
@@ -2498,6 +2553,11 @@ function revealToken(g: Game) {
 		tv.v *= 2
 		tv.note = `${tv.note ? tv.note + ' ' : ''}Hunting Nightgaunt doubles the negative modifier.`
 	}
+	// Aquatic Ambush: attacking an enemy at a flooded location reveals an additional token (max once per test)
+	if (g.reef && ambushes(g, i)) {
+		tv.again = true
+		tv.note = `${tv.note ? tv.note + ' ' : ''}Aquatic Ambush reveals another token.`
+	}
 	t.token = tok
 	t.tokenValue = tv.v
 	t.tokenNote = tv.note
@@ -2530,6 +2590,7 @@ function revealToken(g: Game) {
 	else if (isHeath(g)) t.after.push(...heathTokenAfter(g, tok, t.success!, hard, i))
 	else if (isElina(g)) t.after.push(...elinaTokenAfter(g, tok, t.success!, hard, i))
 	else if (isDeep(g)) t.after.push(...deepTokenAfter(g, tok, t.success!, i))
+	else if (isReef(g)) t.after.push(...reefTokenAfter(g, tok, t.success!, hard, i))
 	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
@@ -2570,6 +2631,7 @@ function testDone(g: Game) {
 		if (isRock(g)) steps.push(...rockFailed(g, t))
 		if (isHouse(g)) steps.push(...houseFailed(g, t))
 		if (isHeath(g)) steps.push(...heathFailed(g, t))
+		if (isReef(g)) steps.push(...reefFailed(g, t))
 		// The Hemlock Curse: if this skill test fails, discard each card in your hand
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
@@ -2605,7 +2667,9 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.hollow && hollowDefeat(g, e)) return
 	if (g.house && e.site) return houseLocDefeated(g, e)
 	if (g.elina && priestRises(g, e)) return
+	if (g.reef && terrorSurvives(g, e)) return
 	say(g, `${nameOf(e.code)} is defeated!`)
+	if (g.reef) predatorLoot(g, i, e)
 	if (g.elina && elinaDefeated(g, i, e)) return
 	if (g.traces && tracesDefeated(g, i, e)) return
 	if (g.eve && eveDefeated(g, i, e)) return
@@ -9335,6 +9399,8 @@ export function isAloof(g: Game, e: Enemy) {
 	if (!/\bAloof\b/.test(keyText(g, e.code))) return false
 	// The Rescue: the kidnapper loses aloof
 	if (g.elina && g.act.stage === 2 && e.code === g.elina.kidnapper) return false
+	// Lloigor loses aloof while an investigator at its location has no cards in hand
+	if (g.reef && e.code === REEF.lloigor && active(g).some((i) => i.loc === e.loc && !i.hand.length)) return false
 	if (g.heath && isInsect(e.code) && (g.agenda.stage >= 2 || g.enemies.some((q) => q.code === HEATH.queen && q.uid !== e.uid && !!q.loc && q.loc === e.loc))) return false
 	return true
 }
@@ -14788,4 +14854,808 @@ function eveEnding(g: Game, res: string) {
 	}
 	g.steps = []
 	return chain[chain.length - 1]
+}
+
+// ================================================================ Devil Reef (The Innsmouth Conspiracy, Scenario IV)
+// Three weeks earlier: Mr. Moore's Fishing Vessel takes you out to Devil Reef. Churning Waters in the middle, five
+// islands around it (connected by their icons: to Churning Waters, and in a ring once revealed); caves grow out of each island as it is
+// revealed — Tidal Tunnels below, left and right, and the Unfathomable Depths of Y'ha-nthlei beyond them. Find the
+// purple, white and black keys and get back to the boat before the tide swallows the reef.
+export const REEF = {
+	scenario: '07163',
+	agendaV1: '07164',
+	agendaV2: '07165',
+	agenda2: '07166',
+	terrorV1: '07164b',
+	terrorV2: '07165b',
+	act: '07167',
+	churning: '07168',
+	lonely: '07169',
+	cove: '07170',
+	waveworn: '07171',
+	salt: '07172',
+	black: '07173',
+	bootA: '07174a',
+	bootB: '07174b',
+	grottoA: '07175a',
+	grottoB: '07175b',
+	ruinsA: '07176a',
+	ruinsB: '07176b',
+	templeA: '07177a',
+	templeB: '07177b',
+	vessel: '07178',
+	idol: '07179',
+	mantle: '07180',
+	headdress: '07181',
+	predator: '07182',
+	hunting: '07183',
+	shapes: '07184',
+	ambush: '07185',
+	horrors: '07186',
+	stowaway: '07187',
+	dragged: '07188',
+	lloigor: '07086',
+	pull: '07087',
+	malfunction: '07099',
+}
+export const isReef = (g: Game) => g.scenario === 'devil_reef'
+const ISLANDS = [REEF.lonely, REEF.cove, REEF.waveworn, REEF.salt, REEF.black]
+const TUNNELS = [PIT.underwaterCavern, PIT.underwaterCavern, PIT.tidalPool, PIT.tidalPool, PIT.undergroundRiver, PIT.undergroundRiver, REEF.bootA, REEF.bootB]
+/** The five island spots around Churning Waters (x, y on the table): each has room for its caves below, left and right
+ * (the clusters sit apart, so caves of different islands are never adjacent). */
+export const REEF_SPOTS: [number, number][] = [[1, 0], [4.4, 0], [7.8, 0], [1, 2.6], [7.8, 2.6]]
+export const REEF_CHURNING: [number, number] = [4.4, 2.3]
+/** Where each island's revealed text puts its caves: Tidal Tunnels (t) and Unfathomable Depths (d), relative to it. */
+const REEF_GROW: Record<string, { t: [number, number][]; d: [number, number][] }> = {
+	[REEF.lonely]: { t: [[-1, 0], [1, 0]], d: [] },
+	[REEF.cove]: { t: [[0, 1]], d: [[-1, 1]] },
+	[REEF.waveworn]: { t: [[-1, 0], [1, 0]], d: [[0, 1]] },
+	[REEF.salt]: { t: [[0, 1]], d: [] },
+	[REEF.black]: { t: [[-1, 0], [0, 1]], d: [[-1, 1]] },
+}
+/** The keys of Y'ha-nthlei: which key each Unfathomable Depths holds, the two keys and clues it asks for, the flashback. */
+export const REEF_CLAIM: Record<string, { key: Key; need: [Key, Key]; per: number; fb: 'ix' | 'x' | 'xi' }> = {
+	[REEF.grottoA]: { key: 'purple', need: ['red', 'blue'], per: 2, fb: 'ix' },
+	[REEF.grottoB]: { key: 'purple', need: ['green', 'yellow'], per: 3, fb: 'ix' },
+	[REEF.ruinsA]: { key: 'white', need: ['red', 'yellow'], per: 2, fb: 'x' },
+	[REEF.ruinsB]: { key: 'white', need: ['blue', 'green'], per: 3, fb: 'x' },
+	[REEF.templeA]: { key: 'black', need: ['red', 'green'], per: 2, fb: 'xi' },
+	[REEF.templeB]: { key: 'black', need: ['blue', 'yellow'], per: 3, fb: 'xi' },
+}
+const REEF_FB: Record<string, { story: string; memory: string; title: string; relic: string; key: Key }> = {
+	ix: { story: 'flashback_9_story', memory: 'discovery of a strange idol', title: 'Flashback IX', relic: REEF.idol, key: 'purple' },
+	x: { story: 'flashback_10_story', memory: 'discovery of an unholy mantle', title: 'Flashback X', relic: REEF.mantle, key: 'white' },
+	xi: { story: 'flashback_11_story', memory: 'discovery of a mystical relic', title: 'Flashback XI', relic: REEF.headdress, key: 'black' },
+}
+/** The story asset that follows each of the three keys. */
+export const RELIC_OF: Partial<Record<Key, string>> = { purple: REEF.idol, white: REEF.mantle, black: REEF.headdress }
+const REEF_SETS = ['devil_reef', 'agents_of_hydra', 'creatures_of_the_deep', 'malfunction', 'rising_tide']
+
+const r10 = (v: number) => Math.round(v * 10) / 10
+const isOcean = (l: Location) => hasTrait(l.code, 'ocean')
+const isCave = (l: Location) => hasTrait(l.code, 'cave')
+export const isIsland = (l: Location) => ISLANDS.includes(l.code)
+export const isYha = (code: string) => !!REEF_CLAIM[code]
+/** The name a location shows (its unrevealed side's name while unrevealed). */
+export const reefName = (g: Game, id: string | null) => {
+	const l = loc(g, id)
+	if (!l) return '?'
+	return l.revealed ? nameOf(l.code) : ((card(l.code) as { backName?: string }).backName ?? nameOf(l.code))
+}
+/** Is this investigator in the Fishing Vessel? */
+export const aboard = (g: Game, i: Investigator) => !!g.reef?.aboard.includes(i.idx)
+/** Your location's flood level — in the Fishing Vessel your location counts as unflooded. */
+export function floodFor(g: Game, i: Investigator) {
+	if (aboard(g, i)) return 0
+	return loc(g, i.loc)?.flood ?? 0
+}
+/** Who controls a key (an active investigator), if anyone. */
+export const keyHolder = (g: Game, k: Key) => active(g).find((i) => i.keys.includes(k))
+/** Does this investigator control one of the story assets found in the reef (it follows its key)? */
+export const holdsRelic = (g: Game, i: Investigator, k: Key) => !!g.reef?.relics.includes(k) && i.keys.includes(k) && !isOut(i)
+
+/** The islands' connection icons (read off the cards): Churning Waters (triangle) connects to every island, either
+ * side; an unrevealed island (circle) only to Churning Waters; revealed, they link in a ring — Lonely Isle (square) to
+ * Black Reef (plus) and Salt Marshes (diamond), Hidden Cove (heart) to Salt Marshes and Waveworn Island (star),
+ * Waveworn Island to Black Reef. */
+const ISLAND_LINKS: [string, string][] = [
+	[REEF.lonely, REEF.black],
+	[REEF.lonely, REEF.salt],
+	[REEF.cove, REEF.salt],
+	[REEF.cove, REEF.waveworn],
+	[REEF.waveworn, REEF.black],
+]
+function reefConnected(g: Game, l: Location): string[] {
+	if (l.code === REEF.churning) return g.locs.filter(isIsland).map((x) => x.id)
+	const out: string[] = []
+	if (isIsland(l)) {
+		const c = g.locs.find((x) => x.code === REEF.churning)
+		if (c) out.push(c.id)
+		if (l.revealed)
+			for (const [a, b] of ISLAND_LINKS) {
+				const other = l.code === a ? b : l.code === b ? a : null
+				const o = other ? g.locs.find((x) => x.code === other) : undefined
+				if (o?.revealed) out.push(o.id)
+			}
+	}
+	for (const o of g.locs) {
+		if (o.id === l.id || o.code === REEF.churning) continue
+		if (isOcean(l) && isOcean(o)) continue
+		const dx = Math.abs(r10(o.x - l.x))
+		const dy = Math.abs(r10(o.y - l.y))
+		if ((dx === 1 && dy === 0) || (dx === 0 && dy === 1)) out.push(o.id)
+	}
+	return out
+}
+/** How many actions moving to a connecting location costs (null: you can't): in the vessel you can't move on your own;
+ * swimming from one Ocean location to another costs 2 more. */
+export function reefMoveCost(g: Game, i: Investigator, to: string): number | null {
+	const l = loc(g, i.loc)
+	const t = loc(g, to)
+	if (!l || !t || !connected(g, l.id).includes(to)) return null
+	if (aboard(g, i)) return null
+	return isOcean(l) && isOcean(t) ? 3 : 1
+}
+
+function setupReef(g: Game, s: Setup) {
+	const memories = [...(s.tic?.memories ?? [])]
+	const flags = s.tic?.flags ?? []
+	const r: ReefState = {
+		vessel: null,
+		aboard: [],
+		noBoard: [],
+		depthsAside: [],
+		terror: memories.includes('a battle with a horrifying devil') ? 'v1' : 'v2',
+		relics: [],
+		actKeys: [],
+		tide: false,
+		peeked: [],
+		ambush: 0,
+		malfunction: 0,
+		massive: [],
+		stalled: [],
+		lose: [],
+		used: [],
+		memories,
+		flags: [...flags],
+		notes: [],
+	}
+	g.reef = r
+	for (const t of s.tic?.added ?? []) g.bag.push(t)
+	// Investigator setup: Elina Harper is removed from the game for this scenario
+	for (const i of g.invs) {
+		i.deck = i.deck.filter((c) => c.code !== ELINA.harper)
+		i.play = i.play.filter((c) => c.code !== ELINA.harper)
+	}
+	// Churning Waters (fully flooded) with the Fishing Vessel; everyone begins in the vessel
+	const cw = addLoc(g, REEF.churning, REEF_CHURNING[0], REEF_CHURNING[1])
+	cw.revealed = true
+	cw.flood = 2
+	r.vessel = cw.id
+	for (const i of g.invs) i.loc = cw.id
+	r.aboard = g.invs.map((i) => i.idx)
+	// the five Devil Reef islands, shuffled into their spots, unrevealed
+	const isl = shuffle([...ISLANDS], rng(g))
+	isl.forEach((code, k) => addLoc(g, code, REEF_SPOTS[k][0], REEF_SPOTS[k][1]))
+	// the Unfathomable Depths: one of each name removed without looking; the other 3 set aside
+	r.depthsAside = shuffle([[REEF.grottoA, REEF.grottoB], [REEF.ruinsA, REEF.ruinsB], [REEF.templeA, REEF.templeB]].map((p) => p[pick(2, rng(g))]), rng(g))
+	g.tidal = shuffle([...TUNNELS], rng(g))
+	// keys: purple, white and black faceup; the other four facedown
+	g.keysAside = { up: ['purple', 'white', 'black'], down: shuffle<Key>(['red', 'yellow', 'green', 'blue'], rng(g)) }
+	g.setAside = [REEF.idol, REEF.mantle, REEF.headdress]
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!REEF_SETS.includes(c.set)) continue
+		if (!['enemy', 'treachery'].includes(c.type) || [REEF.terrorV1, REEF.terrorV2].includes(c.code)) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		drawOpening(g, i)
+	})
+	say(g, 'Friday, September 2, 1927. Three weeks earlier: Mr. Moore takes you out to Devil Reef in his fishing boat.')
+	notice(g, { kind: 'notice', style: 'card', title: 'Fishing Vessel', code: REEF.vessel, text: 'Everyone begins in the Fishing Vessel at Churning Waters. Tap your location to enter or leave it (free, once per round). While you are in it your location counts as unflooded, and you cannot move on your own; its ➤ ability (1 action) sails it — and everyone in it — to a connecting Ocean location. Swimming from one Ocean location to another costs 2 more actions.' })
+	g.steps = []
+	// Thomas Dawson: in an opening hand (the mission succeeded), else shuffled into a deck
+	const ok = flags.includes('mission_succeeded')
+	if (g.invs.length === 1) later(g, { k: ok ? 'reefDawsonHand' : 'reefDawsonDeck', inv: 0, choice: '0' })
+	else later(g, { k: 'reefAsk', p: { kind: 'choose', inv: 0, title: ok ? 'Agent Dawson boards the ship: add Thomas Dawson to whose opening hand?' : 'Agent Dawson comes along: shuffle Thomas Dawson into whose deck?', options: g.invs.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: ok ? 'reefDawsonHand' : 'reefDawsonDeck' } })
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- locations
+function reefPlace(g: Game, from: Location, code: string, dx: number, dy: number) {
+	const x = r10(from.x + dx)
+	const y = r10(from.y + dy)
+	if (g.locs.some((l) => r10(l.x) === x && r10(l.y) === y)) return
+	addLoc(g, code, x, y)
+}
+function reefRevealed(g: Game, l: Location) {
+	const r = g.reef!
+	const grow = REEF_GROW[l.code]
+	if (grow) {
+		for (const [dx, dy] of grow.t) {
+			const c = g.tidal?.shift()
+			if (c) (reefPlace(g, l, c, dx, dy), say(g, 'A Tidal Tunnel opens in the rock.'))
+		}
+		for (const [dx, dy] of grow.d) {
+			const c = r.depthsAside.shift()
+			if (c) (reefPlace(g, l, c, dx, dy), say(g, 'Beyond it, the Unfathomable Depths.'))
+		}
+	}
+	switch (l.code) {
+		case REEF.waveworn:
+		case REEF.salt:
+		case REEF.black:
+		case PIT.undergroundRiver:
+		case REEF.grottoA:
+		case REEF.grottoB:
+			raiseFlood(g, l)
+			break
+		case PIT.underwaterCavern:
+		case REEF.ruinsA:
+		case REEF.ruinsB:
+			setFlood(g, l, 2)
+			break
+	}
+	if ([PIT.tidalPool, REEF.bootA, REEF.bootB].includes(l.code)) placeKeyFacedown(g, l)
+	const claim = REEF_CLAIM[l.code]
+	if (claim && g.keysAside.up.includes(claim.key)) {
+		take(g.keysAside.up as string[], claim.key)
+		l.keys.push(claim.key)
+		l.hiddenKeys.push(claim.key)
+		say(g, `The ${claim.key} key lies in ${nameOf(l.code)}.`)
+	}
+}
+
+type ReefAb = { what: string; label: string; action: boolean; code?: string; cost?: number }
+export function reefLocAbilities(g: Game, i: Investigator, l: Location): ReefAb[] {
+	const r = g.reef!
+	const out: ReefAb[] = []
+	const here = r.vessel === l.id
+	const inIt = aboard(g, i)
+	if (takeableKeys(g, i) && !isYha(l.code)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
+	// Y'ha-nthlei: the investigators here control both keys and spend the clues, as a group
+	const claim = REEF_CLAIM[l.code]
+	if (claim && l.keys.includes(claim.key)) {
+		const crew = active(g).filter((x) => x.loc === l.id)
+		const keys = crew.flatMap((x) => x.keys)
+		const need = claim.per * players(g)
+		const have = crew.reduce((n, x) => n + x.clues, 0)
+		if (claim.need.every((k) => keys.includes(k)) && have >= need) out.push({ what: 'claim', label: `Spend ${need} clues as a group (you hold the ${claim.need.join(' and ')} keys): take the ${claim.key} key and read ${REEF_FB[claim.fb].title}`, action: false, code: l.code })
+	}
+	// the Fishing Vessel: enter or leave it (free, once per round)
+	if (here && !inIt && !i.used.includes('board@round') && canBoard(g, i)) out.push({ what: 'board', label: 'Enter the Fishing Vessel', action: false, code: REEF.vessel })
+	if (inIt && !i.used.includes('board@round')) out.push({ what: 'leave', label: 'Leave the Fishing Vessel', action: false, code: REEF.vessel })
+	if (inIt && !r.malfunction) {
+		const sea = connected(g, l.id).filter((x) => isOcean(loc(g, x)!))
+		if (sea.length) out.push({ what: 'sail', label: 'Fishing Vessel: sail to a connecting Ocean location (everyone in it comes along)', action: true, code: REEF.vessel })
+	}
+	if (here && r.malfunction) out.push({ what: 'fix', label: `Malfunction: test Intellect (3) to discard it${r.malfunction > 1 ? ` (${r.malfunction} attached)` : ''}`, action: true, code: REEF.malfunction })
+	if (l.code === REEF.churning && inIt) out.push({ what: 'resign', label: 'Resign: everyone in the Fishing Vessel sails back to the harbour (their purple, white and black keys go on the act)', action: true })
+	if (l.code === REEF.salt && i.keys.includes('purple') && !r.used.includes('salt') && g.locs.some((x) => !x.revealed && !isIsland(x))) out.push({ what: 'salt', label: 'You control the purple key: look at the revealed side of a Tidal Tunnel or Unfathomable Depths', action: true })
+	if (l.code === REEF.bootA && i.keys.includes('white') && !r.used.includes('boot-a')) out.push({ what: 'bootA', label: 'You control the white key: draw 3 cards', action: true })
+	if (l.code === REEF.bootB && i.keys.includes('black') && !r.used.includes('boot-b')) out.push({ what: 'bootB', label: 'You control the black key: gain 5 resources', action: true })
+	if (l.code === PIT.underwaterCavern && g.locs.some((x) => x.id !== l.id && x.flood > 0 && x.revealed && isCave(x)) && !inIt) out.push({ what: 'cavern', label: 'Swim to a flooded cave', action: true })
+	// Awakened Mantle: exhaust it to move to a connecting flooded location
+	if (holdsRelic(g, i, 'white') && !r.used.includes('mantle@round') && floodFor(g, i) > 0 && connected(g, l.id).some((x) => loc(g, x)!.flood > 0)) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
+	return out
+}
+/** Can this investigator get into the vessel now? */
+function canBoard(g: Game, i: Investigator) {
+	const r = g.reef!
+	if (r.noBoard.includes(i.idx)) return false
+	if (i.threat.some((t) => t.code === REEF.dragged)) return false
+	if (g.enemies.some((e) => e.code === REEF.hunting && e.engaged === i.idx)) return false
+	return true
+}
+function board(g: Game, i: Investigator) {
+	const r = g.reef!
+	if (r.aboard.includes(i.idx)) return
+	r.aboard.push(i.idx)
+	i.breathed = true
+	say(g, `${i.name} climbs into the Fishing Vessel.`)
+}
+function unboard(g: Game, i: Investigator, why = '') {
+	const r = g.reef!
+	if (!r.aboard.includes(i.idx)) return
+	r.aboard = r.aboard.filter((x) => x !== i.idx)
+	say(g, `${i.name} ${why || 'climbs out of the Fishing Vessel'}.`)
+}
+function reefLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const r = g.reef!
+	switch (what) {
+		case 'keys':
+			takeKeys(g, i, l)
+			return reefCheckAct(g)
+		case 'claim': {
+			const c = REEF_CLAIM[l.code]
+			if (!c) return
+			let need = c.per * players(g)
+			for (const x of [i, ...active(g).filter((x) => x !== i && x.loc === l.id)]) {
+				const k = Math.min(need, x.clues)
+				x.clues -= k
+				need -= k
+			}
+			const n = l.keys.indexOf(c.key)
+			if (n >= 0) (l.keys.splice(n, 1), l.hiddenKeys.splice(n, 1))
+			i.keys.push(c.key)
+			say(g, `${i.name} takes the ${c.key} key.`)
+			reefFlashback(g, i, c.fb)
+			return reefCheckAct(g)
+		}
+		case 'board':
+			i.used.push('board@round')
+			return board(g, i)
+		case 'leave':
+			i.used.push('board@round')
+			return unboard(g, i)
+		case 'sail': {
+			const sea = connected(g, l.id).filter((x) => isOcean(loc(g, x)!))
+			if (sea.length === 1) return now(g, { k: 'reefSail', inv: i.idx, choice: sea[0] })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Sail the Fishing Vessel to…', options: sea.map((id) => ({ id, label: reefName(g, id), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })), then: 'reefSail' }
+			return
+		}
+		case 'fix':
+			return now(g, testStep(g, i, 'i', 3, 'other', 'Malfunction', { onWin: [{ k: 'reefFixed' }] }))
+		case 'resign':
+			return reefResign(g, i)
+		case 'salt': {
+			const opts = g.locs.filter((x) => !x.revealed && !isIsland(x))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Salt Marshes: look at the revealed side of…', options: opts.map((x) => ({ id: x.id, label: `${reefName(g, x.id)} (near ${reefName(g, nearestIsland(g, x)?.id ?? null)})`, code: x.code, back: true })), then: 'reefPeek' }
+			return
+		}
+		case 'bootA':
+			r.used.push('boot-a')
+			say(g, `${i.name} finds a bootlegger's cache: draws 3 cards.`)
+			return now(g, { k: 'draw', inv: i.idx, n: 3 })
+		case 'bootB':
+			r.used.push('boot-b')
+			i.resources += 5
+			return say(g, `${i.name} finds a bootlegger's stash: gains 5 resources.`)
+		case 'cavern': {
+			const opts = g.locs.filter((x) => x.id !== l.id && x.flood > 0 && x.revealed && isCave(x))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Underwater Cavern: move to a flooded cave', options: opts.map((x) => ({ id: x.id, label: nameOf(x.code), code: x.code })), then: 'pickMove' }
+			return
+		}
+		case 'mantle': {
+			const opts = connected(g, l.id).filter((x) => loc(g, x)!.flood > 0)
+			r.used.push('mantle@round')
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Awakened Mantle: move to a connecting flooded location', options: opts.map((id) => ({ id, label: reefName(g, id), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })), then: 'pickMove' }
+			return
+		}
+	}
+}
+const nearestIsland = (g: Game, l: Location) => [...g.locs.filter(isIsland)].sort((a, b) => Math.abs(a.x - l.x) + Math.abs(a.y - l.y) - (Math.abs(b.x - l.x) + Math.abs(b.y - l.y)))[0]
+function reefResign(g: Game, i: Investigator) {
+	const r = g.reef!
+	const crew = active(g).filter((x) => r.aboard.includes(x.idx))
+	for (const x of crew) {
+		x.resigned = true
+		const kept: Key[] = x.keys.filter((k) => k === 'purple' || k === 'white' || k === 'black')
+		r.actKeys.push(...kept)
+		x.keys = x.keys.filter((k) => !kept.includes(k))
+		for (const e of g.enemies) if (e.engaged === x.idx) e.engaged = null
+		say(g, `${x.name} sails back toward Innsmouth (resigned)${kept.length ? `; the ${kept.join(', ')} key${kept.length > 1 ? 's go' : ' goes'} on the act` : ''}.`)
+	}
+	r.aboard = []
+	r.vessel = null
+	r.malfunction = 0
+	const left = active(g)
+	if (left.length) say(g, `${left.map((x) => x.name).join(' and ')} ${left.length > 1 ? 'are' : 'is'} left to fend for themselves.`)
+	if (!left.length) return later(g, { k: 'end', res: 'no_resolution' })
+	if (isOut(i)) now(g, { k: 'endTurn', inv: i.idx })
+}
+function reefFlashback(g: Game, i: Investigator, id: string) {
+	const r = g.reef!
+	const f = REEF_FB[id]
+	if (r.relics.includes(f.key)) return
+	r.relics.push(f.key)
+	take(g.setAside, f.relic)
+	if (!r.memories.includes(f.memory)) r.memories.push(f.memory)
+	say(g, `${f.title}: ${f.memory}. ${i.name} takes ${nameOf(f.relic)}.`)
+	notice(g, { kind: 'notice', style: 'story', title: f.title, code: f.relic, text: strip(GUIDE.devil_reef?.story[f.story]?.text) + `\n\nMemories Recovered: ${f.memory}.\n\n${nameOf(f.relic)}: ${strip(card(f.relic).text)}\n(It follows the ${f.key} key: whoever controls the key controls it.)` })
+}
+/** Reef of Mysteries — Objective: if you control the purple, white and black keys, advance (→R1). */
+function reefCheckAct(g: Game) {
+	if (g.over || g.act.stage !== 1) return
+	const held = active(g).flatMap((i) => i.keys)
+	if (!(['purple', 'white', 'black'] as Key[]).every((k) => held.includes(k))) return
+	g.act.stage = 2
+	const a = ENC[REEF.act]
+	say(g, `The act advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.backFlavor) })
+	g.steps = []
+	later(g, { k: 'end', res: 'R1' })
+}
+
+// ---------------------------------------------------------------- enemies
+function reefHp(g: Game, e: Enemy) {
+	const c = card(e.code) as { hp?: number; hpPer?: boolean }
+	let hp = (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
+	if (e.code === REEF.terrorV1) hp += 3 * players(g)
+	return hp
+}
+/** Hunters: The Terror of Devil Reef cannot enter Cave locations. */
+function reefHunters(g: Game) {
+	for (const e of g.enemies) {
+		if (e.engaged != null || e.exhausted || !e.loc) continue
+		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
+		const terror = e.code === REEF.terrorV1 || e.code === REEF.terrorV2
+		const ok = (id: string) => !terror || !isCave(loc(g, id)!)
+		const dist = (from: string) => {
+			const d: Record<string, number> = { [from]: 0 }
+			const q = [from]
+			while (q.length) {
+				const cur = q.shift()!
+				for (const n of connected(g, cur)) if (d[n] == null && ok(n)) (d[n] = d[cur] + 1), q.push(n)
+			}
+			return d
+		}
+		const d = dist(e.loc)
+		const targets = active(g).filter((i) => i.loc && d[i.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!] || (a.idx === g.lead ? -1 : b.idx === g.lead ? 1 : 0))
+		if (!targets.length || d[targets[0].loc!] === 0) continue
+		const back = dist(targets[0].loc!)
+		const step = connected(g, e.loc).filter(ok).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (!step) continue
+		e.loc = step
+		say(g, `${nameOf(e.code)} hunts toward ${targets[0].name}.`)
+	}
+	engageAll(g)
+}
+function reefEnemyDrawn(g: Game, i: Investigator, code: string) {
+	// Lloigor: aloof — it waits at your location (it engages you only once your hand is empty)
+	if (code === REEF.lloigor) {
+		g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [] })
+		say(g, 'Lloigor coalesces out of the sea spray, feeding on what you remember.')
+		return engageAll(g)
+	}
+	spawnEngaged(g, code, i)
+	if (hasTrait(code, 'deep one')) idolWakes(g, loc(g, i.loc))
+}
+function reefAfterEngage(g: Game, e: Enemy, i: Investigator) {
+	// Deep One Predator: move 1 of your clues or keys to it
+	if (e.code === REEF.predator && (i.clues || i.keys.length)) {
+		const opts: Option[] = [...(i.clues ? [{ id: 'clue', label: `1 clue (${i.clues})` }] : []), ...[...new Set(i.keys)].map((k) => ({ id: k, label: `The ${k} key` }))]
+		if (opts.length === 1) return now(g, { k: 'reefPrey', inv: i.idx, choice: opts[0].id, data: e.uid })
+		g.prompt = { kind: 'choose', inv: i.idx, title: 'Deep One Predator: move 1 of your clues or keys to it', options: opts, then: 'reefPrey', data: e.uid }
+		return
+	}
+	// Hunting Deep One: out of the boat with you (or lose 2 resources)
+	if (e.code === REEF.hunting) {
+		if (aboard(g, i)) return unboard(g, i, 'is dragged out of the Fishing Vessel by the Hunting Deep One')
+		i.resources = Math.max(0, i.resources - 2)
+		say(g, `The Hunting Deep One tears at ${i.name}'s pockets: 2 resources lost.`)
+	}
+}
+/** Deep One Predator: when you defeat or evade it, take control of its clues and keys. */
+function predatorLoot(g: Game, i: Investigator, e: Enemy) {
+	if (e.code !== REEF.predator) return
+	if (e.clues) {
+		i.clues += e.clues
+		say(g, `${i.name} takes back ${e.clues} clue${e.clues > 1 ? 's' : ''} from the Deep One Predator.`)
+		e.clues = 0
+	}
+	if (e.keys.length) {
+		i.keys.push(...e.keys)
+		say(g, `${i.name} takes the ${e.keys.join(' and ')} key${e.keys.length > 1 ? 's' : ''} from the Deep One Predator.`)
+		e.keys = []
+		reefCheckAct(g)
+	}
+}
+/** The Terror of Devil Reef (v. II): when it would be defeated, it heals, exhausts and cannot ready this round. */
+function terrorSurvives(g: Game, e: Enemy) {
+	if (e.code !== REEF.terrorV2) return false
+	e.damage = 0
+	e.exhausted = true
+	e.engaged = null
+	if (!g.reef!.stalled.includes(e.uid)) g.reef!.stalled.push(e.uid)
+	say(g, 'The Terror of Devil Reef sinks beneath the waves, wounded — it will not rise again this round.')
+	return true
+}
+/** Waveworn Idol: after your location's flood level changes or a Deep One spawns there, you may take an action now
+ * (automated during your own turn: +1 action). */
+function idolWakes(g: Game, l: Location | undefined) {
+	const r = g.reef
+	if (!r || !l || r.used.includes('idol@round')) return
+	const i = active(g).find((x) => holdsRelic(g, x, 'purple') && x.loc === l.id)
+	if (!i || g.active !== i.idx || g.phase !== 'investigation') return
+	r.used.push('idol@round')
+	i.actions++
+	say(g, `The Waveworn Idol stirs in ${i.name}'s hands: they may take an extra action.`)
+}
+/** Lloigor, at the end of the enemy phase: each investigator at its location or a connecting one discards a random card. */
+function reefEnemyEnds(g: Game) {
+	const r = g.reef!
+	for (const uid of r.massive) {
+		const e = enemy(g, uid)
+		if (e) e.exhausted = true
+	}
+	r.massive = []
+	for (const e of g.enemies.filter((x) => x.code === REEF.lloigor && x.loc)) {
+		const near = [e.loc!, ...connected(g, e.loc!)]
+		for (const i of active(g).filter((x) => x.loc && near.includes(x.loc) && x.hand.length)) {
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			discardFromHand(g, i, c)
+			say(g, `Lloigor feeds on ${i.name}'s thoughts: ${nameOf(c.code)} is discarded.`)
+		}
+	}
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function reefToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string } | null {
+	switch (tok) {
+		case 'skull': {
+			const x = active(g).reduce((n, x) => n + x.keys.length, 0) + (hard ? 1 : 0)
+			return { v: -x, note: `-X: X is ${hard ? '1 more than ' : ''}the number of keys the investigators control (${x}).` }
+		}
+		case 'cultist':
+			return { v: hard ? -3 : -2, note: `${hard ? '' : 'If you fail and '}${hard ? 'If ' : ''}this is an attack or evasion attempt against a Deep One, it engages you.` }
+		case 'tablet':
+			return { v: hard ? -4 : -3, note: `${hard ? 'If' : 'If you fail and'} you are not in a vehicle, take 1 damage.` }
+		case 'elder_thing':
+			return { v: hard ? -5 : -4, note: `${hard ? 'If' : 'If you fail and'} your location has a key on it, take 1 horror.` }
+	}
+	return null
+}
+function reefTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (success && !hard) return []
+	const t = g.test!
+	const l = loc(g, i.loc)
+	if (tok === 'cultist' && (t.kind === 'fight' || t.kind === 'evade') && typeof t.target === 'number' && hasTrait(enemy(g, t.target)?.code ?? '', 'deep one')) return [{ k: 'reefReengage', inv: i.idx, enemy: t.target }]
+	if (tok === 'tablet' && !aboard(g, i)) return [{ k: 'tokenDamage', inv: i.idx, dmg: 1 }]
+	if (tok === 'elder_thing' && l && l.keys.length) return [{ k: 'tokenDamage', inv: i.idx, hor: 1 }]
+	return []
+}
+/** Aquatic Ambush: when you reveal a token while attacking an enemy at a flooded location, reveal another. */
+function ambushes(g: Game, i: Investigator) {
+	const t = g.test
+	if (!g.reef?.ambush || !t || t.kind !== 'fight' || typeof t.target !== 'number') return false
+	const e = enemy(g, t.target)
+	if (!e?.loc) return false
+	const fl = e.loc === i.loc ? floodFor(g, i) : (loc(g, e.loc)?.flood ?? 0)
+	return fl > 0
+}
+/** Retaliate (The Terror of Devil Reef): after you fail an attack against it while it is ready, it attacks you. */
+function reefFailed(g: Game, t: SkillTest): Step[] {
+	if (t.kind !== 'fight' || typeof t.target !== 'number') return []
+	const e = enemy(g, t.target)
+	if (!e || e.exhausted || !/Retaliate/.test(card(e.code).text ?? '')) return []
+	return [{ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true }]
+}
+
+// ---------------------------------------------------------------- encounter cards
+function reefTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const r = g.reef!
+	const name = nameOf(code)
+	const fl = floodFor(g, i)
+	switch (code) {
+		case REEF.shapes:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 2 + fl, 'treachery', name, { onFail: [{ k: 'damage', inv: i.idx, dmg: 0, hor: 2, direct: false, src: name }] }))
+			return true
+		case REEF.horrors:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 2 + fl, 'treachery', name, { onFail: [{ k: 'damage', inv: i.idx, dmg: 2, hor: 0, direct: false, src: name }] }))
+			return true
+		case REEF.stowaway: {
+			g.encDiscard.push(code)
+			const crew = active(g).filter((x) => r.aboard.includes(x.idx))
+			if (!crew.length) return (surge(), true)
+			now(g, ...crew.map((x) => ({ k: 'reefStowAsk', inv: x.idx })))
+			return true
+		}
+		case REEF.dragged:
+			i.threat.push(threatCard(g, code, i.idx))
+			if (aboard(g, i)) unboard(g, i, 'is dragged under, out of the Fishing Vessel')
+			else say(g, `Something drags ${i.name} under.`)
+			return true
+		case REEF.ambush:
+			r.ambush++
+			say(g, 'Aquatic Ambush: attacking at a flooded location now reveals an extra token.')
+			return true
+		case REEF.malfunction:
+			if (!r.vessel) {
+				g.encDiscard.push(code)
+				say(g, 'Malfunction: there is no vehicle left to break.')
+				return true
+			}
+			r.malfunction++
+			say(g, 'Malfunction: the Fishing Vessel’s engine sputters and dies (its ➤ ability cannot be used).')
+			return true
+		case REEF.pull: {
+			g.encDiscard.push(code)
+			if (!i.hand.length) return (surge(), true)
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			discardFromHand(g, i, c)
+			const x = PCARDS[c.code]?.cost ?? 0
+			say(g, `Psychic Pull: ${i.name} loses ${nameOf(c.code)} (cost ${x}).`)
+			now(g, testStep(g, i, 'w', x, 'treachery', name, { onFail: [{ k: 'reefLoseAction', inv: i.idx }] }))
+			return true
+		}
+		case UNDERTOW:
+			if (!fl) {
+				g.encDiscard.push(code)
+				return (surge(), true)
+			}
+			i.threat.push(threatCard(g, code, i.idx))
+			return true
+		case RIPTIDE:
+			g.encDiscard.push(code)
+			if (!fl) return (surge(), true)
+			now(g, testStep(g, i, 'a', fl === 2 ? 4 : 3, 'treachery', 'Riptide', { onFail: [{ k: 'riptideFail', inv: i.idx }] }))
+			return true
+	}
+	return false
+}
+/** Dragged Under (threat area): ⚡ test Combat or Agility (3) to discard it. */
+function reefThreat(g: Game, i: Investigator, t: InPlay): boolean | void {
+	if (t.code !== REEF.dragged) return
+	if (i.actions < 1) return false
+	g.prompt = null
+	spendAction(g, i)
+	g.prompt = { kind: 'choose', inv: i.idx, title: 'Dragged Under: test Combat or Agility (3)', options: (['c', 'a'] as Skill[]).map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i, x)})` })), then: 'reefDragged', data: t.uid }
+	return true
+}
+
+// ---------------------------------------------------------------- agenda, ending
+function reefAgenda(g: Game) {
+	const r = g.reef!
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	if (g.agenda.stage === 1) {
+		// Secrets of the Sea flips into The Terror of Devil Reef: it spawns at the Fishing Vessel's location
+		const code = r.terror === 'v1' ? REEF.terrorV1 : REEF.terrorV2
+		const at = r.vessel ?? g.locs.find((l) => l.code === REEF.churning)?.id ?? null
+		say(g, 'The agenda advances: The Terror of Devil Reef rises out of the sea.')
+		notice(g, { kind: 'notice', style: 'card', title: 'The Terror of Devil Reef', code, text: card(code).text })
+		g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] })
+		g.agenda.stage = 2
+		return engageAll(g)
+	}
+	// Triumph of the Waves: the tide has grown stronger (→R1)
+	const a = ENC[REEF.agenda2]
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: strip(a.backFlavor) })
+	r.tide = true
+	g.steps = []
+	later(g, { k: 'end', res: 'R1' })
+}
+/** Devil Reef ends: every way out leads to Resolution 1. The log records the Terror, the tide and where the purple,
+ * white and black keys are (Interlude III: Beneath the Waves reads them). */
+function reefEnding(g: Game, res: string) {
+	const r = g.reef!
+	const chain = res === 'R1' ? ['R1'] : ['no_resolution', 'R1']
+	const notes: string[] = []
+	if (r.tide) notes.push('The tide has grown stronger.', '#tide_has_grown_stronger')
+	const dead = g.victory.includes(REEF.terrorV1)
+	notes.push(dead ? 'The Terror of Devil Reef is dead.' : 'The Terror of Devil Reef is still alive.', dead ? '#terror_of_devil_reef_is_dead' : '#terror_of_devil_reef_is_still_alive')
+	const what: Record<string, string> = { purple: 'a strange idol', white: 'an unholy mantle', black: 'a mystical headdress' }
+	for (const k of ['purple', 'white', 'black'] as Key[]) {
+		const holder = g.invs.find((i) => !i.defeated && i.keys.includes(k))
+		const onAct = r.actKeys.includes(k)
+		if (!onAct && !holder) continue
+		notes.push(`The ${k} key (${what[k]}) was ${onAct ? 'on the act' : `controlled by ${holder!.name}`} when the scenario ended.`, `#${k}_key_kept`)
+	}
+	notes.push(...r.notes)
+	g.over = { resolution: 'R1', xp: 0, trauma: {}, bonusXp: 0, log: notes, chain }
+	g.prompt = null
+	g.steps = []
+	return 'R1'
+}
+
+// ---------------------------------------------------------------- steps
+function reefStep(g: Game, s: Step) {
+	const r = g.reef!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'reefAsk':
+			if (s.p.kind === 'choose' && !s.p.options.length) return
+			g.prompt = s.p
+			return
+		case 'reefDawsonHand': {
+			const x = g.invs[Number(s.choice)]
+			if (!x) return
+			x.hand.push({ uid: g.uid++, code: ELINA.dawson })
+			return say(g, `Agent Dawson boards with a shotgun over his shoulder: Thomas Dawson joins ${x.name}'s opening hand.`)
+		}
+		case 'reefDawsonDeck': {
+			const x = g.invs[Number(s.choice)]
+			if (!x) return
+			x.deck = shuffle([...x.deck, { uid: g.uid++, code: ELINA.dawson }], rng(g))
+			return say(g, `Thomas Dawson is shuffled into ${x.name}'s deck for this scenario.`)
+		}
+		case 'reefSail': {
+			const to = loc(g, s.choice)
+			if (!to || !r.vessel) return
+			r.vessel = to.id
+			const crew = active(g).filter((x) => r.aboard.includes(x.idx))
+			say(g, `The Fishing Vessel sails to ${reefName(g, to.id)}.`)
+			for (const x of crew) moveTo(g, x, to.id)
+			return
+		}
+		case 'reefFixed':
+			if (r.malfunction) r.malfunction--
+			g.encDiscard.push(REEF.malfunction)
+			return say(g, 'The engine coughs back to life: Malfunction is discarded.')
+		case 'reefPeek': {
+			const l = loc(g, s.choice)
+			if (!l) return
+			r.used.push('salt')
+			if (!r.peeked.includes(l.id)) r.peeked.push(l.id)
+			say(g, `Salt Marshes: ${i?.name} sees what lies in that cave.`)
+			notice(g, { kind: 'notice', style: 'location', title: nameOf(l.code), code: l.code, text: card(l.code).text })
+			return
+		}
+		case 'reefStowAsk':
+			if (!i || isOut(i) || !aboard(g, i)) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Stowaway: something is aboard the Fishing Vessel!',
+				options: [
+					{ id: 'hurt', label: 'Take 1 damage and 1 horror' },
+					{ id: 'leave', label: 'Leave the vessel (you cannot get back in this round)', code: REEF.vessel },
+				],
+				then: 'reefStow',
+			}
+			return
+		case 'reefStow':
+			if (!i) return
+			if (s.choice === 'hurt') return now(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 1, direct: false, src: 'Stowaway' })
+			unboard(g, i, 'jumps out of the Fishing Vessel')
+			if (!r.noBoard.includes(i.idx)) r.noBoard.push(i.idx)
+			return
+		case 'reefPrey': {
+			const e = enemy(g, s.data)
+			if (!i || !e) return
+			if (s.choice === 'clue') {
+				if (!i.clues) return
+				i.clues--
+				e.clues = (e.clues ?? 0) + 1
+				return say(g, `The Deep One Predator snatches 1 of ${i.name}'s clues.`)
+			}
+			const k = s.choice as Key
+			const n = i.keys.indexOf(k)
+			if (n < 0) return
+			i.keys.splice(n, 1)
+			e.keys.push(k)
+			return say(g, `The Deep One Predator snatches the ${k} key from ${i.name}.`)
+		}
+		case 'reefReengage': {
+			// the cultist: the Deep One disengages, then engages you again
+			const e = enemy(g, s.enemy)
+			if (!i || isOut(i) || !e || massive(g, e)) return
+			e.engaged = i.idx
+			e.loc = i.loc
+			say(g, `${nameOf(e.code)} lunges at ${i.name} again.`)
+			return now(g, { k: 'afterEngage', enemy: e.uid, inv: i.idx })
+		}
+		case 'reefLoseAction':
+			if (!i) return
+			if (g.active === i.idx) i.actions = Math.max(0, i.actions - 1)
+			else r.lose.push(i.idx)
+			return say(g, `${i.name} loses 1 action.`)
+		case 'reefDragged':
+			if (!i) return
+			return now(g, testStep(g, i, s.choice as Skill, 3, 'treachery', 'Dragged Under', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: s.data }] }))
+		case 'reefEnemyEnds':
+			return reefEnemyEnds(g)
+		case 'reefRoundEnds':
+			if (r.ambush) {
+				r.ambush--
+				g.encDiscard.push(REEF.ambush)
+				say(g, 'One Aquatic Ambush is discarded.')
+			}
+			r.noBoard = []
+			r.used = r.used.filter((u) => !u.endsWith('@round'))
+			return
+		case 'reefCheck':
+			return reefCheckAct(g)
+	}
 }

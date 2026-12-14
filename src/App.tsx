@@ -54,13 +54,14 @@ export default function App() {
 	const heath = game?.scenario === 'the_silent_heath'
 	const evening = game?.scenario === 'the_final_evening'
 	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
+	const reef = game?.scenario === 'devil_reef'
 	const traces = game?.scenario === 'traces_to_nowhere'
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town || traces)) ? (traces ? (beyond ? 'otherworld' : 'arkham') : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, traces, beyond],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || (screen === 'intro' && (vale || town || traces || reef)) ? (traces ? (beyond ? 'otherworld' : 'arkham') : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, traces, beyond],
 	)
 
 	const setParty = (p: Party) => {
@@ -310,6 +311,30 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** Scenario IV, Devil Reef (three weeks earlier): the same decks as In Too Deep (builder, else the log's) with the
+	 * story assets (Elina Harper sits this one out), the memories and flags (mission_succeeded brings Agent Dawson). */
+	const reefReady = tic?.step === 'devil_reef'
+	const startReef = () => {
+		const l = loadTicLog()
+		if (!l) return
+		const decks = l.investigators.map((code, k) => {
+			const m = party.members.find((x) => x.code === code)
+			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
+			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
+		})
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'devil_reef',
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			tic: { memories: l.memories, flags: l.flags, added: l.added },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	const startSurvey = () => {
 		const l = loadValeLog()
 		if (!l?.carry || !l.decks) return
@@ -362,6 +387,7 @@ export default function App() {
 				onElina={elinaReady && !(game?.scenario === 'the_vanishing_of_elina_harper' && !game.over) ? startElina : undefined}
 				onSyzygy={syzygyReady ? () => setScreen('syzygy') : undefined}
 				onDeep={deepReady && !(game?.scenario === 'in_too_deep' && !game.over) ? startDeep : undefined}
+				onReef={reefReady && !(game?.scenario === 'devil_reef' && !game.over) ? startReef : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				onNew={(campaign) => {
@@ -417,6 +443,7 @@ export default function App() {
 				onFinalEvening={openFinalEvening}
 				onElina={startElina}
 				onDeep={startDeep}
+				onReef={startReef}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />

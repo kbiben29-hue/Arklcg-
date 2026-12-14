@@ -1,0 +1,404 @@
+// Devil Reef (The Innsmouth Conspiracy, Scenario IV): Churning Waters and the islands, the Fishing Vessel, caves that
+// grow out of each island, the keys of Y'ha-nthlei and Flashbacks IX–XI, the Terror, the encounter cards, the chaos
+// tokens and the campaign log.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { INVESTIGATORS } from '../data/data'
+import { starterDeck } from '../data/decks'
+import {
+	aboard,
+	agendaCard,
+	apply,
+	connected,
+	enemyHp,
+	floodFor,
+	isAloof,
+	locAbilities,
+	newGame,
+	PIT,
+	REEF,
+	REEF_CHURNING,
+	reefMoveCost,
+	skillValue,
+	tokenValue,
+	weaknessPool,
+	type Game,
+	type Key,
+	type Step,
+} from './engine'
+import { botMove } from './bot'
+
+function rand(seed: number) {
+	let s = seed
+	return () => {
+		s = (s * 1103515245 + 12345) & 0x7fffffff
+		return s / 0x7fffffff
+	}
+}
+const NAMES = ['Roland Banks', 'Rex Murphy', 'Agnes Baker', 'Wendy Adams']
+function fresh(o: { players?: number; seed?: number; flags?: string[]; memories?: string[]; difficulty?: 'easy' | 'standard' | 'hard' | 'expert' } = {}): Game {
+	const invs = NAMES.slice(0, o.players ?? 1).map((n) => INVESTIGATORS.find((c) => c.name === n)!)
+	return newGame({
+		investigators: invs.map((c) => ({ code: c.code, deck: starterDeck(c, weaknessPool()[0], 1) })),
+		difficulty: o.difficulty ?? 'standard',
+		seed: o.seed ?? 5,
+		scenario: 'devil_reef',
+		tic: { memories: o.memories ?? [], flags: o.flags ?? [] },
+	})
+}
+function toTurn(g: Game): Game {
+	let n = 0
+	while (g.prompt && g.prompt.kind !== 'turn' && n++ < 100) {
+		if (g.prompt.kind === 'mulligan') g = apply(g, { t: 'mulligan', uids: [] })
+		else if (g.prompt.kind === 'pickInv') g = apply(g, { t: 'pickInv', inv: g.prompt.options[0] })
+		else if (g.prompt.kind === 'choose') g = apply(g, { t: 'choose', id: g.prompt.options[0].id })
+		else if (g.prompt.kind === 'notice' || g.prompt.kind === 'manual' || g.prompt.kind === 'result') g = apply(g, { t: 'continue' })
+		else break
+	}
+	return g
+}
+const mk = (o: Parameters<typeof fresh>[0] = {}) => toTurn(fresh(o))
+const at = (g: Game, code: string) => g.locs.find((l) => l.code === code)!
+function step(g: Game, s: Step): Game {
+	const x = structuredClone(g)
+	x.prompt = null
+	x.steps.unshift(s)
+	return apply(x, { t: 'tool', inv: 0, what: 'action', delta: 0 })
+}
+function settle(g: Game, pass = true): Game {
+	let n = 0
+	while (g.prompt && g.prompt.kind !== 'turn' && g.prompt.kind !== 'choose' && !g.over && n++ < 60) {
+		if (g.prompt.kind === 'commit') {
+			const x = structuredClone(g)
+			x.test!.bonus += pass ? 20 : -20
+			g = apply(x, { t: 'reveal' })
+		} else g = apply(g, { t: 'continue' })
+	}
+	return g
+}
+/** Reveal an island (its caves grow) and put investigator k there, out of the vessel. */
+function land(g: Game, code: string, k = 0): Game {
+	g = structuredClone(g)
+	const l = at(g, code)
+	g = step(g, { k: 'revealLoc', loc: l.id })
+	g = settle(g)
+	g = structuredClone(g)
+	g.reef!.aboard = g.reef!.aboard.filter((x) => x !== k)
+	g.invs[k].loc = at(g, code).id
+	return g
+}
+function put(g: Game, id: string, k = 0): Game {
+	g = structuredClone(g)
+	g.reef!.aboard = g.reef!.aboard.filter((x) => x !== k)
+	g.invs[k].loc = id
+	return g
+}
+const neighbourCodes = (g: Game, code: string) => connected(g, at(g, code).id).map((id) => g.locs.find((l) => l.id === id)!.code)
+
+test('setup: Churning Waters fully flooded with the Fishing Vessel, five unrevealed islands, 33 encounter cards', () => {
+	const g = mk({ players: 2 })
+	const cw = at(g, REEF.churning)
+	assert.ok(cw.revealed && cw.flood === 2)
+	assert.deepEqual([cw.x, cw.y], REEF_CHURNING)
+	assert.equal(g.locs.length, 6)
+	for (const c of [REEF.lonely, REEF.cove, REEF.waveworn, REEF.salt, REEF.black]) assert.ok(!at(g, c).revealed)
+	assert.equal(g.reef!.vessel, cw.id)
+	assert.ok(g.invs.every((i) => i.loc === cw.id && aboard(g, i)))
+	assert.equal(g.tidal!.length, 8)
+	assert.equal(g.reef!.depthsAside.length, 3)
+	assert.deepEqual(new Set(g.reef!.depthsAside.map((c) => c.slice(0, 5))), new Set(['07175', '07176', '07177']))
+	assert.deepEqual(g.keysAside.up, ['purple', 'white', 'black'])
+	assert.equal(g.keysAside.down.length, 4)
+	assert.equal(g.encDeck.length + g.encDiscard.length, 33)
+	assert.ok(![...g.encDeck, ...g.encDiscard].some((c) => c === REEF.terrorV1 || c === REEF.terrorV2))
+	assert.equal(agendaCard(g).code, REEF.agendaV2, 'v. II without the memory')
+	assert.equal(agendaCard(mk({ memories: ['a battle with a horrifying devil'] })).code, REEF.agendaV1)
+})
+
+test('Thomas Dawson: in an opening hand when the mission succeeded, else shuffled into a deck; Elina Harper sits out', () => {
+	const ok = mk({ flags: ['mission_succeeded'] })
+	assert.ok(ok.invs[0].hand.some((c) => c.code === '07082'))
+	const no = mk()
+	assert.ok(!no.invs[0].hand.some((c) => c.code === '07082') || no.invs[0].deck.some((c) => c.code === '07082'))
+	assert.ok([...no.invs[0].deck, ...no.invs[0].hand].some((c) => c.code === '07082'))
+	const inv = INVESTIGATORS.find((c) => c.name === 'Roland Banks')!
+	const g = newGame({ investigators: [{ code: inv.code, deck: [...starterDeck(inv, weaknessPool()[0], 1), '07083'] }], difficulty: 'standard', seed: 3, scenario: 'devil_reef', tic: { memories: [], flags: [] } })
+	assert.ok(![...g.invs[0].deck, ...g.invs[0].hand].some((c) => c.code === '07083'))
+})
+
+test('islands connect by their icons (Churning Waters, then a ring once revealed); caves grow out of each one', () => {
+	let g = mk()
+	assert.equal(neighbourCodes(g, REEF.churning).length, 5)
+	assert.deepEqual(neighbourCodes(g, REEF.lonely), [REEF.churning], 'unrevealed: only Churning Waters')
+	g = land(g, REEF.lonely)
+	assert.ok(!neighbourCodes(g, REEF.lonely).includes(REEF.black), 'Black Reef still unrevealed')
+	g = land(g, REEF.black)
+	assert.ok(neighbourCodes(g, REEF.lonely).includes(REEF.black) && neighbourCodes(g, REEF.black).includes(REEF.lonely))
+	assert.equal(reefMoveCost(g, g.invs[0], at(g, REEF.lonely).id), 3, 'swimming island to island')
+	g = land(g, REEF.lonely)
+	assert.equal(g.locs.length, 11, 'Lonely Isle: 2 Tidal Tunnels; Black Reef: 2 tunnels + 1 depths')
+	const caves = neighbourCodes(g, REEF.lonely).filter((c) => c !== REEF.churning && c !== REEF.black)
+	assert.equal(caves.length, 2)
+	assert.equal(at(g, REEF.black).flood, 1)
+	const depths = g.locs.find((l) => l.code.startsWith('0717') && ['5', '6', '7'].includes(l.code[4]))!
+	assert.equal(connected(g, depths.id).length, 2, 'the depths touch both tunnels')
+	assert.ok(!connected(g, depths.id).includes(at(g, REEF.black).id))
+	// clusters never touch: no cave connects to another island's caves or to Churning Waters
+	g = land(g, REEF.waveworn)
+	g = land(g, REEF.cove)
+	g = land(g, REEF.salt)
+	assert.equal(g.locs.length, 6 + 8 + 3)
+	assert.equal(g.tidal!.length, 0)
+	assert.equal(g.reef!.depthsAside.length, 0)
+	assert.equal(at(g, REEF.ruinsA)?.flood ?? at(g, REEF.ruinsB)?.flood ?? 2, 0, 'unrevealed depths are not flooded yet')
+	for (const l of g.locs.filter((x) => !x.code.startsWith('0716') && !x.code.startsWith('07170') && !['07171', '07172', '07173'].includes(x.code))) {
+		const isl = g.locs.filter((x) => ['07169', '07170', '07171', '07172', '07173'].includes(x.code))
+		const mine = [...isl].sort((a, b) => Math.abs(a.x - l.x) + Math.abs(a.y - l.y) - (Math.abs(b.x - l.x) + Math.abs(b.y - l.y)))[0]
+		for (const n of connected(g, l.id)) {
+			const o = g.locs.find((x) => x.id === n)!
+			if (['07169', '07170', '07171', '07172', '07173', '07168'].includes(o.code) && ['07169', '07170', '07171', '07172', '07173'].includes(l.code)) continue
+			assert.ok(Math.abs(o.x - mine.x) <= 1.01 && o.y - mine.y <= 1.01 && o.y >= mine.y - 0.01, `${o.code} near ${mine.code}`)
+		}
+	}
+})
+
+test('the Fishing Vessel: sail with everyone aboard; enter and leave once per round; aboard counts as unflooded', () => {
+	let g = mk({ players: 2 })
+	const cw = at(g, REEF.churning)
+	assert.equal(floodFor(g, g.invs[0]), 0)
+	assert.equal(reefMoveCost(g, g.invs[0], at(g, REEF.salt).id), null, 'no moving on your own in the vessel')
+	assert.ok(locAbilities(g, g.invs[0]).some((a) => a.what === 'sail'))
+	g = apply(g, { t: 'loc', loc: cw.id, what: 'sail' })
+	assert.equal(g.prompt?.kind, 'choose')
+	g = settle(apply(g, { t: 'choose', id: at(g, REEF.salt).id }))
+	assert.equal(g.reef!.vessel, at(g, REEF.salt).id)
+	assert.ok(g.invs.every((i) => i.loc === at(g, REEF.salt).id), 'everyone aboard sails along')
+	assert.ok(at(g, REEF.salt).revealed && at(g, REEF.salt).flood === 1)
+	g = toTurn(g)
+	g = apply(g, { t: 'loc', loc: g.invs[g.active ?? 0].loc!, what: 'leave' })
+	const k = g.invs.findIndex((i) => !aboard(g, i))
+	assert.ok(k >= 0)
+	assert.ok(!locAbilities(g, g.invs[k]).some((a) => a.what === 'board'), 'once per round')
+	assert.equal(floodFor(g, g.invs[k]), 1)
+})
+
+test('swimming between Ocean locations costs 2 more actions; caves cost 1', () => {
+	let g = mk()
+	g = land(g, REEF.lonely)
+	const cave = neighbourCodes(g, REEF.lonely).find((c) => c !== REEF.churning)!
+	assert.equal(reefMoveCost(g, g.invs[0], at(g, REEF.churning).id), 3)
+	assert.equal(reefMoveCost(g, g.invs[0], at(g, cave).id), 1)
+	g = apply(g, { t: 'move', loc: at(g, REEF.churning).id })
+	assert.equal(g.invs[0].actions, 0)
+	assert.equal(g.invs[0].loc, at(g, REEF.churning).id)
+})
+
+test('the struggle for air: beginning a turn in fully flooded water outside the vessel', () => {
+	let g = mk()
+	g = put(g, at(g, REEF.churning).id)
+	g = step(g, { k: 'turnStart', inv: 0 })
+	assert.ok(g.invs[0].gasping)
+	const saved = settle(apply(structuredClone(g), { t: 'loc', loc: at(g, REEF.churning).id, what: 'board' }))
+	assert.ok(saved.invs[0].breathed, 'getting into the vessel counts')
+	g = settle(apply(g, { t: 'endTurn' }))
+	assert.ok(g.log.some((l) => /runs out of air/.test(l)))
+})
+
+test('keys: Tidal Pools and Bootlegger’s Hideaways hold the facedown keys; the depths hold purple, white and black', () => {
+	let g = mk()
+	g = structuredClone(g)
+	g.tidal = [PIT.tidalPool, REEF.bootA, PIT.underwaterCavern, PIT.undergroundRiver, PIT.tidalPool, REEF.bootB, PIT.underwaterCavern, PIT.undergroundRiver]
+	g = land(g, REEF.lonely)
+	const pool = at(g, PIT.tidalPool)
+	g = step(g, { k: 'revealLoc', loc: pool.id })
+	g = settle(g)
+	assert.deepEqual(at(g, PIT.tidalPool).keys, ['?'])
+	const depthCode = g.reef!.depthsAside[0]
+	g = land(g, REEF.cove)
+	const dl = at(g, depthCode)
+	g = settle(step(g, { k: 'revealLoc', loc: dl.id }))
+	const want = depthCode.startsWith('07175') ? 'purple' : depthCode.startsWith('07176') ? 'white' : 'black'
+	assert.deepEqual(at(g, depthCode).keys, [want])
+	// keys at Y'ha-nthlei cannot be simply taken
+	g = put(g, at(g, depthCode).id)
+	at(g, depthCode).clues = 0
+	assert.ok(!locAbilities(g, g.invs[0]).some((a) => a.what === 'keys'))
+})
+
+test('claiming a key of Y’ha-nthlei: both keys, clues per investigator as a group → Flashback and its relic', () => {
+	let g = mk()
+	g = structuredClone(g)
+	g.reef!.depthsAside = [REEF.grottoA, REEF.ruinsB, REEF.templeA]
+	g = land(g, REEF.cove)
+	const grotto = at(g, REEF.grottoA)
+	g = settle(step(g, { k: 'revealLoc', loc: grotto.id }))
+	g = put(g, at(g, REEF.grottoA).id)
+	assert.equal(at(g, REEF.grottoA).flood, 1)
+	g.invs[0].keys = ['red'] as Key[]
+	g.invs[0].clues = 5
+	assert.ok(!locAbilities(g, g.invs[0]).some((a) => a.what === 'claim'), 'needs blue too')
+	g.invs[0].keys = ['red', 'blue'] as Key[]
+	assert.ok(locAbilities(g, g.invs[0]).some((a) => a.what === 'claim'))
+	g = apply(g, { t: 'loc', loc: at(g, REEF.grottoA).id, what: 'claim' })
+	g = settle(g)
+	assert.ok(g.invs[0].keys.includes('purple'))
+	assert.equal(g.invs[0].clues, 3)
+	assert.ok(g.reef!.relics.includes('purple'))
+	assert.ok(g.reef!.memories.includes('discovery of a strange idol'))
+})
+
+test('the act: controlling the purple, white and black keys ends the scenario (→R1), keys kept', () => {
+	let g = mk()
+	g = structuredClone(g)
+	g.invs[0].keys = ['purple', 'white'] as Key[]
+	g.locs[0].keys = []
+	const cw = at(g, REEF.churning)
+	cw.keys = ['black']
+	cw.hiddenKeys = ['black']
+	g = put(g, cw.id)
+	g = settle(apply(g, { t: 'loc', loc: cw.id, what: 'keys' }))
+	assert.ok(g.over)
+	assert.deepEqual(g.over!.chain, ['R1'])
+	for (const k of ['purple', 'white', 'black']) assert.ok(g.over!.log!.includes(`#${k}_key_kept`))
+	assert.ok(g.over!.log!.includes('#terror_of_devil_reef_is_still_alive'))
+})
+
+test('resigning at Churning Waters: everyone aboard goes, their keys go on the act; the rest fend for themselves', () => {
+	let g = mk({ players: 2 })
+	g = structuredClone(g)
+	g.invs[0].keys = ['white', 'red'] as Key[]
+	g.reef!.aboard = [0]
+	const cw = at(g, REEF.churning)
+	g = settle(apply(g, { t: 'loc', loc: cw.id, what: 'resign' }))
+	assert.ok(g.invs[0].resigned && !g.invs[1].resigned)
+	assert.deepEqual(g.reef!.actKeys, ['white'])
+	assert.equal(g.reef!.vessel, null)
+	assert.ok(!g.over)
+	g = structuredClone(g)
+	g.invs[1].damage = 99
+	g = settle(step(g, { k: 'checkDefeat' }))
+	assert.ok(g.over)
+	assert.deepEqual(g.over!.chain, ['no_resolution', 'R1'])
+	assert.ok(g.over!.log!.includes('#white_key_kept'))
+	assert.ok(!g.over!.log!.includes('#purple_key_kept'))
+})
+
+test('agenda 1 flips into The Terror of Devil Reef at the vessel; agenda 2 → R1, the tide has grown stronger', () => {
+	let g = mk({ players: 2, memories: ['a battle with a horrifying devil'] })
+	g = structuredClone(g)
+	g.agenda.doom = 9
+	g = settle(step(g, { k: 'checkDoom' }))
+	const t = g.enemies.find((e) => e.code === REEF.terrorV1)!
+	assert.ok(t && t.loc === g.reef!.vessel)
+	assert.equal(enemyHp(g, t), 12)
+	assert.equal(g.agenda.stage, 2)
+	g = structuredClone(g)
+	g.agenda.doom = 9
+	g = settle(step(g, { k: 'checkDoom' }))
+	assert.ok(g.over)
+	assert.ok(g.over!.log!.includes('#tide_has_grown_stronger'))
+})
+
+test('The Terror cannot enter caves; v. II cannot be defeated (heals and stays down for the round)', () => {
+	let g = mk({ players: 1 })
+	g = land(g, REEF.lonely)
+	const cave = at(g, neighbourCodes(g, REEF.lonely).find((c) => c !== REEF.churning)!)
+	g = put(g, cave.id)
+	g = structuredClone(g)
+	g.enemies.push({ uid: 900, code: REEF.terrorV2, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at(g, REEF.lonely).id, keys: [] })
+	g = step(g, { k: 'enemyMoves' })
+	assert.equal(g.enemies.find((e) => e.uid === 900)!.loc, at(g, REEF.lonely).id)
+	g = put(g, at(g, REEF.lonely).id)
+	g = step(g, { k: 'hitEnemy', inv: 0, enemy: 900, n: 10 })
+	const e = g.enemies.find((x) => x.uid === 900)!
+	assert.ok(e && e.damage === 0 && e.exhausted)
+	assert.ok(g.reef!.stalled.includes(900))
+})
+
+test('Deep One Predator takes a key when it engages you, and gives everything back when evaded', () => {
+	let g = mk()
+	g = put(g, at(g, REEF.churning).id)
+	g = structuredClone(g)
+	g.invs[0].keys = ['red'] as Key[]
+	g.invs[0].clues = 0
+	g = step(g, { k: 'spawnEngaged', code: REEF.predator, inv: 0 })
+	g = settle(g)
+	const e = g.enemies.find((x) => x.code === REEF.predator)!
+	assert.deepEqual(e.keys, ['red'])
+	assert.equal(g.invs[0].keys.length, 0)
+	g = step(g, { k: 'evaded', inv: 0, enemy: e.uid })
+	assert.deepEqual(g.invs[0].keys, ['red'])
+})
+
+test('Hunting Deep One drags you out of the vessel and stops you getting back in', () => {
+	let g = mk()
+	g = step(g, { k: 'spawnEngaged', code: REEF.hunting, inv: 0 })
+	g = settle(g)
+	assert.ok(!aboard(g, g.invs[0]))
+	assert.ok(!locAbilities(g, g.invs[0]).some((a) => a.what === 'board'))
+})
+
+test('Stowaway surges with no one aboard; Dragged Under pulls you out; Malfunction stops the engine', () => {
+	let g = mk()
+	g = step(g, { k: 'revealEnc', inv: 0, code: REEF.dragged })
+	g = settle(g)
+	assert.ok(!aboard(g, g.invs[0]))
+	assert.ok(g.invs[0].threat.some((t) => t.code === REEF.dragged))
+	assert.ok(!locAbilities(g, g.invs[0]).some((a) => a.what === 'board'))
+	let h = mk()
+	h = put(h, at(h, REEF.churning).id)
+	const n = h.encDeck.length
+	h = settle(step(h, { k: 'revealEnc', inv: 0, code: REEF.stowaway }))
+	assert.ok(h.log.some((l) => /gains surge/.test(l)) || h.encDeck.length < n)
+	let m = mk()
+	m = settle(step(m, { k: 'revealEnc', inv: 0, code: REEF.malfunction }))
+	assert.equal(m.reef!.malfunction, 1)
+	assert.ok(!locAbilities(m, m.invs[0]).some((a) => a.what === 'sail'))
+	assert.ok(locAbilities(m, m.invs[0]).some((a) => a.what === 'fix'))
+})
+
+test('Shapes in the Water gets harder in deeper water (but not in the boat); Lloigor stays aloof while you hold cards', () => {
+	let g = mk()
+	g = settle(step(g, { k: 'revealEnc', inv: 0, code: REEF.shapes }), true)
+	assert.ok(g.log.some((l) => /vs 2/.test(l)), 'in the vessel: 2')
+	let h = put(mk(), at(mk(), REEF.churning).id)
+	h = settle(step(h, { k: 'revealEnc', inv: 0, code: REEF.shapes }), true)
+	assert.ok(h.log.some((l) => /vs 4/.test(l)), 'fully flooded: 4')
+	let k = mk()
+	k = settle(step(k, { k: 'revealEnc', inv: 0, code: REEF.lloigor }))
+	const ll = k.enemies.find((e) => e.code === REEF.lloigor)!
+	assert.ok(ll.engaged == null && isAloof(k, ll))
+	k = structuredClone(k)
+	k.invs[0].hand = []
+	assert.ok(!isAloof(k, k.enemies.find((e) => e.code === REEF.lloigor)!))
+})
+
+test('chaos tokens: skull counts keys held; tablet hurts out of the vessel; the Headdress helps in flooded places', () => {
+	let g = mk()
+	g = structuredClone(g)
+	g.invs[0].keys = ['red', 'blue'] as Key[]
+	assert.equal(tokenValue(g, 'skull', g.invs[0]).v, -2)
+	assert.equal(tokenValue(g, 'cultist', g.invs[0]).v, -2)
+	assert.equal(tokenValue(g, 'tablet', g.invs[0]).v, -3)
+	assert.equal(tokenValue(g, 'elder_thing', g.invs[0]).v, -4)
+	g.difficulty = 'hard'
+	assert.equal(tokenValue(g, 'skull', g.invs[0]).v, -3)
+	g.difficulty = 'standard'
+	g = put(g, at(g, REEF.churning).id)
+	const base = skillValue(g, g.invs[0], 'i', 'investigate')
+	g.invs[0].keys = ['black'] as Key[]
+	g.reef!.relics = ['black']
+	assert.equal(skillValue(g, g.invs[0], 'i', 'investigate'), base + 1)
+})
+
+test('the bot plays whole games to the end (1–4 players)', () => {
+	for (let seed = 1; seed <= 5; seed++)
+		for (const players of [1, 2, 3, 4]) {
+			let g = fresh({ players, seed: seed * 13 + players, flags: seed % 2 ? ['mission_succeeded'] : [], memories: seed % 3 ? ['a battle with a horrifying devil'] : [], difficulty: (['easy', 'standard', 'hard', 'expert'] as const)[seed % 4] })
+			const r = rand(seed * 37 + players)
+			let n = 0
+			while (!g.over && n++ < 12000) g = apply(g, botMove(g, r))
+			assert.ok(g.over, `${players} players, seed ${seed}: the game ends (${n} moves, round ${g.round})`)
+			assert.equal(g.over!.resolution, 'R1')
+		}
+})

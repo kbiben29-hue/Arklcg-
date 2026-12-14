@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
+Scenario III, In Too Deep, and Scenario IV, Devil Reef, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -222,6 +222,29 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   encounter draws; 4b consumed: everyone left defeated, 1 physical trauma). `deepEnding`: anyone resigned → R1 +
   `#made_it_safely_to_their_vehicles` (+2 XP), else no_resolution_defeated → R1. The struggle for air (`gasping`) is
   the Pit's rule only. Steps named `deep*` go to `deepStep`.
+  Devil Reef (Innsmouth Scenario IV) is the very last section of engine.ts (`isReef(g)`, `REEF` codes, `g.reef`).
+  Churning Waters at `REEF_CHURNING`, the five islands shuffled into `REEF_SPOTS` (clusters 3 wide × 2 tall, apart so
+  caves of different islands never touch). `reefConnected`: Churning Waters ↔ every island; revealed islands link in
+  a ring by their icons (`ISLAND_LINKS`, read off the card pictures: Lonely–Black–Waveworn–Cove–Salt–Lonely); caves
+  connect to orthogonal neighbours (adjacency, never Ocean–Ocean). `reefRevealed` grows each island's caves from
+  `REEF_GROW` (Tidal Tunnels from `g.tidal`, Unfathomable Depths from `reef.depthsAside` — one of each a/b removed at
+  setup), floods, facedown keys on Tidal Pool / Bootlegger's, faceup purple/white/black on the depths. The Fishing
+  Vessel: `reef.vessel` (location id, null once it resigned), `reef.aboard`; `aboard`, `floodFor` (aboard = unflooded);
+  loc abilities `board`/`leave` (free, `board@round`; `canBoard`: Stowaway `noBoard`, Dragged Under, Hunting Deep One),
+  `sail` → `reefSail` (everyone aboard `moveTo`s), `fix` (Malfunction), `resign` at Churning Waters (`reefResign`:
+  purple/white/black → `reef.actKeys`). `reefMoveCost`: no move action aboard; Ocean → Ocean costs 3. Struggle for air
+  in `turnStart` also when `floodFor` is 2. `REEF_CLAIM` / `claim` (both keys at the location, clues per investigator
+  as a group) → `reefFlashback` (IX–XI, `REEF_FB`: memory + relic in `reef.relics`; a relic follows its key —
+  `holdsRelic`: Headdress +1 in `skillValue`, Mantle loc ability, Idol `idolWakes` = +1 action on your own turn only).
+  `reefCheckAct` (all three keys held → R1). `reefAgenda`: 1 → The Terror (`terrorV1` +3/inv health, victory 1, or
+  `terrorV2`, `terrorSurvives`) at the vessel; 2 → `reef.tide` → R1. `reefHunters` (the Terror never enters a Cave),
+  `reefAfterEngage` (Predator steals a clue/key — `predatorLoot` on defeat/evade; Hunting Deep One), Lloigor (aloof
+  in `isAloof`, `prey` fewest cards, `reefEnemyEnds` discards), `reefToken`/`reefTokenAfter` (`reefReengage`),
+  `ambushes` (Aquatic Ambush: a second token, `tv.again`), `reefFailed` (Retaliate), `reefTreachery`, `reefThreat`
+  (Dragged Under), `reef.lose` (Psychic Pull). Thomas Dawson: `reefDawsonHand`/`reefDawsonDeck` by mission_succeeded;
+  `dawsonReacts` runs here too. `reefEnding`: chain [no_resolution,] R1, `#tide_has_grown_stronger`,
+  `#terror_of_devil_reef_is_dead|still_alive`, `#<purple|white|black>_key_kept` (on the act or held by an investigator
+  not defeated — Interlude III reads these). Steps named `reef*` go to `reefStep`.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
   data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
   `TRACES_AT`/`TRACES_LINKS` lay Arkham out around Steer's Office and the Otherworld as a triangle below it (Perch,
@@ -301,7 +324,12 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   the home screen's 'syzygy' screen): the story by mission_failed/succeeded, Elina Harper (07083) into `story[k]`,
   `spendable` += xp (xp → 0), step `in_too_deep`. `startDeep` (App.tsx): builder decks (else the log's) + `story`
   assets, trauma, `removed`/`added`, flags. `DeepEnd` saves decks, XP, memories, removed/added, story (+ Teachings),
-  trauma, notes, flags, step `devil_reef` (not built). In Too Deep's table: compact tiles with barriers drawn on the
+  trauma, notes, flags, step `devil_reef`, and offers "Scenario IV: Devil Reef →" (`startReef` in App.tsx: the same decks +
+  story assets — Elina Harper is taken out in setup —, memories, flags, added tokens). `ReefEnd` saves decks, XP,
+  memories, trauma, notes, flags (+ 'devil_reef', `reef:<seed>`), step `beneath_the_waves` (not built). Devil Reef's
+  table: compact tiles, the `VesselChip` bobbing above its location (crew portraits on it, not on the tile), the
+  `ReefMarker` (keys, relics, ambush, engine), relic chips next to your keys, `SeaSwell`; the `reef` ambience
+  (swell, wind, gulls, surf, `hull`, bell buoy, `splash`, croaks) and fx (`engine` when it sails, `splash`, `terror`). In Too Deep's table: compact tiles with barriers drawn on the
   gaps (shared with The Longest Night), flood shown on unrevealed streets, `DeepMarker` (barriers, keys, flashbacks),
   `FloodTide` rising with the agenda; fx for barriers, floods, flashbacks, the Shoggoth. The table: `TownFog`,
   `HarperMarker` (tap: `HarperNotebook`, the crossed-off Possible Suspects / Hideouts), suspects' clue badges and
@@ -364,10 +392,15 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-1. Innsmouth: Scenario IV, Devil Reef, and the rest of the campaign, reading `ark.tic` (memories, flags such as
+1. Innsmouth: Interlude III, Beneath the Waves (reads `#<key>_key_kept`: +2 XP and a token each, the relic brought to
+   the lighthouse), then Scenario V, Horror in High Gear, and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
-   Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Elina Harper's
+   Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
+   the Waveworn Idol's extra action outside your own turn; Thomas Dawson takes no ally slot; card moves (events) don't pay
+   the Ocean swim cost; the island spots and which side each cave grows on (the guide's diagram leaves it open);
+   Salt Marshes uses the errata'd "increase its flood level" (the printed card says fully flooded); the bot drowns or is
+   overrun early (tests force keys, claims and the act). Elina Harper's
    guesses to check against the real cards: the location connections (`elinaConnected`) and which dotted space
    each Hideout takes (`HIDEOUT_AT`); Suspects count as Victory 0 (the act needs the kidnapper in the victory
    display); Priest/Initiate "any empty location" is chosen by the lead investigator.

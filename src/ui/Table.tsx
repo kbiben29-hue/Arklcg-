@@ -80,6 +80,11 @@ import {
 	DEEP,
 	deepOpen,
 	barriersAround,
+	REEF,
+	aboard,
+	reefMoveCost,
+	holdsRelic,
+	RELIC_OF,
 	TRACES,
 	TRACES_CODEX,
 	CULPRITS,
@@ -101,7 +106,7 @@ import { addTrauma, loadTicLog, loadValeLog, saveTicLog, saveTtnPlay, saveValeLo
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -184,8 +189,9 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.elina && <TownFog thick={g.elina.fog} />}
 			{g.deep && <TownFog thick={0} />}
 			{g.deep && <FloodTide stage={g.agenda.stage} />}
+			{g.reef && <SeaSwell stage={g.agenda.stage} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -200,7 +206,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -298,6 +304,16 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									<span className="muted">Bring it down · {g.locs.length} room{g.locs.length === 1 ? '' : 's'} left</span>
 								)}
 							</span>
+						) : g.reef ? (
+							<span style={{ fontSize: 13 }} title="Objective: control the purple, white and black keys (claimed in the Unfathomable Depths of Y'ha-nthlei) → R1">
+								<span style={{ color: '#8c8' }}>◉</span> {have} ·{' '}
+								{(['purple', 'white', 'black'] as const).map((k) => (
+									<span key={k} style={{ opacity: g.invs.some((i) => !i.defeated && !i.resigned && i.keys.includes(k)) ? 1 : 0.3 }}>
+										<KeyDot k={k} size={12} />
+									</span>
+								))}
+								{g.reef.actKeys.length ? <span className="muted"> · {g.reef.actKeys.length} on the act</span> : null}
+							</span>
 						) : g.deep ? (
 							<span style={{ fontSize: 13 }} title="Objective: get to the Railroad Station (far west) and resign there">
 								<span style={{ color: '#8c8' }}>◉</span> {have} · ⇠ Railroad Station{g.invs.some((i) => i.resigned) ? ` · ${g.invs.filter((i) => i.resigned).length} escaped` : ''}
@@ -376,6 +392,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.vale && <DayMarker g={g} left={center + 226} onPursuit={onPursuit} />}
 			{g.elina && <HarperMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.deep && <DeepMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.reef && <ReefMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.depths && (
 				<div className="frame" style={{ left: center + 226, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
@@ -480,10 +497,14 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 					))}
 				</div>
 				{me.keys.length > 0 && (
-					<div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+					<div style={{ display: 'flex', gap: 4, justifyContent: 'center', alignItems: 'center' }}>
 						{me.keys.map((k, n) => (
 							<KeyDot key={n} k={k} />
 						))}
+						{g.reef &&
+							(['purple', 'white', 'black'] as const)
+								.filter((k) => holdsRelic(g, me, k))
+								.map((k) => <RelicChip key={k} code={RELIC_OF[k]!} k={k} />)}
 					</div>
 				)}
 			</div>
@@ -579,7 +600,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.traces
+	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const W = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
 	const H = W * ratio
@@ -587,7 +608,7 @@ function Map({ g, me, myTurn, act, setPop }: { g: Game; me: Investigator; myTurn
 	const ch = Math.min(H * 1.1, area.h / rows)
 	const ox = area.x + (area.w - cw * cols) / 2
 	const oy = area.y + (area.h - ch * rows) / 2
-	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id)) : [])
+	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions)) : [])
 	const at = (x: number, y: number) => ({ left: ox + (x - minX) * cw + (cw - W) / 2, top: oy + (y - minY) * ch + (ch - H) / 2 })
 	const pos = (l: Location) => at(l.x, l.y)
 	const pick = mapPick(g)
@@ -811,7 +832,9 @@ function LocTile({
 	// The Twisted Hollow: Dark locations sink into shadow; the lantern lies where it fell; what you peeked at
 	const dark = !!g.hollow && isDark(g, l)
 	const lantern = !!g.hollow && g.hollow.lantern.owner == null && g.hollow.lantern.loc === l.id
-	const peeked = !!g.hollow && !l.revealed && g.hollow.peeked.includes(l.id)
+	const peeked = ((!!g.hollow && g.hollow.peeked.includes(l.id)) || !!g.reef?.peeked.includes(l.id)) && !l.revealed
+	// Devil Reef: the Fishing Vessel moored here, and who is in it
+	const vessel = g.reef?.vessel === l.id
 	return (
 		<div
 			className={'loc ' + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '')}
@@ -878,6 +901,11 @@ function LocTile({
 					</div>
 				)}
 			</div>
+			{vessel && (
+				<div style={{ position: 'absolute', left: W * 0.14, top: -W * 0.5, zIndex: 3 }}>
+					<VesselChip g={g} w={W * 0.72} onTap={() => (here && myTurn ? setPop({ kind: 'loc', id: l.id }) : openZoom(REEF.vessel))} hot={myTurn && here} />
+				</div>
+			)}
 			{g.heath && beneathCount(g, l.id) > 0 && (
 				<div className="beneath" title={`${beneathCount(g, l.id)} card${beneathCount(g, l.id) > 1 ? 's' : ''} facedown beneath this location`}>
 					<span className="back" />
@@ -913,7 +941,7 @@ function LocTile({
 				</div>
 			)}
 			<div style={{ position: 'absolute', left: 0, right: 0, bottom: small ? -8 : -12, display: 'flex', justifyContent: 'center', gap: 2 }}>
-				{invs.map((i) => (
+				{invs.filter((i) => !aboard(g, i)).map((i) => (
 					<Art
 						key={i.idx}
 						code={i.code}
@@ -3161,10 +3189,11 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
-	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} onReef={onReef} />
+	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
@@ -3625,7 +3654,7 @@ function DeepMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => vo
 }
 
 /** In Too Deep is over: the resolution, the campaign log (memories, tokens, story assets) — saved once. */
-function DeepEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function DeepEnd({ g, onHome, onNew, onReef }: { g: Game; onHome: () => void; onNew: () => void; onReef?: () => void }) {
 	const o = g.over!
 	const d = g.deep!
 	const guide = GUIDE[g.scenario]
@@ -3693,7 +3722,149 @@ function DeepEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 					))}
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
 						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						Next in the campaign: Scenario IV, Devil Reef — still being built.
+						Next in the campaign: Scenario IV, Devil Reef (three weeks earlier).
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+					<button className="btn" onClick={onHome}>
+						Title screen
+					</button>
+					{onReef && saved === 'yes' && (
+						<button className="btn glow" onClick={onReef}>
+							Scenario IV: Devil Reef →
+						</button>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+// ---------------------------------------------------------------- Devil Reef
+/** Devil Reef: the open sea at the bottom of the screen, heaving harder as the tide comes in; a slow fog over the reef. */
+function SeaSwell({ stage }: { stage: number }) {
+	return (
+		<>
+			<div className="sea-mist" aria-hidden />
+			<div className={'flood-tide reef s' + (stage + 1)} aria-hidden>
+				<div className="wave" />
+				<div className="wave w2" />
+				<div className="wave w3" />
+			</div>
+		</>
+	)
+}
+
+/** Devil Reef: keys held, the story assets found, what's next to the agenda (tap / hold: the scenario reference card). */
+function ReefMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const r = g.reef!
+	const keys = g.invs.filter((i) => !i.defeated && !i.resigned).reduce((n, i) => n + i.keys.length, 0)
+	return (
+		<div className="frame harper-marker" style={{ left, top: 6, width: 176, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Keys held (the skull counts them) · Flashbacks IX–XI read · Aquatic Ambush / Malfunction in play. Tap: the scenario reference card">
+			<div className="title" style={{ color: '#a8dcd4', fontSize: 15, whiteSpace: 'nowrap' }}>
+				≋ Devil Reef
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+				⚷{keys} · ✦{r.relics.length}/3
+				{r.ambush ? <span style={{ color: '#e0a070' }}> · ambush</span> : null}
+				{r.malfunction ? <span style={{ color: '#e0a070' }}> · engine dead</span> : null}
+				{!r.vessel ? <span style={{ color: '#e0a070' }}> · the boat is gone</span> : null}
+			</div>
+		</div>
+	)
+}
+
+/** The Fishing Vessel at its location, with whoever is in it (tap: enter / leave / sail; hold: read it). */
+function VesselChip({ g, w, onTap, hot }: { g: Game; w: number; onTap: () => void; hot?: boolean }) {
+	const press = usePress(onTap, () => openZoom(REEF.vessel))
+	const r = g.reef!
+	const crew = g.invs.filter((i) => r.aboard.includes(i.idx) && !i.defeated && !i.resigned)
+	return (
+		<div {...press} className={'vessel' + (r.malfunction ? ' broken' : '')} style={{ position: 'relative', cursor: 'pointer', width: w }} title={`Fishing Vessel${crew.length ? ': ' + crew.map((i) => i.name).join(', ') + ' aboard' : ' (empty)'}${r.malfunction ? ' — Malfunction: it cannot sail' : ''}`}>
+			<Art code={REEF.vessel} crop={CROP.asset} style={{ width: w, height: w * 0.62, borderRadius: '4px 4px 40% 40%', border: `2px solid ${r.malfunction ? '#c86' : '#8fd0e0'}`, boxShadow: hot ? '0 0 14px #9fe4f0' : '0 2px 6px #000' }} />
+			<div style={{ position: 'absolute', left: 0, right: 0, bottom: -9, display: 'flex', justifyContent: 'center', gap: 1 }}>
+				{crew.map((i) => (
+					<Art key={i.idx} code={i.code} crop={CROP.portrait} style={{ width: 18, height: 18, borderRadius: '50%', border: `1.5px solid ${i.idx === g.active ? '#e8cf8f' : '#8fd0e0'}`, boxShadow: '0 1px 4px #000' }} />
+				))}
+			</div>
+			{r.malfunction > 0 && <div className="vessel-broken">⚙✕</div>}
+		</div>
+	)
+}
+
+/** A story asset found in the reef, next to the key it follows. */
+function RelicChip({ code, k }: { code: string; k: string }) {
+	const press = usePress(() => openZoom(code), () => openZoom(code))
+	return (
+		<div {...press} style={{ cursor: 'pointer' }} title={`${card(code).name} (follows the ${k} key)`}>
+			<Art code={code} crop={CROP.asset} style={{ width: 26, height: 22, borderRadius: 3, border: '1.5px solid #b9a3ff' }} />
+		</div>
+	)
+}
+
+/** Devil Reef is over: the resolution, the campaign log (the Terror, the tide, where the three keys are) — saved once. */
+function ReefEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const r = g.reef!
+	const guide = GUIDE[g.scenario]
+	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const newMem = r.memories.filter((m) => m.startsWith('discovery of'))
+	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>('none')
+	useEffect(() => {
+		const log = loadTicLog()
+		const mark = `reef:${g.seed}`
+		if (!log) return
+		if (log.flags.includes(mark)) return void setSaved('yes')
+		const n = log.investigators.length
+		if (n !== g.invs.length || !g.invs.every((i, k) => log.investigators[k] === i.code)) return
+		const next: TicLog = {
+			...log,
+			updated: Date.now(),
+			decks: g.invs.map(deckCodes),
+			xp: g.invs.map((_, k) => (log.xp[k] ?? 0) + o.xp),
+			memories: [...new Set([...log.memories, ...r.memories])],
+			trauma: addTrauma({ trauma: log.trauma } as never, n, o.trauma),
+			notes: [...log.notes, ...lines],
+			flags: [...new Set([...log.flags, ...flags, 'devil_reef', mark])],
+			step: 'beneath_the_waves',
+		}
+		setSaved(saveTicLog(next) ? 'yes' : 'no')
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [g])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={chain.at(-1)?.title ?? 'The End'} sub={guide.name} w={860}>
+				<div style={{ maxHeight: 300, overflowY: 'auto' }}>
+					{chain.map((x) => (
+						<div key={x.id} style={{ marginBottom: 10 }}>
+							{chain.length > 1 && <b className="title" style={{ fontSize: 18 }}>{x.title}</b>}
+							<div className="story" style={{ whiteSpace: 'pre-line' }}>{strip(x.text) || x.description}</div>
+						</div>
+					))}
+				</div>
+				<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+					<b>Campaign log</b>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					{newMem.length > 0 && <div>Memories recovered: {newMem.join('; ')}.</div>}
+					<div>Unspent Experience: +{o.xp} each (the victory display) — don’t spend it yet.</div>
+					{g.invs.map((i) => (
+						<div key={i.idx}>
+							{i.name}: {i.defeated ? 'defeated' : i.resigned ? 'sailed back to Innsmouth' : 'still on the reef'}
+							{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+						</div>
+					))}
+					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
+						The keys stay where they are: Interlude III, Beneath the Waves, reads them. Next in the campaign: Interlude III — still being built.
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>

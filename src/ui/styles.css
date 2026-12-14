@@ -2137,3 +2137,68 @@ input.search:focus {
 	background: linear-gradient(180deg, #3a1a10ee, #1a0c08ee);
 	border-color: #c98a4a;
 }
+
+/* ---------------------------------------------------------------- Devil Reef */
+.flood-tide.reef {
+	background: linear-gradient(#1d4a5c00, #0f3a4466 35%, #062229cc);
+}
+.flood-tide.reef .wave {
+	height: 18px;
+	background: radial-gradient(60% 100% at 50% 100%, #9fd4d055, transparent 70%);
+	animation-duration: 5s;
+}
+.flood-tide.reef .wave.w3 {
+	top: 10px;
+	animation-duration: 8.5s;
+	opacity: 0.5;
+}
+.sea-mist {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: radial-gradient(80% 40% at 30% 100%, #6fa0a018, transparent 70%), radial-gradient(70% 35% at 80% 95%, #6fa0a014, transparent 70%);
+	animation: seamist 23s ease-in-out infinite alternate;
+}
+@keyframes seamist {
+	0% {
+		transform: translateX(-2%);
+		opacity: 0.7;
+	}
+	100% {
+		transform: translateX(2%);
+		opacity: 1;
+	}
+}
+.vessel {
+	animation: bob 3.6s ease-in-out infinite;
+}
+.vessel.broken {
+	animation-duration: 6s;
+	filter: saturate(0.6);
+}
+@keyframes bob {
+	0%,
+	100% {
+		transform: translateY(0) rotate(-2deg);
+	}
+	50% {
+		transform: translateY(-3px) rotate(2deg);
+	}
+}
+.vessel-broken {
+	position: absolute;
+	right: -4px;
+	top: -6px;
+	font-size: 11px;
+	background: #2a1a12;
+	color: #ffb08a;
+	border: 1px solid #c86;
+	border-radius: 8px;
+	padding: 0 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.vessel,
+	.sea-mist {
+		animation: none;
+	}
+}

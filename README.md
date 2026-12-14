@@ -145,6 +145,16 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   between the streets, every street's Parley to clear the way, keys and Flashbacks V–VIII (Joe Sargent, Teachings of
   the Order, the +1 token, the jailbreak), the Innsmouth Shoggoth, the rising tide with every agenda, every encounter
   card, the chaos tokens, and the escape at the Railroad Station.
+- **Scenario IV: Devil Reef**, fully automated: three weeks earlier, out to sea in Mr. Moore's Fishing Vessel. Sail
+  it between Churning Waters and the five islands (they link by their connection icons), climb in and out of it, or
+  swim for 3 actions — fully flooded water outside the boat means a struggle for air. Each island grows its caves as
+  it is revealed: Tidal Tunnels with the red, yellow, green and blue keys, and the Unfathomable Depths of Y'ha-nthlei,
+  where two of those keys and a pile of clues claim the purple, white and black keys, Flashbacks IX–XI and their
+  relics (the Waveworn Idol, the Awakened Mantle, the Headdress of Y'ha-nthlei). Agent Dawson comes along; The Terror
+  of Devil Reef rises where the boat is when the first agenda runs out. Every encounter card (Stowaway, Dragged Under,
+  Malfunction, Lloigor and the Agents of Hydra…), the chaos tokens, resigning together at Churning Waters, and a
+  campaign log that remembers where the three keys ended up. Open-sea sounds: the swell under the hull, gulls, the
+  old engine coughing to life, splashes, and something croaking back from under the water.
 - **Side story: Traces to Nowhere**, a standalone scenario (pick it on the title screen). Aziza Steer has been
   abducted; take over her search for the missing Husserls from her office. Draw leads to turn up Witnesses and
   Suspects across rainy 1920s Arkham, parley with them to read the case codex and seal chaos tokens, and keep ahead of

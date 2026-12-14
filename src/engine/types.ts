@@ -462,6 +462,47 @@ export interface ElinaState {
 }
 
 /** In Too Deep: barriers between the streets of a flooding Innsmouth, keys, the flashbacks. */
+/** Devil Reef (The Innsmouth Conspiracy, Scenario IV): the Fishing Vessel, the islands' caves, the keys of Y'ha-nthlei. */
+export interface ReefState {
+	/** where the Fishing Vessel is (null: it left with the investigators who resigned) */
+	vessel: string | null
+	/** investigators in the Fishing Vessel */
+	aboard: number[]
+	/** investigators who cannot enter the vessel for the rest of the round (Stowaway) */
+	noBoard: number[]
+	/** the set-aside Unfathomable Depths (3 of the 6, one of each name) */
+	depthsAside: string[]
+	/** the agenda 1 used: v1 (a battle with a horrifying devil) or v2 */
+	terror: 'v1' | 'v2'
+	/** the story assets found (Flashbacks IX–XI): each follows its key (purple → Waveworn Idol, white → Awakened
+	 * Mantle, black → Headdress of Y'ha-nthlei) */
+	relics: Key[]
+	/** purple, white or black keys placed on the act by investigators who resigned at Churning Waters */
+	actKeys: Key[]
+	/** the agenda 2 ran out: the tide has grown stronger */
+	tide: boolean
+	/** Salt Marshes: locations whose revealed side has been looked at */
+	peeked: string[]
+	/** copies of Aquatic Ambush next to the agenda deck */
+	ambush: number
+	/** copies of Malfunction attached to the Fishing Vessel */
+	malfunction: number
+	/** Massive enemies that attacked this enemy phase */
+	massive: number[]
+	/** The Terror of Devil Reef (v. II) cannot ready for the rest of the round */
+	stalled: number[]
+	/** Psychic Pull: these investigators lose 1 action on their next turn */
+	lose: number[]
+	/** limits: 'salt', 'boot-a', 'boot-b' (group, per game), 'mantle@round', 'idol@round' */
+	used: string[]
+	/** the Memories Recovered (from the campaign log, plus this scenario's) */
+	memories: string[]
+	/** the campaign log keys known at setup (mission_succeeded…) */
+	flags: string[]
+	/** campaign log lines and #flags recorded during the scenario */
+	notes: string[]
+}
+
 export interface DeepState {
 	/** barriers between two adjacent locations (edgeKey → count) */
 	barriers: Record<string, number>
@@ -537,7 +578,7 @@ export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'traces_to_nowhere'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'traces_to_nowhere'
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
@@ -552,6 +593,8 @@ export interface Game {
 	elina?: ElinaState
 	/** In Too Deep (The Innsmouth Conspiracy, Scenario III) */
 	deep?: DeepState
+	/** Devil Reef (The Innsmouth Conspiracy, Scenario IV) */
+	reef?: ReefState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */
