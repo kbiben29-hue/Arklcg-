@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
-import { DEEP, ELINA, TRACES, FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
+import { DEEP, ELINA, EVE, TRACES, FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { useStageWidth } from './Stage'
 
@@ -27,6 +27,8 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const rain = game.scenario === 'dawn_of_the_second_day' || house
 	// Day Three: thin sunlight after the rain, the effigy at The Crossroads hung with ribbons
 	const morning = game.scenario === 'dawn_of_the_final_day'
+	// The Final Evening: bonfires at the Crossroads, the effigy spinning with reflected light
+	const evening = game.scenario === 'the_final_evening'
 	// Pearl Ridge on Day Three: the white heath under a prismatic sky, and the brood below
 	const heath = game.scenario === 'the_silent_heath'
 	// Innsmouth, five weeks earlier: the square at night in the fog, and the bus driver who never blinks
@@ -34,13 +36,13 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const deep = game.scenario === 'in_too_deep'
 	// Traces to Nowhere: Steer's Office at night, rain on the window, and the Abductor somewhere out there
 	const traces = game.scenario === 'traces_to_nowhere'
-const glow = traces ? '#e6c27a' : town ? '#9fc7b8' : heath ? '#cfeaff' : morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
-	const bg = traces ? TRACES.office : deep ? DEEP.coastline : town ? ELINA.square : heath ? HEATH.ruins : morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
+const glow = evening ? '#ffb070' : traces ? '#e6c27a' : town ? '#9fc7b8' : heath ? '#cfeaff' : morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
+	const bg = evening ? EVE.crossroads : traces ? TRACES.office : deep ? DEEP.coastline : town ? ELINA.square : heath ? HEATH.ruins : morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
 	const face = traces ? TRACES.aziza : deep ? ELINA.harper : town ? ELINA.dawson : heath ? HEATH.queen : farm ? NIGHT.ursine : house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
-	const intro = traces ? [guide.story.intro?.text, guide.story.abducted_rule?.text].filter(Boolean).join('\n\n') : deep ? guide.story.intro?.text : town ? [guide.story.intro_1?.text, [guide.setup.find((x) => x.id === 'info_summary')?.text, ...(guide.setup.find((x) => x.id === 'info_summary')?.bullets ?? []).map((b) => '• ' + b)].join('\n'), guide.story.intro_2?.text].filter(Boolean).join('\n\n') : heath ? [guide.story.intro_day_3?.text, guide.story.intro_3?.text, guide.story.intro_5?.text].filter(Boolean).join('\n\n') : morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
+	const intro = evening ? guide.story.intro_1?.text : traces ? [guide.story.intro?.text, guide.story.abducted_rule?.text].filter(Boolean).join('\n\n') : deep ? guide.story.intro?.text : town ? [guide.story.intro_1?.text, [guide.setup.find((x) => x.id === 'info_summary')?.text, ...(guide.setup.find((x) => x.id === 'info_summary')?.bullets ?? []).map((b) => '• ' + b)].join('\n'), guide.story.intro_2?.text].filter(Boolean).join('\n\n') : heath ? [guide.story.intro_day_3?.text, guide.story.intro_3?.text, guide.story.intro_5?.text].filter(Boolean).join('\n\n') : morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
 	return (
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
-			<Art code={bg} back={woods} crop={vale || town || traces ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: traces ? 'brightness(0.42) saturate(0.55) sepia(0.35) contrast(1.12)' : town ? 'brightness(0.5) saturate(0.55) hue-rotate(40deg) contrast(1.05) blur(1px)' : heath ? 'brightness(0.6) saturate(0.7) contrast(1.1) hue-rotate(-8deg)' : morning ? 'brightness(0.68) saturate(0.85) sepia(0.18) contrast(1.05)' : farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
+			<Art code={bg} back={woods} crop={vale || town || traces ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: evening ? 'brightness(0.52) saturate(1.25) sepia(0.35) hue-rotate(-12deg) contrast(1.08)' : traces ? 'brightness(0.42) saturate(0.55) sepia(0.35) contrast(1.12)' : town ? 'brightness(0.5) saturate(0.55) hue-rotate(40deg) contrast(1.05) blur(1px)' : heath ? 'brightness(0.6) saturate(0.7) contrast(1.1) hue-rotate(-8deg)' : morning ? 'brightness(0.68) saturate(0.85) sepia(0.18) contrast(1.05)' : farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
 			{town && <div className="town-fog" aria-hidden />}
 			{(rain || traces) && (

@@ -220,6 +220,19 @@ export function scenarioRules(scenario: string): Story[] {
 			{ title: 'Bonus experience', text: GUIDE_TEXT('dawn_of_the_final_day', 'earn_xp') },
 			{ title: 'Supplies for your final survey', text: GUIDE_TEXT('dawn_of_the_final_day', 'survey_preparations'), bullets: F.scenarios.dawn_of_the_final_day?.story.survey_preparations?.bullets },
 		].filter((x): x is Story => !!x?.text || !!x?.bullets)
+	if (scenario === 'the_final_evening')
+		return [
+			{ title: 'The Final Evening', text: 'Day 3, at dusk: the skull token is -3. There is no encounter deck. Investigators start with damage and horror equal to their trauma, and can be hurt and defeated. First the investigators decide: believe Mother Rachel, lie to her (both only at Relationship Level 3), or let Dr. Marquez interrupt the feast (she comes with you: +1 intellect and +1 agility, no ally slot).' },
+			{ title: 'Around the Table', text: 'The agenda is both the act and the agenda. Objective: confront Mother Rachel — parley with her (codex 1) and she turns on you; defeat her (→R1). She is aloof and retaliates; each time you hurt her, another Resident enemy at her location attacks you. If the doom runs out: The Sleep (each investigator is defeated with 1 physical or mental trauma).' },
+			{ title: 'The Residents', text: 'Residents come out on their asset side if your Relationship Level with them is high enough, else on their enemy side (with a hard Parley that sets them aside). William and River wait at the Atwood House (codex 13). Frenzied Revelers dance at The Commons: defeating one places 1 doom on the agenda; their Parley removes them. Bertie, if he had an epiphany, follows Mother Rachel and takes the damage meant for Resident enemies near him.' },
+			{ title: 'The Evening Crossroads and Old Mill', text: 'The Crossroads: Parley, test Willpower (3) to move 1 of your damage to a Resident enemy there. The Old Mill: investigate the rustling in the undergrowth (codex 12). The other locations keep their Day codex.' },
+			{ title: 'Lambs to the Slaughter', text: 'If you believed Mother Rachel, codex 1 turns every other resident against you and swaps the agenda: no more codex; evade a Resident enemy by 2 or more to add them to the victory display (1 + 1 per investigator → R3).' },
+			F.rules['$elusive_rule'],
+			F.rules['$alert_rule'],
+			F.rules['$patrol_rule'],
+			F.rules['$codex_rule'],
+			F.rules['$residents_rule'],
+		].filter((x): x is Story => !!x?.text)
 	if (scenario === 'written_in_rock')
 		return [
 			{ title: 'Day One', text: 'This survey takes place during the Day. Your hand from the prelude is your opening hand (no mulligan), and you keep the asset, resources and clues you chose.' },

@@ -231,7 +231,7 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			if (g.vale.codex.length > a.vale.codex.length || g.vale.store.length > a.vale.store.length) play('paper')
 			const rel = (v: typeof g.vale) => Object.values(v!.rel).reduce((n, x) => n + x, 0)
 			if (rel(g.vale) > rel(a.vale)) play('chime', 0.3)
-			if (g.vale.residents.length > a.vale.residents.length) play(g.final ? 'bell' : g.dawn ? 'mirrors' : 'bird', 0.6)
+			if (g.vale.residents.length > a.vale.residents.length) play(g.final || g.eve ? 'bell' : g.dawn ? 'mirrors' : 'bird', 0.6)
 		}
 		// Dawn of the Final Day: fireworks hidden (a fuse fizzing, a laugh), The Bliss (a bright, wrong shimmer),
 		// the Miasmatic Shadow coming down (crows scatter), Judith joining you

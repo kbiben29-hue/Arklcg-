@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, and the Day 3 survey The Silent Heath, so far), and the standalone side story *Traces to Nowhere*. The home screen
+Scenario III, In Too Deep, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -154,6 +154,30 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   order: [no_resolution,] R1|R2 → R3 → R4, or no_resolution → R4; `#` log lines are flags). `Investigator.doom`
   (doom_on_lead) counts in `totalDoom`. The Day Three set's Otherworldly Visions (10680) is in the encounter deck.
   Steps named `heath*` go to `heathStep`. Day 3 only for now.
+  The Final Evening (Day 3 prelude) is the very last section of engine.ts (`isEve(g)`, `EVE` codes, `g.eve`; `isVale` is
+  true, codex bonus XP / notes / flags live in `g.dawn` like the other preludes — `hasFlag`, `dawnNote`, `xpAll`,
+  `relChange` are shared; `g.dawn.log` = the campaign log flags + `area:<area>` from App's `startEve`). `setupEve` lays
+  the Vale (Crossroads/Old Mill on their Evening sides `10690b`/`10691b`, mapped by `FINAL_BASE`), then `eveIntro`
+  asks believed / lied / interrupted (`g.eve.choice`; no `dr_marquez_has_a_plan` → interrupted; believe/lie need
+  Rachel at 3) and adds the tokens to `v.added`; `eveSetup`: Leah crossed out if `area:north_point_mine` is missing,
+  `d.gone` removed (codex closed), start at the Boarding House (interrupted) or The Crossroads, Rachel (asset) at The
+  Crossroads, Bertie (`10701b`) there if bertie_had_an_epiphany (else codex `omega` closed), `EVE_SPAWN` residents on
+  their asset side above the threshold, else enemy side (`<code>b`, codex closed), William/River in `e.aside`,
+  Frenzied Revelers (Commons, + Chapel at 3–4 players), Dr. Marquez into `e.allies` (interrupted; taken out of her
+  deck, put back by `over.adds`; +1 i/a in `skillValue`; codex `theta` when you discover your location's last clue).
+  Parleys: `eveParleyOptions`/`eveParley` (asset side → `PARLEY`/codex; enemy side `e<uid>` → `EVE_PARLEY` →
+  `eveParleyWon`: set aside into `e.aside`, a Reveler is removed). `eveLocAbilities` (Old Mill → codex 12, Crossroads
+  Parley `exhort` → `eveExhortTo` moves 1 damage via `hitEnemy(…, 'move')`, the Day codex/abilities elsewhere).
+  `eveCodex` (1 lied/plain/believed: Rachel → enemy `10693b` with +2/inv health, or flip every resident + spawn the
+  aside ones + `e.lambs` / agenda stage 2; 2–8 by the log's notes, `eveTakeControl`; 4/5 set the other heir to 0 and
+  spawn them as an enemy; 13 → `eveHashing` / `e.hashing` → truce; 9–16 Evening effects; omega/theta). Lambs: no
+  codex (`eveCodexClosed`), evade a Resident by 2 → `eveLambAsk` → victory display, `eveLambsCheck` (1 + players →
+  R3). `eveTestDone` (Retaliate, Alert, Elusive), Elusive after attacks (`attack`), `eveRedirect` (Bertie soaks
+  Resident damage while ready), `eveRachelHits` (after you hurt her, a different Resident enemy there attacks),
+  `eveDefeated` (Reveler → 1 doom; Bertie → codex Ω; Rachel → R1; residents → victory display), `eveBertie` (Patrol
+  toward Rachel), `eveAgendaEnds` (The Sleep: `eveSleep` trauma choice, defeated → no_resolution; Lambs: resign).
+  `eveEnding`: `over.chain` R1→R4 / no_resolution→R4 / (believed) no_resolution→R2→R3 / R3; `#devoured`. Steps named
+  `eve[A-Z]*` go to `eveStep` (not `evaded`).
   The Vanishing of Elina Harper (Innsmouth Scenario II) is the very last section of engine.ts (`isElina(g)`, `ELINA`
   codes, `g.elina`). `ELINA_AT` lays the town out as the guide's diamond (rows half a card apart); `HIDEOUT_AT` gives
   each Hideout a fixed dotted space (the guide doesn't say which) and `elinaConnected` links diagonal neighbours plus
@@ -267,7 +291,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   Lost Sister, The Thing in the Depths); picking The Silent Heath offers "The Silent Heath →" (`startHeath` in
   App.tsx: carry, decks, flags incl. doom_on_lead, trauma, removed). Its end screen (`HeathEnd`) saves rel, the bag,
   decks, areas + pearl_ridge, xp (+ xpLocked unlocked: transfer_xp), notes, flags (`#` lines + 'the_silent_heath',
-  doom_on_lead dropped), trauma, and step `the_final_evening`. HeathEnd and the home screen open the Final Evening guide viewer. The home screen offers whichever is next. `loadValeLog` fills in flags/step
+  doom_on_lead dropped), trauma, and step `the_final_evening`; HeathEnd and the home screen start The Final Evening (`startEve`). Its end screen (`EveEnd`) saves rel, the bag, decks (+ `over.adds`: Dr. Marquez), xp (+ victory, + this prelude's `d.xp`, + xpLocked: all spendable), notes, flags (+ 'the_final_evening'), trauma, step `fate_of_the_vale`; devoured (R3) offers replay (flag `believed_crossed_out`, nothing else saved) or lose (step `campaign_ended`, `lost_the_campaign`). The home screen offers whichever is next. `loadValeLog` fills in flags/step
   for logs saved before they existed (from the notes).
 - `ark.tic` (`TicLog` in store.ts) is the Innsmouth campaign log: investigators, decks, Unspent Experience (`xp`),
   memories, removed tokens, trauma, notes, `flags`, `step`. The Pit's end screen (`PitEnd`) saves it once per game
@@ -317,15 +341,14 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   card choices shown as the cards themselves, tap to act, hold to read.
 - Every rules change gets a test; run `npm test` before committing.
 
-The Final Evening guide viewer (`src/ui/FinalEvening.tsx`, `src/engine/finaleveningguide.ts`) displays setup text from
-`GUIDE.the_final_evening` by ID with card choices. The current page and choice IDs are stored in
-`ark.fhv.finalEveningGuide`. At `$play_scenario` it opens the manual table for use with the physical copy.
-`ManualTable.tsx` saves card zones, round, clues, doom, an editable chaos bag and notes to `ark.fhv.finalEveningTable`.
-The bag starts from campaign difficulty and the log’s token changes. Draws use the saved seed and replace the token.
+Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScenario.tsx`, `ManualTable.tsx`, saved in
+`ark.fhv.fateTable`); the old Final Evening viewer (`finaleveningguide.ts`) is no longer reachable from the home screen.
 
 ## Next steps
 
-0. Hemlock Vale: The Final Evening guide viewer reaches `$play_scenario`, where the manual table opens.
+0. Hemlock Vale: automate Fate of the Vale (and the epilogue). The Final Evening by hand: controlled residents don't
+   soak damage (and their "after defeated, decrease Relationship" isn't used), Gideon's accessory slot, River's surge
+   text (no encounter deck), "empty location" for the believed spawn is picked at random.
    The Silent Heath's guesses to check against the real game: the guide's cave diagram isn't in the
    data, so `HEATH_CAVES_AT` puts the caves left of the Ruins, below the Grove and right of the Slope; a Lair goes in
    the first free space below/left/right/above the location it was drawn from (`emptyNextTo`, no choice); the Day Three

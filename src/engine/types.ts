@@ -258,6 +258,24 @@ export interface FinalState {
 	gone: string[]
 }
 
+/** The Final Evening: how the investigators answered Mother Rachel, who is with them, and the agenda swap. */
+export interface EveState {
+	/** believed Mother Rachel, lied to her, or interrupted the feast (with Dr. Marquez) */
+	choice: 'believed' | 'lied' | 'interrupted' | null
+	/** residents (and Dr. Marquez) under an investigator's control */
+	allies: { code: string; owner: number }[]
+	/** Judith's extra fight action / Theo's extra move action, used this turn (by investigator) */
+	extra: Record<number, string[]>
+	/** Lambs to the Slaughter replaced Around the Table (codex 1, believed) */
+	lambs: boolean
+	/** "the Hemlocks are hashing it out" (codex 13 may be read again) */
+	hashing: boolean
+	/** residents set aside, out of play (keys) */
+	aside: string[]
+	/** whose deck Dr. Marquez was taken from (interrupted the feast) */
+	marquezFrom: number | null
+}
+
 /** Dawn of the Second Day: what the prelude's codex entries have done so far. */
 export interface DawnState {
 	/** bonus experience earned this prelude, by investigator (not spendable until after the next scenario) */
@@ -519,11 +537,13 @@ export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'traces_to_nowhere'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'traces_to_nowhere'
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
 	final?: FinalState
+	/** The Final Evening (Day 3 prelude) */
+	eve?: EveState
 	/** The Longest Night (Night 2) */
 	night?: NightState
 	/** The Silent Heath (Day 3 survey) */

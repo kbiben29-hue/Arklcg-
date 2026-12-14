@@ -168,6 +168,8 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.elina) return elinaHp(g, e)
 	if (g.deep) return deepHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
+	// Mother Rachel gets +2 health per investigator
+	if (g.eve && e.code === EVE.rachel) return 2 + 2 * players(g)
 	const c = card(e.code) as { hp?: number; hpPer?: boolean }
 	return (c.hp ?? 1) * (c.hpPer ? players(g) : 1)
 }
@@ -210,7 +212,9 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 		// Innsmouth Look: -1 intellect
 		if (t.code === ELINA.look && s === 'i') v -= 1
 	}
-	for (const a of [...(g.rock?.allies ?? []), ...(g.house?.allies ?? []), ...(g.night?.allies ?? [])]) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
+	for (const a of [...(g.rock?.allies ?? []), ...(g.house?.allies ?? []), ...(g.night?.allies ?? []), ...(g.eve?.allies ?? [])]) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
+	// The Final Evening: Dr. Marquez under your control (no ally slot) gives +1 intellect and +1 agility
+	if (g.eve?.allies.some((a) => a.code === EVE.marquez && a.owner === i.idx) && (s === 'i' || s === 'a')) v += 1
 	if (g.hollow) v += hollowSkill(g, i, s)
 	if (g.night) v += nightSkill(g, i, s)
 	return Math.max(0, v)
@@ -230,7 +234,7 @@ function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 	}
 	const c = i.deck.shift()!
 	const pc = PCARDS[c.code]
-	if (pc?.subtype && (['treachery', 'enemy'].includes(pc.type) || isVale(g))) {
+	if (pc?.subtype && (['treachery', 'enemy'].includes(pc.type) || (isVale(g) && !isEve(g)))) {
 		say(g, `${i.name} draws ${pc.name}.`)
 		steps.push({ k: 'weakness', inv: i.idx, uid: c.uid, code: c.code })
 	} else i.hand.push(c)
@@ -245,7 +249,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -346,6 +350,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'dawn_of_the_final_day') {
 		setupFinal(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'the_final_evening') {
+		setupEve(g, s)
 		run(g)
 		return g
 	}
@@ -690,6 +699,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('vale')) return valeStep(g, s)
 			if (s.k.startsWith('dawn')) return dawnStep(g, s)
 			if (s.k.startsWith('final')) return finalStep(g, s)
+			if (/^eve[A-Z]/.test(s.k)) return eveStep(g, s)
 			if (s.k.startsWith('rock')) return rockStep(g, s)
 			if (s.k.startsWith('hollow')) return hollowStep(g, s)
 			if (s.k.startsWith('house')) return houseStep(g, s)
@@ -768,6 +778,7 @@ function turnStart(g: Game, i: Investigator) {
 	i.actions = 3
 	if (g.hollow) g.hollow.extra[i.idx] = []
 	if (g.final) g.final.extra[i.idx] = []
+	if (g.eve) g.eve.extra[i.idx] = []
 	if (g.house) houseTurnStart(g, i)
 	if (g.night) nightTurnStart(g, i)
 	if (g.heath) heathTurnStart(g, i)
@@ -862,6 +873,7 @@ export function totalDoom(g: Game) {
 export function agendaCard(g: Game) {
 	if (isNight(g)) return ENC[NIGHT.agenda]
 	if (isFinal(g)) return ENC[FINAL.agenda]
+	if (isEve(g)) return ENC[g.eve?.lambs ? EVE.lambs : EVE.agenda]
 	if (isHeath(g)) return ENC[HEATH.agendas[g.agenda.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.agendas[g.agenda.stage - 1]]
 	if (isDeep(g)) return ENC[DEEP.agendas[g.agenda.stage - 1]]
@@ -872,6 +884,8 @@ export function actCard(g: Game) {
 	if (isHouse(g)) return ENC[g.act.stage === 1 ? HOUSE.acts[0] : g.house?.act2 === 'against' ? HOUSE.against : HOUSE.heart]
 	if (isNight(g)) return ENC[NIGHT.act]
 	if (isFinal(g)) return ENC[FINAL.act]
+	// The Final Evening: the agenda is both the current act and agenda
+	if (isEve(g)) return ENC[g.eve?.lambs ? EVE.lambs : EVE.agenda]
 	if (isHeath(g)) return ENC[HEATH.acts[g.act.stage - 1]]
 	if (isElina(g)) return ENC[ELINA.acts[g.act.stage - 1]]
 	if (isDeep(g)) return ENC[DEEP.acts[0]]
@@ -1061,6 +1075,7 @@ function takeKeys(g: Game, i: Investigator, l: Location) {
 export function locAbilities(g: Game, i: Investigator): { what: string; label: string; action: boolean; code?: string; cost?: number }[] {
 	const l = loc(g, i.loc)
 	if (!l || !l.revealed) return []
+	if (isEve(g)) return eveLocAbilities(g, i, l)
 	if (isVale(g)) return valeLocAbilities(g, i, l)
 	if (isRock(g)) return rockLocAbilities(g, i, l)
 	if (isHollow(g)) return hollowLocAbilities(g, i, l)
@@ -1167,7 +1182,7 @@ export function engagedWith(g: Game, e: Enemy, i: Investigator) {
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 	const l = loc(g, i.loc)!
 	// The Twisted Hollow: Judith's extra action can only fight, Theo's can only move
-	const sh = g.hollow ?? g.house ?? g.night ?? g.final
+	const sh = g.hollow ?? g.house ?? g.night ?? g.final ?? g.eve
 	if (sh && i.actions < 1 && (it.t === 'fight' || it.t === 'move') && bonusAction(g, i, it.t)) {
 		i.actions += 1
 		sh.extra[i.idx] = [...(sh.extra[i.idx] ?? []), it.t]
@@ -1634,6 +1649,7 @@ function choice(g: Game, s: Step) {
 
 function locAbility(g: Game, i: Investigator, what: string) {
 	const l = loc(g, i.loc)!
+	if (isEve(g)) return eveLocAbility(g, i, l, what)
 	if (isVale(g)) return valeLocAbility(g, i, l, what)
 	if (isRock(g)) return rockLocAbility(g, i, l, what)
 	if (isHollow(g)) return hollowLocAbility(g, i, l, what)
@@ -1758,6 +1774,7 @@ function hunters(g: Game) {
 	if (isHeath(g)) return heathMoves(g)
 	if (isDeep(g)) return deepHunters(g)
 	if (isTraces(g)) return tracesHunters(g)
+	if (isEve(g)) eveBertie(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
 		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
@@ -1957,7 +1974,7 @@ function blindsense(g: Game, i: Investigator) {
 
 function weakness(g: Game, i: Investigator, uid: number, code: string) {
 	const c = PCARDS[code] as unknown as { name: string; type: string; text?: string }
-	if (isVale(g)) {
+	if (isVale(g) && !isEve(g)) {
 		// Welcome to Hemlock Vale! / Dark Clouds: when you draw a weakness, cancel its revelation effect and discard it
 		i.discard.push({ uid, code })
 		say(g, `${agendaCard(g).name}: ${c.name} is cancelled and discarded.`)
@@ -2019,6 +2036,8 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.heath) heathAfterAttack(g, e)
 	if (g.elina) dawsonReacts(g, i)
 	if (g.traces) tracesAfterAttack(g, e, i)
+	// The Final Evening: an Elusive resident slips away after it attacks (if it was ready)
+	if (g.eve && !e.exhausted && /\bElusive\b/.test(keyText(g, e.code))) now(g, { k: 'eveElusive', enemy: uid })
 	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
@@ -2048,7 +2067,7 @@ function damage(g: Game, s: Step) {
 	const dmg = s.dmg as number
 	const hor = s.hor as number
 	if (!dmg && !hor) return
-	if (isVale(g) && !isFinal(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
+	if (isVale(g) && !isFinal(g) && !isEve(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
 	const canSoakD = dmg > 0 && i.play.some((c) => (soakOf(c.code).hp ?? 0) > c.damage)
 	const canSoakH = hor > 0 && i.play.some((c) => (soakOf(c.code).san ?? 0) > c.horror)
 	if (s.direct || (!canSoakD && !canSoakH)) {
@@ -2141,7 +2160,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isElina(g) || isTraces(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isTraces(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2150,6 +2169,7 @@ function endScenario(g: Game, res: string) {
 	if (isHollow(g)) res = hollowEnding(g, res)
 	if (isDawn(g)) res = dawnEnding(g, res)
 	if (isFinal(g)) res = finalEnding(g, res)
+	if (isEve(g)) res = eveEnding(g, res)
 	if (isHouse(g)) res = houseEnding(g, res)
 	if (isNight(g)) res = nightEnding(g, res)
 	if (isHeath(g)) res = heathEnding(g, res)
@@ -2163,7 +2183,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isTraces(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isTraces(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2184,6 +2204,8 @@ function discover(g: Game, i: Investigator, n: number) {
 	if (g.night) nightDiscovered(g, i, l)
 	if (g.heath) heathDiscovered(g, i, l)
 	if (g.elina) elinaDiscovered(g, i, l)
+	// Dr. Rosa Marquez: after you discover the last clue at your location (codex Θ)
+	if (g.eve && l.clues === 0 && hasMarquez(g, i) && !eveCodexClosed(g, 'theta')) later(g, { k: 'valeCodex', inv: i.idx, n: 'theta' })
 }
 
 // ---------------------------------------------------------------- playing cards
@@ -2555,6 +2577,7 @@ function testDone(g: Game) {
 	if (g.night) steps.push(...nightTestDone(g, t))
 	if (g.elina) steps.push(...elinaTestDone(g, t))
 	if (g.traces) steps.push(...tracesTestDone(g, t))
+	if (g.eve) steps.push(...eveTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
 	steps.push({ k: 'clearTest' })
@@ -2562,8 +2585,10 @@ function testDone(g: Game) {
 }
 
 function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string) {
-	const e = enemy(g, uid)
+	let e = enemy(g, uid)
 	if (!e) return
+	// The Final Evening: Bertie takes the damage meant for a Resident enemy at his location
+	if (g.eve) e = eveRedirect(g, e)
 	// Miasmatic Shadow: cannot be damaged except by Spell, Relic, Science or encounter cards
 	if ((g.house || g.final || g.heath) && e.code === HOUSE.shadow && src !== 'enc' && !(src && ['spell', 'relic', 'science'].some((t) => hasTrait(src, t)))) {
 		return say(g, `${nameOf(e.code)} cannot be damaged except by Spell, Relic, Science or encounter cards.`)
@@ -2574,6 +2599,8 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.traces && tracesHit(g, i, e, n)) return
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
+	// Mother Rachel, Forced: after you deal damage to her, a different Resident enemy at her location attacks you
+	if (g.eve && e.code === EVE.rachel && src !== 'move' && e.damage < enemyHp(g, e)) now(g, { k: 'eveRachelHits', inv: i.idx })
 	if (e.damage < enemyHp(g, e)) return
 	if (g.hollow && hollowDefeat(g, e)) return
 	if (g.house && e.site) return houseLocDefeated(g, e)
@@ -2581,6 +2608,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	say(g, `${nameOf(e.code)} is defeated!`)
 	if (g.elina && elinaDefeated(g, i, e)) return
 	if (g.traces && tracesDefeated(g, i, e)) return
+	if (g.eve && eveDefeated(g, i, e)) return
 	if (e.code === PIT.amalgam) return toDepths(g, e, i)
 	g.enemies = g.enemies.filter((x) => x !== e)
 	if (e.keys.length) i.keys.push(...e.keys)
@@ -2792,7 +2820,7 @@ const PARLEY: Record<string, { n: number; skill?: Skill | 'wi'; diff?: number; a
 }
 
 /** The Vale preludes played on the table: Welcome to Hemlock Vale! (Day 1) and Dawn of the Second Day (Day 2). */
-export const isVale = (g: Game) => g.scenario === 'fhv_prologue' || g.scenario === 'dawn_of_the_second_day' || g.scenario === 'dawn_of_the_final_day'
+export const isVale = (g: Game) => g.scenario === 'fhv_prologue' || g.scenario === 'dawn_of_the_second_day' || g.scenario === 'dawn_of_the_final_day' || g.scenario === 'the_final_evening'
 
 function valeConnected(g: Game, l: Location): string[] {
 	const me = valeCode(l.code)
@@ -2826,6 +2854,7 @@ export const residentsAt = residentAt
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
 	if (g.elina) return elinaParleyOptions(g, i)
 	if (g.traces) return tracesParleyOptions(g, i)
+	if (g.eve) return eveParleyOptions(g, i)
 	if (!g.vale) return []
 	const day = g.vale.day
 	const mine = (g.rock?.allies ?? g.house?.allies ?? g.night?.allies ?? g.final?.allies ?? []).filter((a) => a.owner === i.idx).map((a) => ({ code: a.code, loc: i.loc }))
@@ -2845,6 +2874,7 @@ export function parleyOptions(g: Game, i: Investigator): { code: string; label: 
 function parley(g: Game, i: Investigator, code: string): boolean | void {
 	if (g.elina) return elinaParley(g, i, code)
 	if (g.traces) return tracesParley(g, i, code)
+	if (g.eve) return eveParley(g, i, code)
 	const opt = parleyOptions(g, i).find((o) => o.code === code)
 	if (!opt?.ok) return false
 	const p = PARLEY[code]
@@ -3043,6 +3073,7 @@ function readCodex(g: Game, i: Investigator, n: number) {
 	if (isHeath(g)) return heathCodex(g, i, n)
 	if (isDawn(g)) return dawnCodex(g, i, n)
 	if (isFinal(g)) return finalCodex(g, i, n)
+	if (isEve(g)) return eveCodex(g, i, n)
 	const v = g.vale!
 	const id = String(n)
 	if (n === 14) {
@@ -3085,6 +3116,7 @@ function readCodex(g: Game, i: Investigator, n: number) {
 function valeAgendaEnds(g: Game) {
 	if (isDawn(g)) return dawnAgendaEnds(g)
 	if (isFinal(g)) return finalAgendaEnds(g)
+	if (isEve(g)) return eveAgendaEnds(g)
 	const a = agendaCard(g)
 	say(g, `The agenda advances: ${a.backName}.`)
 	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
@@ -4405,11 +4437,11 @@ const askStep = (p: Prompt): Step => ({ k: 'hollowAsk', p })
 const ask = (g: Game, p: Prompt) => now(g, askStep(p))
 /** Does this investigator control a resident (Rosa, Bertie, Judith, Theo)? */
 export function controls(g: Game, i: Investigator, code: string) {
-	return !!(g.hollow ?? g.house ?? g.night ?? g.final)?.allies.some((a) => a.code === code && a.owner === i.idx)
+	return !!(g.hollow ?? g.house ?? g.night ?? g.final ?? g.eve)?.allies.some((a) => a.code === code && a.owner === i.idx)
 }
 /** Judith's extra action (fight only) / Theo's (move only), if not used yet this turn. */
 export function bonusAction(g: Game, i: Investigator, kind: 'fight' | 'move') {
-	const h = g.hollow ?? g.house ?? g.night ?? g.final
+	const h = g.hollow ?? g.house ?? g.night ?? g.final ?? g.eve
 	if (!h || (h.extra[i.idx] ?? []).includes(kind)) return false
 	return controls(g, i, kind === 'fight' ? HOLLOW.judith : HOLLOW.theo)
 }
@@ -4626,7 +4658,7 @@ function hollowHunters(g: Game) {
 	engageAll(g)
 }
 /** Elusive: after it attacks or is attacked, it disengages, slips to a connecting location (an empty one if able) and exhausts. */
-function elusive(g: Game, e: Enemy) {
+function elusive(g: Game, e: Enemy, how = 'melts back into the trees') {
 	if (!e.loc) return
 	const opts = connected(g, e.loc).map((id) => loc(g, id)!).filter(Boolean)
 	const quiet = opts.filter((l) => !active(g).some((i) => i.loc === l.id))
@@ -4634,7 +4666,7 @@ function elusive(g: Game, e: Enemy) {
 	e.engaged = null
 	e.exhausted = true
 	if (pool.length) e.loc = pool[pick(pool.length, rng(g))].id
-	say(g, `${nameOf(e.code)} melts back into the trees.`)
+	say(g, `${nameOf(e.code)} ${how}.`)
 }
 function douse(g: Game, at: string | null, why: string) {
 	const L = g.hollow!.lantern
@@ -13882,4 +13914,878 @@ export function blackjackTotal(toks: string[]) {
 	}
 	while (signs-- > 0 && total + 10 <= 21) total += 10
 	return total
+}
+
+// ================================================================ The Final Evening (The Feast of Hemlock Vale, Day 3 prelude)
+// The Feast, at dusk. The investigators believe Mother Rachel, lie to her, or (with Dr. Marquez) interrupt the feast.
+// The Vale on its Day side with The Crossroads and The Old Mill on their Evening sides, no encounter deck, Around the
+// Table as both the act and the agenda (Lambs to the Slaughter set aside). Residents come out on their asset side or —
+// at a low Relationship Level — their enemy side; Frenzied Revelers dance at The Commons (and the chapel). Codex 1
+// (Mother Rachel's parley) turns her against you (→ defeat her: R1), or — if you believed — turns every other resident
+// against you and swaps in Lambs to the Slaughter (evade residents by 2 into the victory display: R3, devoured).
+export const EVE = {
+	agenda: '10688',
+	lambs: '10689',
+	dayThree: '10679',
+	crossroads: '10690b',
+	mill: '10691b',
+	reveler: '10692',
+	rachel: '10693b',
+	bertie: '10701b',
+	marquez: '10702',
+}
+export const isEve = (g: Game) => g.scenario === 'the_final_evening'
+FINAL_BASE[EVE.crossroads] = VALE.crossroads
+FINAL_BASE[EVE.mill] = VALE.mill
+/** Where each resident comes out at setup (on their asset side above this Relationship Level, else their enemy side). */
+const EVE_SPAWN: [string, string, number][] = [
+	['leah', VALE.chapel, 2],
+	['simeon', VALE.school, 3],
+	['gideon', VALE.commons, 3],
+	['judith', VALE.mill, 2],
+	['theo', VALE.store, 2],
+]
+/** A resident's enemy side. */
+const enemySide = (key: string) => (key === 'rachel' ? EVE.rachel : KEY_CODE[key] + 'b')
+/** The resident key of an enemy-side card (Leah Atwood's 10694b → leah). */
+const enemyKey = (code: string) => RESIDENT_KEY[code.replace(/b$/, '')]
+const isResidentCard = (code: string) => hasTrait(code, 'resident')
+/** Enemy-side Parleys: what each costs, what it tests, and whether the resident is set aside or removed. */
+const EVE_PARLEY: Record<string, { skill?: Skill; diff?: number; actions: number; pay?: number; discard?: number; label: string }> = {
+	'10694b': { skill: 'c', diff: 5, actions: 1, label: 'Parley: test Combat (5) — set her aside' },
+	'10695b': { skill: 'a', diff: 5, actions: 1, label: 'Parley: test Agility (5) — set him aside' },
+	'10696b': { skill: 'i', diff: 5, actions: 1, label: 'Parley: test Intellect (5) — set him aside' },
+	'10697b': { skill: 'w', diff: 5, actions: 1, label: 'Parley: test Willpower (5) — set them aside' },
+	'10698b': { actions: 3, label: 'Parley — set him aside' },
+	'10699b': { actions: 1, pay: 5, label: 'Parley: spend 5 resources — set her aside' },
+	'10700b': { actions: 1, discard: 3, label: 'Parley: discard 3 cards at random — set him aside' },
+	[EVE.reveler]: { skill: 'a', diff: 4, actions: 1, label: 'Parley: test Agility (4) — remove it from the game' },
+}
+
+function setupEve(g: Game, s: Setup) {
+	const sv = s.vale
+	const flags = [...(sv?.flags ?? [])]
+	const v: ValeState = { day: 3, time: 'day', codex: [], store: [], residents: [], rel: { ...(sv?.rel ?? {}) }, why: sv?.why, added: [...(sv?.added ?? [])], round: [] }
+	g.vale = v
+	for (const t of v.added) g.bag.push(t)
+	g.dawn = { xp: g.invs.map(() => 0), notes: [], flags: [], log: flags, gone: [], errand: false, store: 'done', flipped: true, ate: [], hungry: [], fatigue: [] }
+	g.eve = { choice: null, allies: [], extra: {}, lambs: false, hashing: false, aside: [], marquezFrom: null }
+	for (const [code, x, y] of VALE_LAYOUT) {
+		const real = code === VALE.crossroads ? EVE.crossroads : code === VALE.mill ? EVE.mill : code
+		const l = addLoc(g, real, x, y)
+		l.revealed = true
+		l.clues = clueValue(g, real)
+	}
+	const cross = valeLoc(g, VALE.crossroads)!
+	for (const i of g.invs) i.loc = cross.id
+	g.invs.forEach((i, k) => {
+		const t = s.trauma?.[k]
+		if (t) {
+			i.damage = t.physical ?? 0
+			i.horror = t.mental ?? 0
+		}
+		drawOpening(g, i)
+	})
+	say(g, 'Day Three. The Final Evening: the Feast begins at the Crossroads.')
+	g.steps = [{ k: 'eveIntro' }]
+}
+
+/** The Final Evening's codex entries that can't be read now ('omega' Bertie, 'theta' Dr. Marquez). */
+function eveCodexClosed(g: Game, id: string) {
+	return g.eve!.lambs || g.vale!.codex.includes(id)
+}
+const eveHas = (g: Game, f: string) => hasFlag(g, f)
+
+function eveIntro(g: Game, choice: 'believed' | 'lied' | 'interrupted') {
+	const e = g.eve!
+	const v = g.vale!
+	const d = g.dawn!
+	const S = GUIDE.the_final_evening?.story ?? {}
+	e.choice = choice
+	const add = (toks: string[]) => {
+		for (const t of toks) {
+			v.added.push(t)
+			g.bag.push(t)
+		}
+		say(g, `${toks.map((t) => '1 ' + t.replace('_', ' ')).join(' and ')} token${toks.length > 1 ? 's are' : ' is'} added to the chaos bag for the rest of the campaign.`)
+	}
+	if (choice === 'believed') {
+		dawnStory(g, 'intro_3', 'You lay yourself at her feet', VALE.rachel, [S.add_cultist?.text, S.remove_dr_marquez?.text, S.believed?.text].filter(Boolean).join(' '))
+		add(['cultist'])
+		// Dr. Rosa Marquez leaves the game: out of every deck, hand and play area
+		for (const i of g.invs) {
+			const had = [...i.deck, ...i.hand, ...i.discard, ...i.play].some((c) => c.code === EVE.marquez)
+			i.deck = i.deck.filter((c) => c.code !== EVE.marquez)
+			i.hand = i.hand.filter((c) => c.code !== EVE.marquez)
+			i.discard = i.discard.filter((c) => c.code !== EVE.marquez)
+			i.play = i.play.filter((c) => c.code !== EVE.marquez)
+			if (had) say(g, `Dr. Rosa Marquez is removed from ${i.name}'s deck.`)
+		}
+		dawnNote(g, 'believed', 'The investigators believed.')
+		dawnNote(g, 'marquez_removed', 'Dr. Rosa Marquez was removed from the game.')
+	} else if (choice === 'lied') {
+		dawnStory(g, 'intro_4', 'You bow before Mother Rachel', VALE.rachel, S.add_cultist_and_elder_thing?.text)
+		add(['cultist', 'elder_thing'])
+		dawnNote(g, 'lied_to_mother_rachel', 'The investigators lied to Mother Rachel.')
+	} else {
+		dawnStory(g, 'intro_5', 'Dr. Marquez interrupts the feast', EVE.marquez, S.add_tablet_and_elder_thing?.text)
+		add(['tablet', 'elder_thing'])
+		dawnNote(g, 'interrupted_the_feast', 'The investigators interrupted the feast.')
+	}
+	void d
+	now(g, { k: 'eveSetup' })
+}
+
+function eveSetup(g: Game) {
+	const e = g.eve!
+	const v = g.vale!
+	const d = g.dawn!
+	const S = GUIDE.the_final_evening?.story ?? {}
+	const flags = d.log
+	const lines: string[] = []
+	notice(g, { kind: 'notice', style: 'card', title: 'Day Three', code: EVE.dayThree, text: S.day_three_card?.text?.replace(' Are you ready?', '') })
+	// North Point Mine never surveyed: Leah's name is crossed out
+	if (!flags.includes('area:north_point_mine') && !flags.includes('leah_crossed_out')) {
+		dawnNote(g, 'leah_crossed_out', 'North Point Mine was never surveyed: Leah Atwood’s name is crossed out.')
+	}
+	const out = (k: string) => k !== 'rachel' && (crossedOut([...flags, ...d.flags], k) || !inLog(v.rel, flags, k))
+	d.gone = RESIDENTS.filter(out)
+	for (const k of d.gone) {
+		lines.push(S[`remove_${k}`]?.text ?? `Remove ${relName(k)} from the game.`)
+		if (FINAL_CLOSED[k]) v.codex.push(FINAL_CLOSED[k])
+		if (k === 'simeon') v.codex.push('3')
+	}
+	// where the investigators begin
+	const start = valeLoc(g, e.choice === 'interrupted' ? VALE.boarding : VALE.crossroads)!
+	for (const i of g.invs) i.loc = start.id
+	lines.push(S[e.choice === 'interrupted' ? 'start_at_boarding_house' : 'start_at_crossroads']?.text ?? '')
+	// Mother Rachel at The Crossroads, asset side faceup
+	const cross = valeLoc(g, VALE.crossroads)!
+	v.residents.push({ code: VALE.rachel, loc: cross.id })
+	lines.push(S.rachel_at_crossroads?.text ?? '')
+	// Bertie
+	if (flags.includes('bertie_had_an_epiphany')) {
+		g.enemies.push({ uid: g.uid++, code: EVE.bertie, damage: 0, doom: 0, exhausted: false, engaged: null, loc: cross.id, keys: [] })
+		lines.push(S.bertie_at_crossroads?.text ?? '')
+	} else v.codex.push('omega')
+	// the residents, by their Relationship Level
+	for (const [k, at, max] of EVE_SPAWN) {
+		if (d.gone.includes(k)) continue
+		const l = valeLoc(g, at)!
+		if ((v.rel[k] ?? 0) > max) {
+			v.residents.push({ code: KEY_CODE[k], loc: l.id })
+			lines.push(S[`spawn_${k}`]?.text ?? '')
+		} else {
+			g.enemies.push({ uid: g.uid++, code: enemySide(k), damage: 0, doom: 0, exhausted: false, engaged: null, loc: l.id, keys: [] })
+			v.codex.push(FINAL_CLOSED[k] ?? '3')
+			lines.push(S[`spawn_${k}_enemy`]?.text ?? '')
+		}
+	}
+	// William and River (and anyone else still in the log) wait, set aside
+	e.aside = RESIDENTS.filter((k) => k !== 'rachel' && !d.gone.includes(k) && !EVE_SPAWN.some(([x]) => x === k))
+	lines.push(S.set_aside_residents?.text ?? '')
+	// Frenzied Revelers: The Commons (and Hemlock Chapel with 3 or 4 investigators)
+	const revelers = [VALE.commons, ...(players(g) >= 3 ? [VALE.chapel] : [])]
+	for (const at of revelers) g.enemies.push({ uid: g.uid++, code: EVE.reveler, damage: 0, doom: 0, exhausted: false, engaged: null, loc: valeLoc(g, at)!.id, keys: [] })
+	notice(g, { kind: 'notice', style: 'story', title: 'The Feast', story: 'gather_residents', text: lines.filter(Boolean).join(' ') })
+	for (const k of d.gone) say(g, `${relName(k)} is removed from the game.`)
+	say(g, `Mother Rachel waits at The Crossroads. ${revelers.length} Frenzied Reveler${revelers.length > 1 ? 's dance' : ' dances'} at the Feast.`)
+	// interrupted: Dr. Marquez comes along (no ally slot for this prelude)
+	if (e.choice === 'interrupted') {
+		const owner = g.invs.find((i) => [...i.deck, ...i.hand, ...i.discard, ...i.play].some((c) => c.code === EVE.marquez))
+		if (owner) {
+			e.marquezFrom = owner.idx
+			owner.deck = owner.deck.filter((c) => c.code !== EVE.marquez)
+			owner.hand = owner.hand.filter((c) => c.code !== EVE.marquez)
+			owner.discard = owner.discard.filter((c) => c.code !== EVE.marquez)
+			owner.play = owner.play.filter((c) => c.code !== EVE.marquez)
+		}
+		const text = S.take_marquez?.text
+		if (players(g) === 1) {
+			e.allies.push({ code: EVE.marquez, owner: 0 })
+			notice(g, { kind: 'notice', style: 'card', title: 'Dr. Rosa Marquez', code: EVE.marquez, text })
+			say(g, `${g.invs[0].name} takes control of Dr. Rosa Marquez.`)
+		} else
+			now(g, dawnAsk({
+				kind: 'choose', inv: g.lead, title: 'Dr. Marquez comes with you: who takes control of her?', text,
+				options: g.invs.map((i) => ({ id: String(i.idx), label: i.name, code: i.code })), then: 'eveMarquez',
+			}))
+	} else if (!g.invs.some((i) => [...i.deck, ...i.hand, ...i.discard, ...i.play].some((c) => c.code === EVE.marquez))) v.codex.push('theta')
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+/** Is Dr. Marquez with this investigator (under control for the prelude, or played from their deck)? */
+const hasMarquez = (g: Game, i: Investigator) => g.eve!.allies.some((a) => a.code === EVE.marquez && a.owner === i.idx) || i.play.some((c) => c.code === EVE.marquez)
+
+/** Parley options in The Final Evening: residents on their asset side (codex), and residents/revelers on their enemy side. */
+function eveParleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	const v = g.vale!
+	const e = g.eve!
+	const out: { code: string; label: string; ok: boolean; why?: string }[] = []
+	const mine = e.allies.filter((a) => a.owner === i.idx && a.code !== EVE.marquez).map((a) => ({ code: a.code, loc: i.loc }))
+	for (const r of [...residentAt(g, i.loc), ...mine]) {
+		const p = PARLEY[r.code]
+		if (!p || eveCodexClosed(g, String(p.n))) continue
+		const cost = '➤'.repeat(p.actions) + (p.pay === 'resources' ? ` spend ${v.day} resources` : p.pay === 'discard' ? ` discard ${v.day} cards` : '')
+		const test = p.skill ? ` · test ${p.skill === 'wi' ? 'Willpower or Intellect' : SKILL_NAME[p.skill]} (${p.diff})` : ''
+		let why = ''
+		if (i.actions < p.actions) why = 'Not enough actions'
+		else if (p.pay === 'resources' && i.resources < v.day) why = 'Not enough resources'
+		else if (p.pay === 'discard' && i.hand.length < v.day) why = 'Not enough cards in hand'
+		out.push({ code: r.code, label: `${cost} Parley${test} (codex ${p.n})`, ok: !why, why })
+	}
+	for (const en of g.enemies) {
+		const p = EVE_PARLEY[en.code]
+		if (!p || en.loc !== i.loc) continue
+		let why = ''
+		if (i.actions < p.actions) why = 'Not enough actions'
+		else if (p.pay && i.resources < p.pay) why = 'Not enough resources'
+		else if (p.discard && i.hand.length < p.discard) why = 'Not enough cards in hand'
+		out.push({ code: `e${en.uid}`, label: `${'➤'.repeat(p.actions)} ${p.label}`, ok: !why, why })
+	}
+	return out
+}
+
+function eveParley(g: Game, i: Investigator, code: string): boolean | void {
+	const opt = eveParleyOptions(g, i).find((o) => o.code === code)
+	if (!opt?.ok) return false
+	if (!code.startsWith('e')) {
+		// a resident on their asset side: the usual Vale parley (codex)
+		const p = PARLEY[code]
+		g.prompt = null
+		spendAction(g, i, p.actions)
+		say(g, `${i.name} parleys with ${nameOf(code)}.`)
+		if (p.skill === 'wi') {
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Parley with ${nameOf(code)}: test which skill against ${p.diff}?`,
+				options: (['w', 'i'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+				then: 'valeParleyTest', data: code,
+			}
+			return
+		}
+		if (p.skill) return void later(g, parleyTest(g, i, code, p.skill))
+		if (p.pay === 'resources') {
+			i.resources -= g.vale!.day
+			say(g, `${i.name} spends ${g.vale!.day} resources.`)
+		}
+		if (p.pay === 'discard') {
+			g.prompt = { kind: 'pickHand', inv: i.idx, title: `Parley with ${nameOf(code)}: choose and discard ${g.vale!.day} cards`, count: g.vale!.day, then: 'valeDiscardPaid', data: p.n }
+			return
+		}
+		later(g, { k: 'valeCodex', inv: i.idx, n: p.n })
+		return
+	}
+	const en = enemy(g, Number(code.slice(1)))
+	if (!en) return false
+	const p = EVE_PARLEY[en.code]
+	g.prompt = null
+	spendAction(g, i, p.actions)
+	say(g, `${i.name} parleys with ${nameOf(en.code)}.`)
+	if (p.skill) return void later(g, testStep(g, i, p.skill, p.diff!, 'other', `Parley with ${nameOf(en.code)}`, { parley: true, onWin: [{ k: 'eveParleyWon', inv: i.idx, enemy: en.uid }] }))
+	if (p.pay) {
+		i.resources -= p.pay
+		say(g, `${i.name} spends ${p.pay} resources.`)
+	}
+	if (p.discard)
+		for (let n = 0; n < p.discard && i.hand.length; n++) {
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			say(g, `${i.name} discards ${nameOf(c.code)} at random.`)
+			discardFromHand(g, i, c)
+		}
+	later(g, { k: 'eveParleyWon', inv: i.idx, enemy: en.uid })
+}
+
+function eveLocAbilities(g: Game, i: Investigator, l: Location) {
+	const out: { what: string; label: string; action: boolean; code?: string; cost?: number }[] = []
+	const base = valeCode(l.code)
+	const cx = LOC_CODEX[base]
+	if (l.code === EVE.mill) {
+		if (!eveCodexClosed(g, '12')) out.push({ what: 'codex', label: 'Investigate the rustling in the undergrowth (codex 12)', action: true })
+	} else if (l.code === EVE.crossroads) {
+		if (i.damage > 0 && g.enemies.some((e) => e.loc === l.id && isResidentCard(e.code))) out.push({ what: 'exhort', label: 'Parley: exhort the locals — test Willpower (3) to move 1 of your damage to a Resident enemy here', action: true })
+	} else if (cx && !eveCodexClosed(g, String(cx[0]))) out.push({ what: 'codex', label: `${cx[1]} (codex ${cx[0]})`, action: true })
+	if (l.code === VALE.boarding && (i.damage || i.horror) && !i.used.includes('boarding@game')) out.push({ what: 'heal', label: 'Heal 1 damage or 1 horror', action: true })
+	if (l.code === VALE.chapel && !i.used.includes('chapel@game')) out.push({ what: 'spell', label: 'Search the top 9 cards of your deck for a Spell', action: true })
+	if (l.code === VALE.school && !i.used.includes('school@game')) out.push({ what: 'tome', label: 'Search your deck for a Tome asset', action: true })
+	return out
+}
+
+function eveLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	if (what === 'codex') return now(g, { k: 'valeCodex', inv: i.idx, n: l.code === EVE.mill ? 12 : LOC_CODEX[valeCode(l.code)][0] })
+	if (what === 'exhort') return now(g, testStep(g, i, 'w', 3, 'other', 'Exhort the locals', { parley: true, onWin: [{ k: 'eveExhort', inv: i.idx }] }))
+	return valeLocAbility(g, i, l, what)
+}
+
+/** Take control of a resident (asset side): they leave the location and join the investigator. */
+function eveTakeControl(g: Game, i: Investigator, key: string) {
+	const e = g.eve!
+	const v = g.vale!
+	const code = KEY_CODE[key]
+	v.residents = v.residents.filter((r) => r.code !== code)
+	e.aside = e.aside.filter((k) => k !== key)
+	if (!e.allies.some((a) => a.code === code)) e.allies.push({ code, owner: i.idx })
+	say(g, `${i.name} takes control of ${relName(key)}.`)
+}
+/** A set-aside resident enters play (asset or enemy side) at a Vale location. */
+function eveSpawn(g: Game, key: string, at: string, side: 'asset' | 'enemy') {
+	const e = g.eve!
+	if (!e.aside.includes(key)) return say(g, `${relName(key)} is not set aside: nothing happens.`)
+	e.aside = e.aside.filter((k) => k !== key)
+	const l = valeLoc(g, at)!
+	if (side === 'asset') g.vale!.residents.push({ code: KEY_CODE[key], loc: l.id })
+	else g.enemies.push({ uid: g.uid++, code: enemySide(key), damage: 0, doom: 0, exhausted: false, engaged: null, loc: l.id, keys: [] })
+	say(g, `${relName(key)} is now at ${nameOf(at)}${side === 'enemy' ? ', enemy side faceup' : ''}.`)
+}
+
+function eveCodex(g: Game, i: Investigator, n: number | string) {
+	const v = g.vale!
+	const e = g.eve!
+	const id = String(n)
+	if (eveCodexClosed(g, id)) return
+	v.codex.push(id)
+	const S = GUIDE.the_final_evening?.story ?? {}
+	const fx = (...k: string[]) => k.map((x) => S[x]?.text).filter(Boolean).join(' ')
+	const P = VALE
+	const story = (sid: string, title: string, code?: string, text?: string) => dawnStory(g, sid, title, code, text)
+	const steps: Step[] = []
+	say(g, `Codex ${id === 'omega' ? 'Ω' : id === 'theta' ? 'Θ' : id}.`)
+	switch (id) {
+		case '1': {
+			const cross = v.residents.find((r) => r.code === P.rachel)?.loc ?? valeLoc(g, VALE.crossroads)!.id
+			if (e.choice === 'believed') {
+				story('codex_1_believed', 'Codex 1: Mother Rachel', P.rachel, fx('flip_all_residents', 'spawn_all_residents', 'swap_agenda'))
+				// every resident but Mother Rachel turns: the ones at locations, the ones with you, the ones set aside
+				for (const r of v.residents.filter((x) => x.code !== P.rachel)) g.enemies.push({ uid: g.uid++, code: r.code + 'b', damage: 0, doom: 0, exhausted: false, engaged: null, loc: r.loc, keys: [] })
+				v.residents = v.residents.filter((x) => x.code === P.rachel)
+				for (const a of e.allies.filter((x) => RESIDENT_KEY[x.code])) {
+					g.enemies.push({ uid: g.uid++, code: a.code + 'b', damage: 0, doom: 0, exhausted: false, engaged: null, loc: g.invs[a.owner].loc, keys: [] })
+					say(g, `${nameOf(a.code)} turns on ${g.invs[a.owner].name}.`)
+				}
+				e.allies = e.allies.filter((x) => !RESIDENT_KEY[x.code])
+				for (const k of [...e.aside]) {
+					const empty = g.locs.filter((l) => !active(g).some((x) => x.loc === l.id) && !g.enemies.some((en) => en.loc === l.id))
+					const pool = empty.length ? empty : g.locs.filter((l) => !active(g).some((x) => x.loc === l.id))
+					const l = (pool.length ? pool : g.locs)[pick((pool.length ? pool : g.locs).length, rng(g))]
+					e.aside = e.aside.filter((x) => x !== k)
+					g.enemies.push({ uid: g.uid++, code: enemySide(k), damage: 0, doom: 0, exhausted: false, engaged: null, loc: l.id, keys: [] })
+					say(g, `${relName(k)} comes out at ${nameOf(l.code)}, enemy side faceup.`)
+				}
+				// Lambs to the Slaughter
+				g.agenda.doom = 0
+				for (const en of g.enemies) en.doom = 0
+				e.lambs = true
+				g.agenda.stage = 2
+				notice(g, { kind: 'notice', style: 'agenda', title: 'Lambs to the Slaughter', code: EVE.lambs, text: ENC[EVE.lambs]?.text })
+				say(g, 'The agenda is swapped for Lambs to the Slaughter.')
+				engageAll(g)
+				break
+			}
+			v.residents = v.residents.filter((x) => x.code !== P.rachel)
+			const rachel: Enemy = { uid: g.uid++, code: EVE.rachel, damage: 0, doom: 0, exhausted: false, engaged: null, loc: cross, keys: [] }
+			g.enemies.push(rachel)
+			if (e.choice === 'lied') {
+				story('codex_1_lied', 'Codex 1: Mother Rachel', P.rachel, fx('flip_mother_rachel_and_damage'))
+				rachel.damage = 2
+				say(g, 'Mother Rachel turns, with 2 damage on her.')
+			} else {
+				story('codex_1', 'Codex 1: Mother Rachel', P.rachel, fx('flip_mother_rachel'))
+				say(g, 'Mother Rachel turns against you.')
+			}
+			break
+		}
+		case '2':
+			if (eveHas(g, 'leah_saw_something_in_the_mine')) {
+				story('leah_1', 'Codex 2: Leah Atwood', P.leah, fx('codex_2_choice'))
+				steps.push(dawnAsk({
+					kind: 'choose', inv: i.idx, title: 'Leah Atwood: you must decide (choose one)',
+					options: [
+						{ id: 'ask', label: 'Ask her what she saw in the mine', sub: 'Her Relationship Level is set to 0', code: P.leah },
+						{ id: 'nothing', label: 'Say nothing and sit with her', sub: 'Her Relationship Level increases; she joins you', code: P.leah },
+					],
+					then: 'eveLeah',
+				}))
+			} else {
+				story('codex_2', 'Codex 2: Leah Atwood', P.leah, fx('increase_leah_relationship'))
+				relChange(g, 'leah', 1)
+				xpAll(g, 1)
+			}
+			break
+		case '3':
+			if (eveHas(g, 'the_vale_is_full_of_fireworks')) {
+				story('codex_3_fireworks', 'Codex 3: Simeon Atwood', P.simeon, fx('increase_simeon_relationship_by_2', 'take_control_of_simeon'))
+				relChange(g, 'simeon', 2)
+				xpAll(g, 2)
+				eveTakeControl(g, i, 'simeon')
+			} else {
+				story('codex_3_no_fireworks', 'Codex 3: Simeon Atwood', P.simeon, fx('increase_simeon_relationship'))
+				relChange(g, 'simeon', 1)
+				xpAll(g, 1)
+			}
+			break
+		case '4':
+		case '5': {
+			const [me, other] = id === '4' ? ['william', 'river'] : ['river', 'william']
+			story(`codex_${id}`, `Codex ${id}: ${relName(me)}`, KEY_CODE[me], fx(`increase_${me}_relationship`, `take_control_of_${me}`, `set_${other}_relationship_to_0`, `spawn_${other}_enemy`))
+			relChange(g, me, 1)
+			xpAll(g, 2)
+			eveTakeControl(g, i, me)
+			if (!g.dawn!.gone.includes(other)) d0(g, other)
+			eveSpawn(g, other, P.atwood, 'enemy')
+			if (!v.codex.includes(id === '4' ? '5' : '4')) v.codex.push(id === '4' ? '5' : '4')
+			break
+		}
+		case '6':
+			if (eveHas(g, 'gideon_told_the_tale_of_the_annabelle_lee') && eveHas(g, 'gideon_found_his_treasure')) {
+				story('codex_6_good', 'Codex 6: Gideon Mizrah', P.gideon, fx('gideon_finished_the_tale_of_the_annabelle_lee', 'increase_gideon_relationship_2xp', 'take_control_of_gideon'))
+				dawnNote(g, 'gideon_finished_the_tale_of_the_annabelle_lee', 'In Gideon Mizrah’s Notes: Gideon finished the tale of the Annabelle Lee.')
+				relChange(g, 'gideon', 1)
+				xpAll(g, 2)
+				eveTakeControl(g, i, 'gideon')
+			} else {
+				story('codex_6_bad', 'Codex 6: Gideon Mizrah', P.gideon, fx('increase_gideon_relationship'))
+				relChange(g, 'gideon', 1)
+				xpAll(g, 1)
+			}
+			break
+		case '7':
+			if (eveHas(g, 'you_backed_judith_up')) {
+				story('codex_7_good', 'Codex 7: Judith Park', P.judith, fx('play_weapon', 'increase_judith_relationship_2xp', 'take_control_of_judith'))
+				steps.push({ k: 'valeFreePlay', inv: i.idx, traits: ['weapon'], asset: false, title: 'You may play a Weapon card from your hand, ignoring its cost' })
+				relChange(g, 'judith', 1)
+				xpAll(g, 2)
+				eveTakeControl(g, i, 'judith')
+			} else {
+				story('codex_7_bad', 'Codex 7: Judith Park', P.judith, fx('increase_judith_relationship'))
+				relChange(g, 'judith', 1)
+				xpAll(g, 1)
+			}
+			break
+		case '8':
+			if (eveHas(g, 'theo_is_having_second_thoughts') && eveHas(g, 'theo_reconciled_with_helen')) {
+				story('codex_8_best', 'Codex 8: Theo Peters', P.theo, fx('increase_theo_relationship_2xp', 'take_control_of_theo'))
+				relChange(g, 'theo', 1)
+				xpAll(g, 2)
+			} else if (eveHas(g, 'theo_is_having_second_thoughts')) {
+				story('codex_8_okay', 'Codex 8: Theo Peters', P.theo, fx('increase_theo_relationship', 'take_control_of_theo'))
+				relChange(g, 'theo', 1)
+				xpAll(g, 1)
+			} else story('codex_8_bad', 'Codex 8: Theo Peters', P.theo, fx('take_control_of_theo'))
+			eveTakeControl(g, i, 'theo')
+			break
+		case '9':
+			story('codex_9', 'Codex 9: Boarding House', P.boarding, fx('codex_9_effects'))
+			steps.push(dawnAsk({
+				kind: 'choose', inv: i.idx, title: 'Draw 3 cards or gain 3 resources?',
+				options: [{ id: 'draw', label: 'Draw 3 cards' }, { id: 'gain', label: 'Gain 3 resources' }], then: 'eveThree',
+			}))
+			break
+		case '10':
+			story('codex_10', 'Codex 10: The Crossroads', EVE.crossroads, fx('codex_10_effects'))
+			if (g.enemies.length)
+				steps.push(dawnAsk({
+					kind: 'choose', inv: i.idx, title: 'Choose an enemy: it disengages, moves to The Crossroads and exhausts',
+					options: g.enemies.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)}${x.loc ? ` (${nameOf(loc(g, x.loc)!.code)})` : ''}`, code: x.code })), then: 'eveDance',
+				}))
+			break
+		case '11':
+			story('codex_11', 'Codex 11: Hemlock Chapel', P.chapel, fx('codex_11_effects'))
+			steps.push({ k: 'valeDrawOrGain', inv: i.idx })
+			break
+		case '12':
+		case '15': {
+			const here = loc(g, i.loc)!
+			const near = id === '12' ? [here.id, ...connected(g, here.id)] : [here.id]
+			story(`codex_${id}`, `Codex ${id}: ${id === '12' ? 'The Old Mill' : 'Vale Schoolhouse'}`, id === '12' ? EVE.mill : P.school, fx(`codex_${id}_effects`))
+			const targets = g.enemies.filter((x) => x.loc && near.includes(x.loc) && isResidentCard(x.code))
+			if (targets.length)
+				steps.push(dawnAsk({
+					kind: 'choose', inv: i.idx, title: 'Choose a Resident enemy to slip away from (test any skill against 2)',
+					options: targets.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)} (${nameOf(loc(g, x.loc)!.code)})`, code: x.code })), then: 'eveSlipPick',
+				}))
+			else say(g, 'There is no Resident enemy to slip away from.')
+			break
+		}
+		case '13':
+			if (e.hashing) {
+				story('hemlocks_fight_story', 'Codex 13: The Atwood House', P.atwood, fx('increase_william_and_river_relationship', 'take_william_or_river'))
+				dawnNote(g, 'the_hemlocks_made_a_truce', 'The Hemlocks made a truce.')
+				relChange(g, 'william', 1)
+				relChange(g, 'river', 1)
+				xpAll(g, 2)
+				for (const x of ['4', '5']) if (!v.codex.includes(x)) v.codex.push(x)
+				const can = ['william', 'river'].filter((k) => e.aside.includes(k))
+				if (can.length)
+					steps.push(dawnAsk({
+						kind: 'choose', inv: i.idx, title: 'Take William Hemlock or River Hawthorne under your control',
+						options: can.map((k) => ({ id: k, label: relName(k), code: KEY_CODE[k] })), then: 'eveHeir',
+					}))
+				break
+			}
+			story('codex_13_story', 'Codex 13: The Atwood House', P.atwood, fx('codex_13_choice'))
+			steps.push(dawnAsk({
+				kind: 'choose', inv: i.idx, title: 'William and River fight over the papers: you must decide (choose one)',
+				options: [
+					{ id: 'river', label: 'Help River gather the papers', sub: 'Only if River is reclaiming their legacy', code: P.river, disabled: !eveHas(g, 'river_is_reclaiming_their_legacy') || !e.aside.includes('river') },
+					{ id: 'william', label: 'Help William gather the papers', sub: 'Only if William is resolved', code: P.william, disabled: !eveHas(g, 'william_is_resolved') || !e.aside.includes('william') },
+					{ id: 'fight', label: 'Let them fight it out' },
+				],
+				then: 'eveHashing',
+			}))
+			// the codex stays open until the choice says otherwise
+			v.codex = v.codex.filter((x) => x !== '13')
+			break
+		case '14':
+			story('codex_14', 'Codex 14: Tad’s General Store', P.store, fx('codex_14_effects'))
+			steps.push({ k: 'gain', inv: i.idx, n: 3 }, { k: 'say', text: `${i.name} gains 3 resources.` })
+			break
+		case '16':
+			story('codex_16', 'Codex 16: The Commons', P.commons, fx('codex_16_effects'))
+			steps.push(dawnAsk({
+				kind: 'choose', inv: i.idx, title: 'Martha Jean: you may move to any other location (then take an additional action this turn)',
+				options: g.locs.filter((l) => l.id !== i.loc).map((l) => ({ id: l.id, label: nameOf(l.code), code: l.code })), then: 'eveMartha', optional: true,
+			}))
+			break
+		case 'omega':
+			story('codex_omega', 'Codex Ω: Bertie Musgrave', '10701', fx('codex_omega_effects'))
+			dawnNote(g, 'bertie_perished', 'Bertie perished.')
+			if (i.hand.length) steps.push({ k: 'eveOmega', inv: i.idx })
+			break
+		case 'theta':
+			story('codex_sigma', 'Codex Θ: Dr. Rosa Marquez', EVE.marquez, fx('codex_sigma_effects'))
+			steps.push(dawnAsk({
+				kind: 'choose', inv: i.idx, title: 'Choose an investigator to draw 5 cards',
+				options: active(g).map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'eveFive',
+			}))
+			break
+		default:
+			v.codex = v.codex.filter((x) => x !== id)
+			return
+	}
+	now(g, ...steps)
+}
+/** Set a resident's Relationship Level to 0. */
+function d0(g: Game, key: string) {
+	g.vale!.rel[key] = 0
+	say(g, `${relName(key)}'s Relationship Level is set to 0.`)
+}
+
+function eveStep(g: Game, s: Step) {
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const e = g.eve!
+	const v = g.vale!
+	const S = GUIDE.the_final_evening?.story ?? {}
+	switch (s.k) {
+		case 'eveIntro': {
+			// (intro_1 is read on the Intro screen)
+			const plan = g.dawn!.log.includes('dr_marquez_has_a_plan')
+			if (!plan) return eveIntro(g, 'interrupted')
+			notice(g, { kind: 'notice', style: 'story', title: 'Dr. Marquez speaks up', story: 'intro_2', code: EVE.marquez })
+			const ok = (v.rel.rachel ?? 0) >= 3
+			const why = ok ? undefined : 'Only if Mother Rachel’s Relationship Level is 3'
+			later(g, dawnAsk({
+				kind: 'choose', inv: g.lead, title: 'The investigators must decide (choose one)',
+				text: `Mother Rachel’s Relationship Level: ${v.rel.rachel ?? 0}.`,
+				options: [
+					{ id: 'believed', label: 'Lay yourself at Mother Rachel’s feet', sub: why ?? 'Believe her (+1 cultist token)', code: VALE.rachel, disabled: !ok },
+					{ id: 'lied', label: 'Signal Dr. Marquez, then bow to her', sub: why ?? 'Lie to her (+1 cultist, +1 elder thing)', code: VALE.rachel, disabled: !ok },
+					{ id: 'interrupted', label: 'Let Dr. Marquez interrupt the feast', sub: '+1 tablet, +1 elder thing', code: EVE.marquez },
+				],
+				then: 'eveChoice',
+			}))
+			return
+		}
+		case 'eveChoice':
+			return eveIntro(g, s.choice as 'believed' | 'lied' | 'interrupted')
+		case 'eveSetup':
+			return eveSetup(g)
+		case 'eveMarquez': {
+			const x = g.invs[Number(s.choice)]
+			e.allies.push({ code: EVE.marquez, owner: x.idx })
+			say(g, `${x.name} takes control of Dr. Rosa Marquez.`)
+			return
+		}
+		case 'eveParleyWon': {
+			const en = enemy(g, s.enemy)
+			if (!en) return
+			g.enemies = g.enemies.filter((x) => x !== en)
+			if (en.code === EVE.reveler) return say(g, `${i!.name} talks the Frenzied Reveler down: it is removed from the game.`)
+			const k = enemyKey(en.code)
+			if (k && !e.aside.includes(k)) e.aside.push(k)
+			say(g, `${nameOf(en.code)} is set aside, out of play.`)
+			return
+		}
+		case 'eveExhort': {
+			const here = g.enemies.filter((x) => x.loc === i!.loc && isResidentCard(x.code))
+			if (!i!.damage || !here.length) return
+			if (here.length === 1) return now(g, { k: 'eveExhortTo', inv: i!.idx, choice: String(here[0].uid) })
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Move 1 of your damage to which Resident enemy?', options: here.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })), then: 'eveExhortTo' }
+			return
+		}
+		case 'eveExhortTo': {
+			const en = enemy(g, Number(s.choice))
+			if (!en || !i!.damage) return
+			i!.damage--
+			say(g, `The locals take ${i!.name}'s side: 1 damage moves to ${nameOf(en.code)}.`)
+			return hitEnemy(g, i!, en.uid, 1, 'move')
+		}
+		case 'eveLeah':
+			if (s.choice === 'ask') {
+				dawnStory(g, 'leah_2', 'Leah Atwood', VALE.leah, S.leah_relationship_0?.text)
+				d0(g, 'leah')
+			} else {
+				dawnStory(g, 'leah_3', 'Leah Atwood', VALE.leah, [S.increase_leah_relationship?.text, S.take_control_of_leah?.text].filter(Boolean).join(' '))
+				relChange(g, 'leah', 1)
+				xpAll(g, 1)
+				eveTakeControl(g, i!, 'leah')
+			}
+			return
+		case 'eveThree':
+			if (s.choice === 'draw') {
+				drawPlayer(g, i!, 3)
+				say(g, `${i!.name} draws 3 cards.`)
+			} else {
+				i!.resources += 3
+				say(g, `${i!.name} gains 3 resources.`)
+			}
+			return
+		case 'eveDance': {
+			const en = enemy(g, Number(s.choice))
+			if (!en) return
+			en.engaged = null
+			en.loc = valeLoc(g, VALE.crossroads)!.id
+			en.exhausted = true
+			say(g, `${nameOf(en.code)} is swept into the dance at The Crossroads (exhausted).`)
+			return
+		}
+		case 'eveSlipPick':
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: 'Test which skill against 2?',
+				options: SKILLS.map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i!, x)})` })), then: 'eveSlipTest', data: Number(s.choice),
+			}
+			return
+		case 'eveSlipTest':
+			return now(g, testStep(g, i!, s.choice as Skill, 2, 'other', 'Slip away', { onWin: [{ k: 'eveSlip', inv: i!.idx, enemy: s.data }] }))
+		case 'eveSlip': {
+			const en = enemy(g, s.enemy)
+			if (!en) return
+			en.engaged = null
+			en.exhausted = true
+			return say(g, `${i!.name} automatically evades ${nameOf(en.code)}.`)
+		}
+		case 'eveHeir':
+			eveTakeControl(g, i!, s.choice as string)
+			return
+		case 'eveHashing': {
+			const c = s.choice as string
+			if (c === 'river' || c === 'william') {
+				v.codex.push('13')
+				dawnStory(g, `spawn_${c}`, relName(c), KEY_CODE[c], S[`spawn_${c}`]?.text)
+				return eveSpawn(g, c, VALE.atwood, 'asset')
+			}
+			if (eveHas(g, 'william_is_resolved') || eveHas(g, 'river_is_reclaiming_their_legacy')) {
+				e.hashing = true
+				dawnStory(g, 'codex_13_story', 'The Hemlocks are hashing it out', VALE.atwood, S.remember_the_hemlocks_are_hasing_it_out?.text)
+				return say(g, 'Remember: the Hemlocks are hashing it out. You may read codex 13 again.')
+			}
+			v.codex.push('13')
+			return say(g, 'No effect.')
+		}
+		case 'eveMartha': {
+			if (s.choice === 'skip') return
+			moveTo(g, i!, s.choice)
+			i!.actions += 1
+			return say(g, `${i!.name} may take an additional action this turn.`)
+		}
+		case 'eveOmega':
+			if (!i!.hand.length) return
+			g.prompt = { kind: 'pickHand', inv: i!.idx, title: 'Codex Ω: choose and discard 3 cards from your hand', count: Math.min(3, i!.hand.length), then: 'discardPicked' }
+			return
+		case 'eveFive': {
+			const x = g.invs[Number(s.choice)]
+			drawPlayer(g, x, 5)
+			return say(g, `${x.name} draws 5 cards.`)
+		}
+		case 'eveRachelHits': {
+			// Mother Rachel, Forced: after you deal damage to her, a different Resident enemy at her location attacks you
+			const r = g.enemies.find((x) => x.code === EVE.rachel)
+			if (!r || !i || isOut(i)) return
+			const others = g.enemies.filter((x) => x !== r && x.loc === r.loc && isResidentCard(x.code))
+			if (!others.length) return
+			if (others.length === 1) {
+				say(g, `At Mother Rachel's word, ${nameOf(others[0].code)} attacks ${i.name}!`)
+				return now(g, { k: 'attack', enemy: others[0].uid, inv: i.idx, exhaust: false, force: true })
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Mother Rachel: choose a different Resident enemy at her location — it attacks you', options: others.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })), then: 'eveRachelPick' }
+			return
+		}
+		case 'eveRachelPick': {
+			const en = enemy(g, Number(s.choice))
+			if (!en) return
+			say(g, `At Mother Rachel's word, ${nameOf(en.code)} attacks ${i!.name}!`)
+			return now(g, { k: 'attack', enemy: en.uid, inv: i!.idx, exhaust: false, force: true })
+		}
+		case 'eveElusive': {
+			const en = enemy(g, s.enemy)
+			if (en) elusive(g, en, 'slips away into the crowd')
+			return
+		}
+		case 'eveLambAsk': {
+			const en = enemy(g, s.enemy)
+			if (!en || !e.lambs) return
+			g.prompt = {
+				kind: 'choose', inv: s.inv, title: `Lambs to the Slaughter: add ${nameOf(en.code)} to the victory display?`,
+				text: `You evaded by 2 or more. ${residentsInVictory(g)} of ${1 + players(g)} Resident cards are in the victory display.`,
+				options: [{ id: 'yes', label: 'Lead them to their place at the table', code: en.code }], then: 'eveLamb', data: en.uid, optional: true,
+			}
+			return
+		}
+		case 'eveLamb': {
+			if (s.choice !== 'yes') return
+			const en = enemy(g, s.data)
+			if (!en) return
+			g.enemies = g.enemies.filter((x) => x !== en)
+			g.victory.push(en.code)
+			say(g, `${nameOf(en.code)} is led to their place at the table (victory display).`)
+			return eveLambsCheck(g)
+		}
+		case 'eveSleep':
+			// The Sleep: each investigator is defeated and suffers 1 mental or 1 physical trauma
+			if (!i || isOut(i)) return
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `The Sleep: ${i.name} suffers 1 physical or 1 mental trauma`,
+				options: [{ id: 'physical', label: '1 physical trauma', code: i.code }, { id: 'mental', label: '1 mental trauma', code: i.code }], then: 'eveSlept',
+			}
+			return
+		case 'eveSlept':
+			if (!i) return
+			if (s.choice === 'mental') i.mental++
+			else i.physical++
+			i.defeated = true
+			for (const en of g.enemies) if (en.engaged === i.idx) en.engaged = null
+			return say(g, `${i.name} is defeated and suffers 1 ${s.choice} trauma.`)
+	}
+}
+
+const residentsInVictory = (g: Game) => g.victory.filter(isResidentCard).length
+/** Lambs to the Slaughter's objective: 1 plus 1 per investigator Resident cards in the victory display → R3. */
+function eveLambsCheck(g: Game) {
+	if (!g.eve?.lambs || g.over) return
+	if (residentsInVictory(g) >= 1 + players(g)) {
+		say(g, 'Mother Rachel’s flock is gathered at the table.')
+		g.steps = []
+		later(g, { k: 'end', res: 'R3' })
+	}
+}
+
+/** After a test: Retaliate, Alert, Elusive; Lambs to the Slaughter's evade by 2. */
+function eveTestDone(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	if ((t.kind !== 'fight' && t.kind !== 'evade') || typeof t.target !== 'number') return out
+	const en = enemy(g, t.target)
+	if (!en) return out
+	const txt = keyText(g, en.code)
+	if (t.kind === 'fight' && !t.success && !en.exhausted && /\bRetaliate\b/.test(txt)) {
+		say(g, `${nameOf(en.code)} retaliates!`)
+		out.push({ k: 'attack', enemy: en.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	if (t.kind === 'evade' && !t.success && /\bAlert\b/.test(txt)) {
+		say(g, `${nameOf(en.code)} is alert — it lashes out!`)
+		out.push({ k: 'attack', enemy: en.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	if (t.kind === 'fight' && !en.exhausted && /\bElusive\b/.test(txt)) out.push({ k: 'eveElusive', enemy: en.uid })
+	if (t.kind === 'evade' && t.success && (t.by ?? 0) >= 2 && g.eve!.lambs && isResidentCard(en.code)) out.push({ k: 'eveLambAsk', inv: t.inv, enemy: en.uid })
+	return out
+}
+
+/** Bertie Musgrave: damage that would be assigned to a Resident enemy at his location goes to him while he is ready. */
+function eveRedirect(g: Game, e: Enemy): Enemy {
+	if (!isResidentCard(e.code)) return e
+	const b = g.enemies.find((x) => x.code === EVE.bertie && x.loc === e.loc && !x.exhausted)
+	if (!b) return e
+	say(g, `Bertie Musgrave throws himself in the way: the damage is assigned to him instead.`)
+	return b
+}
+
+/** An enemy of The Final Evening is defeated. Returns true if it was handled here. */
+function eveDefeated(g: Game, i: Investigator, e: Enemy): boolean {
+	g.enemies = g.enemies.filter((x) => x !== e)
+	if (e.code === EVE.reveler) {
+		g.agenda.doom++
+		say(g, 'Frenzied Reveler, Forced: 1 doom is placed on the agenda.')
+		later(g, { k: 'checkDoom' })
+		return true
+	}
+	if (e.code === EVE.bertie) {
+		say(g, 'Bertie Musgrave falls.')
+		later(g, { k: 'valeCodex', inv: i.idx, n: 'omega' })
+		return true
+	}
+	if (e.code === EVE.rachel) {
+		g.victory.push(e.code)
+		say(g, 'Mother Rachel staggers back, clutching her side.')
+		if (!g.eve!.lambs) {
+			g.steps = []
+			later(g, { k: 'end', res: 'R1' })
+		}
+		return true
+	}
+	// residents: Victory 0, into the victory display
+	g.victory.push(e.code)
+	eveLambsCheck(g)
+	return true
+}
+
+/** Bertie, Patrol (Mother Rachel's location): one step toward her during the enemy phase. */
+function eveBertie(g: Game) {
+	const b = g.enemies.find((x) => x.code === EVE.bertie)
+	if (!b || b.exhausted || b.engaged != null || !b.loc) return
+	const r = g.enemies.find((x) => x.code === EVE.rachel)?.loc ?? g.vale!.residents.find((x) => x.code === VALE.rachel)?.loc
+	if (!r || r === b.loc) return
+	const back = distances(g, r)
+	const step = connected(g, b.loc).sort((a, c) => (back[a] ?? 99) - (back[c] ?? 99))[0]
+	if (step) {
+		b.loc = step
+		say(g, 'Bertie Musgrave drifts toward Mother Rachel.')
+	}
+}
+
+function eveAgendaEnds(g: Game) {
+	const e = g.eve!
+	g.steps = []
+	if (e.lambs) {
+		const a = ENC[EVE.lambs]
+		say(g, `The agenda advances: ${a.backName}.`)
+		notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+		for (const i of active(g)) {
+			i.resigned = true
+			say(g, `${i.name} resigns.`)
+		}
+		return later(g, { k: 'end', res: 'no_resolution' })
+	}
+	const a = ENC[EVE.agenda]
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	later(g, ...rotate(g).map((i) => ({ k: 'eveSleep', inv: i.idx })), { k: 'end', res: 'no_resolution' })
+}
+
+/** The Final Evening ends. `over.chain` holds the resolutions to read; `over.log` the campaign log (`#` = flags);
+ * devoured (R3) asks the players to replay the prelude or lose the campaign. */
+function eveEnding(g: Game, res: string) {
+	const d = g.dawn!
+	const e = g.eve!
+	let chain: string[]
+	if (res === 'R1') chain = ['R1', 'R4']
+	else if (res === 'R3') chain = ['R3']
+	else chain = e.choice === 'believed' ? ['no_resolution', 'R2', 'R3'] : ['no_resolution', 'R4']
+	const devoured = chain.includes('R3')
+	const adds = e.choice === 'interrupted' && e.allies.some((a) => a.code === EVE.marquez) ? [{ inv: e.allies.find((a) => a.code === EVE.marquez)!.owner, code: EVE.marquez }] : []
+	if (devoured) say(g, 'Each investigator is devoured by the Colour Out of Space.')
+	g.over = {
+		resolution: chain[chain.length - 1], xp: 0, trauma: {}, bonusXp: 0,
+		log: [...d.notes, ...d.flags.map((f) => '#' + f), ...(devoured ? ['#devoured'] : [])],
+		chain, adds,
+	}
+	g.steps = []
+	return chain[chain.length - 1]
 }

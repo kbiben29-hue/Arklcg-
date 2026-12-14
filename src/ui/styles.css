@@ -2079,3 +2079,61 @@ input.search:focus {
 	padding: 1px 2px;
 	pointer-events: none;
 }
+
+/* ---------------------------------------------------------------- The Final Evening */
+/* Dusk over the Feast: a crimson sky edge, the bonfire's glow at the Crossroads, sparks drifting up. */
+.dusk {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	z-index: 1;
+	background: linear-gradient(180deg, #7a1e1428, transparent 38%), radial-gradient(70% 45% at 50% 100%, #2a0c0638, transparent 70%);
+}
+.dusk .bonfire {
+	position: absolute;
+	left: 30%;
+	top: 22%;
+	width: 40%;
+	height: 50%;
+	background: radial-gradient(closest-side, #ff9a4a24, #ff6a2a10 55%, transparent);
+	animation: bonfire 2.6s ease-in-out infinite alternate;
+}
+@keyframes bonfire {
+	from {
+		opacity: 0.6;
+		transform: scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1.04);
+	}
+}
+.dusk .spark {
+	position: absolute;
+	bottom: 30%;
+	width: 3px;
+	height: 3px;
+	border-radius: 50%;
+	background: #ffc27a;
+	box-shadow: 0 0 6px #ff8a3a;
+	animation: spark linear infinite;
+	opacity: 0;
+}
+@keyframes spark {
+	0% {
+		transform: translate(0, 0);
+		opacity: 0;
+	}
+	15% {
+		opacity: 0.9;
+	}
+	100% {
+		transform: translate(14px, -320px);
+		opacity: 0;
+	}
+}
+.dusk-marker {
+	background: linear-gradient(180deg, #3a1a10ee, #1a0c08ee);
+	border-color: #c98a4a;
+}

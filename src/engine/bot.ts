@@ -197,6 +197,11 @@ export function botMove(g: Game, r: () => number): Intent {
 				}
 				if (use('cab2', 0.03)) return { t: 'loc', loc: l.id, what: 'cab2' }
 			}
+			// The Final Evening: engage Mother Rachel (aloof) to fight her
+			if (g.eve) {
+				const rachel = g.enemies.find((e) => e.code === '10693b' && e.loc === i.loc && e.engaged == null)
+				if (rachel && r() < 0.4) return { t: 'engage', enemy: rachel.uid }
+			}
 			const vale = la.filter((x) => !x.action || i.actions >= (x.cost ?? 1))
 			if (g.rock && g.act.stage === 2) {
 				// ride the cart: investigate for clues, sometimes reshape the maze
