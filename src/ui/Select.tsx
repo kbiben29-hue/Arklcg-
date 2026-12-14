@@ -24,6 +24,7 @@ export function Home({
 	onElina,
 	onSyzygy,
 	onDeep,
+	onReef,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -55,6 +56,7 @@ export function Home({
 	onSyzygy?: () => void
 	/** Scenario III, In Too Deep */
 	onDeep?: () => void
+	onReef?: () => void
 }) {
 	return (
 		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
@@ -78,6 +80,11 @@ export function Home({
 				{onDeep && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onDeep}>
 						Innsmouth · Scenario III: In Too Deep
+					</button>
+				)}
+				{onReef && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onReef}>
+						Innsmouth · Scenario IV: Devil Reef
 					</button>
 				)}
 				{onElina && (

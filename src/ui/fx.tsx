@@ -349,6 +349,26 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			}
 		}
 
+		// Devil Reef: the boat's engine when it sails, a splash going over the side (or climbing back in), the tide,
+		// a key of Y'ha-nthlei (a flashback), and the Terror breaking the surface
+		if (g.reef && a.reef) {
+			if (g.reef.vessel !== a.reef.vessel && g.reef.vessel) play('engine', 0.05)
+			if (g.reef.aboard.length !== a.reef.aboard.length && g.reef.vessel === a.reef.vessel) play('splash', 0.05, 0.8)
+			const water = (x: Game) => x.locs.reduce((n, l) => n + l.flood, 0)
+			if (water(g) > water(a)) play('surf', 0.2, 1)
+			if (g.reef.relics.length > a.reef.relics.length) {
+				play('whispers', 0.1, 0.5, 2)
+				flash('ink', 1200)
+			}
+			if (g.reef.malfunction > a.reef.malfunction) play('rattle', 0.1)
+			if (g.enemies.some((e) => e.code === '07164b' || e.code === '07165b') && !a.enemies.some((e) => e.code === '07164b' || e.code === '07165b')) {
+				play('terror', 0.1)
+				shake(14)
+				flash('dread', 2200)
+			}
+			if (g.agenda.stage > a.agenda.stage || (g.over && !a.over && g.reef.tide)) play('surf', 0.1, 1.2)
+		}
+
 		// Hemlock House: planks hammered over a room (a seal); a room crashing down; fire spreading
 		if (g.house && a.house) {
 			const seals = (x: Game) => x.locs.reduce((n, l) => n + (l.seal ?? 0), 0)

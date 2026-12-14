@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { canFlipAct, connected, deepOpen, DEEP, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -145,6 +145,53 @@ export function botMove(g: Game, r: () => number): Intent {
 				// nothing to clear here: walk west/north through open streets
 				const wander = connected(g, l.id).filter((n) => deepOpen(g, l.id, n) && (loc(g, n)!.x < l.x || (loc(g, n)!.x === l.x && r() < 0.5)))
 				if (!clear.length && wander.length && i.actions >= 1 && r() < 0.6) return { t: 'move', loc: wander[Math.floor(r() * wander.length)] }
+			}
+			// Devil Reef: sail to the islands, explore the caves, claim the keys, and get back to the boat
+			if (g.reef) {
+				const rf = g.reef
+				const ok = (x: { action: boolean; cost?: number }) => !x.action || i.actions >= (x.cost ?? 1)
+				const use = (w: string, p: number) => la.some((x) => x.what === w && ok(x)) && r() < p
+				for (const [w, p] of [['claim', 0.95], ['keys', 0.9], ['fix', 0.6], ['bootA', 0.8], ['bootB', 0.8], ['salt', 0.3]] as const) if (use(w, p)) return { t: 'loc', loc: l.id, what: w }
+				const late = g.agenda.stage === 2 && g.agenda.doom >= 5
+				// out of air: get into the boat, or out of the deep water
+				if (i.gasping && !i.breathed) {
+					if (use('board', 1)) return { t: 'loc', loc: l.id, what: 'board' }
+					const air = connected(g, l.id).filter((n) => loc(g, n)!.flood < 2 && (reefMoveCost(g, i, n) ?? 9) <= i.actions)
+					if (air.length) return { t: 'move', loc: air[Math.floor(r() * air.length)] }
+				}
+				// don't end a turn in deep water outside the boat
+				if (!aboard(g, i) && l.flood === 2 && i.actions <= 1) {
+					if (use('board', 1)) return { t: 'loc', loc: l.id, what: 'board' }
+					const air = connected(g, l.id).filter((n) => loc(g, n)!.flood < 2 && (reefMoveCost(g, i, n) ?? 9) <= i.actions)
+					if (air.length) return { t: 'move', loc: air[0] }
+				}
+				const engagedHere = g.enemies.some((e) => e.engaged === i.idx)
+				if (engagedHere && !(i.gasping && !i.breathed)) {
+					// deal with what's on you first (below)
+				} else if (aboard(g, i)) {
+					if (use('resign', late ? 0.9 : 0.02)) return { t: 'loc', loc: l.id, what: 'resign' }
+					if (late && l.code !== '07168' && use('sail', 0.9)) return { t: 'loc', loc: l.id, what: 'sail' }
+					if (!late && l.code === '07168' && use('sail', 0.85)) return { t: 'loc', loc: l.id, what: 'sail' }
+					if (!late && l.code !== '07168' && use('leave', 0.8)) return { t: 'loc', loc: l.id, what: 'leave' }
+				} else {
+					if (rf.vessel === l.id && (late || !connected(g, l.id).some((x) => !loc(g, x)!.revealed || loc(g, x)!.clues > 0)) && use('board', 0.8)) return { t: 'loc', loc: l.id, what: 'board' }
+					if (!engagedHere && i.actions >= 1) {
+						const goals = g.locs.filter((x) => (late ? x.id === rf.vessel : !x.revealed || x.clues > 0 || x.keys.length > 0) && x.id !== l.id).map((x) => x.id)
+						if (goals.length && r() < 0.6) {
+							const dist: Record<string, number> = {}
+							const q = [...goals]
+							for (const x of goals) dist[x] = 0
+							while (q.length) {
+								const c = q.shift()!
+								for (const n of connected(g, c)) if (dist[n] == null) (dist[n] = dist[c] + 1), q.push(n)
+							}
+							const next = connected(g, l.id).filter((n) => dist[n] != null && (dist[l.id] == null || dist[n] < dist[l.id]) && (reefMoveCost(g, i, n) ?? 9) <= i.actions && (loc(g, n)!.flood < 2 || i.actions >= 2))
+							if (next.length) return { t: 'move', loc: next[0] }
+						}
+					}
+				}
+				if (!engagedHere && l.clues > 0 && r() < 0.7) return { t: 'investigate' }
+				if (!engagedHere && r() < 0.5) return r() < 0.5 ? { t: 'draw' } : { t: 'resource' }
 			}
 			// The Vanishing of Elina Harper: follow leads, use the town, and lay low only late
 			if (g.elina) {
