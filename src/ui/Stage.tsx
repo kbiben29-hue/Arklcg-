@@ -2,47 +2,70 @@ import { createContext, useContext, useLayoutEffect, useRef, useState, type Reac
 
 const STAGE_WIDTH = 1280
 const STAGE_HEIGHT = 720
-const StageWidth = createContext(STAGE_WIDTH)
+/** Vertical mode: the stage is at least this big, and fills the whole screen. */
+const VERTICAL_WIDTH = 600
+const VERTICAL_HEIGHT = 1000
+interface Layout {
+	width: number
+	height: number
+	scale: number
+	vertical: boolean
+}
+const HORIZONTAL: Layout = { width: STAGE_WIDTH, height: STAGE_HEIGHT, scale: 1, vertical: false }
+const StageLayout = createContext<Layout>(HORIZONTAL)
 
 export function useStageWidth() {
-	return useContext(StageWidth)
+	return useContext(StageLayout).width
 }
 
-/** Wide phone screens gain layout space while using the same scale for both axes. */
+/** The stage's size, and whether the screen is held upright (vertical mode: vertical.css + the `vertical` branches). */
+export function useStage() {
+	return useContext(StageLayout)
+}
+
+/** Wide phone screens gain layout space while using the same scale for both axes. Upright screens get vertical mode. */
 export function Stage({ children, className = 'sky' }: { children: ReactNode; className?: string }) {
 	const box = useRef<HTMLDivElement>(null)
-	const [layout, setLayout] = useState({ width: STAGE_WIDTH, scale: 1 })
+	const [layout, setLayout] = useState(HORIZONTAL)
 	useLayoutEffect(() => {
 		const el = box.current
 		if (!el) return
 		const phoneLandscape = window.matchMedia('(orientation: landscape) and (max-height: 480px)')
+		const portrait = window.matchMedia('(orientation: portrait)')
 		const fit = () => {
 			const { width, height } = el.getBoundingClientRect()
 			if (!width || !height) return
-			const heightScale = height / STAGE_HEIGHT
-			const stageWidth = phoneLandscape.matches ? Math.max(STAGE_WIDTH, width / heightScale) : STAGE_WIDTH
-			const scale = Math.min(width / stageWidth, heightScale)
-			setLayout((previous) => previous.width === stageWidth && previous.scale === scale ? previous : { width: stageWidth, scale })
+			let next: Layout
+			if (portrait.matches) {
+				const scale = Math.min(width / VERTICAL_WIDTH, height / VERTICAL_HEIGHT)
+				next = { width: width / scale, height: height / scale, scale, vertical: true }
+			} else {
+				const heightScale = height / STAGE_HEIGHT
+				const stageWidth = phoneLandscape.matches ? Math.max(STAGE_WIDTH, width / heightScale) : STAGE_WIDTH
+				next = { width: stageWidth, height: STAGE_HEIGHT, scale: Math.min(width / stageWidth, heightScale), vertical: false }
+			}
+			setLayout((previous) => (Object.keys(next) as (keyof Layout)[]).every((key) => previous[key] === next[key]) ? previous : next)
 		}
 		fit()
 		const observer = new ResizeObserver(fit)
 		observer.observe(el)
 		phoneLandscape.addEventListener('change', fit)
+		portrait.addEventListener('change', fit)
 		return () => {
 			observer.disconnect()
 			phoneLandscape.removeEventListener('change', fit)
+			portrait.removeEventListener('change', fit)
 		}
 	}, [])
 	return (
-		<StageWidth.Provider value={layout.width}>
-			<div className={layout.width > STAGE_WIDTH ? 'safe ' + className : 'safe'}>
+		<StageLayout.Provider value={layout}>
+			<div className={layout.vertical || layout.width > STAGE_WIDTH ? 'safe ' + className : 'safe'}>
 				<div className="safe-inner" ref={box}>
-					<div className={'stage ' + className} style={{ width: layout.width, height: STAGE_HEIGHT, transform: `translate(-50%, -50%) scale(${layout.scale})` }}>
+					<div className={'stage ' + (layout.vertical ? 'vertical ' : '') + className} style={{ width: layout.width, height: layout.height, transform: `translate(-50%, -50%) scale(${layout.scale})` }}>
 						{children}
 					</div>
 				</div>
-				<div className="rotate-hint">Turn your phone sideways to play.</div>
 			</div>
-		</StageWidth.Provider>
+		</StageLayout.Provider>
 	)
 }

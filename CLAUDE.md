@@ -275,7 +275,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
   running tally on the left; progress is saved as `ark.eve` so a reload resumes), `SecondEvening.tsx` (The Second
   Evening: the Commons by night, `.lamps` swaying on ribbons, `.dancers` shadows (one out of step), faint rain; dance
-  partners as cards in two rows, dancing alone shows your own investigator card; saved as `ark.sec`), `Stage.tsx` (1280×720 stage scaled into the safe area), `Select.tsx` (home, investigator selection),
+  partners as cards in two rows, dancing alone shows your own investigator card; saved as `ark.sec`), `Stage.tsx` (1280×720 stage scaled into the safe area; held upright it becomes vertical mode, see Hard rules), `Select.tsx` (home, investigator selection),
   `Builder.tsx` (deck builder), `Intro.tsx` (scenario tableau + story), `Table.tsx` (the table, skill test panel,
   prompts, pop menus, tools, end screen), `Card.tsx` (`CardView`, `Art` crops via `CROP`, hold-to-read zoom).
 - `src/ui/sound.ts` — all audio synthesized with Web Audio (no files): ambience beds (`morning` the Final Day: thin
@@ -367,6 +367,11 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - The engine never imports from `src/ui`.
 - Kris plays on iPhone and iPad: nothing under the notch/status bar (the stage sits inside the safe area),
   card choices shown as the cards themselves, tap to act, hold to read.
+- Two layouts. Horizontal (the inline styles) and vertical (`useStage().vertical`, portrait screens: a stage at least
+  600×1000 that fills the screen). Everything vertical lives in `src/ui/vertical.css`, scoped to `.stage.vertical`, and
+  in the few `vertical ?` branches (Map, Hand, card sizes in windows, Intro, Builder page size); the `v-*` classes are its hooks. A change to
+  one mode must not move anything in the other, and new screens or windows need a look in both. The vertical map is its
+  own box (`.v-map`): it scrolls and follows you when places would get smaller than `V_MIN_TILE`.
 - Every rules change gets a test; run `npm test` before committing.
 
 Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScenario.tsx`, `ManualTable.tsx`, saved in

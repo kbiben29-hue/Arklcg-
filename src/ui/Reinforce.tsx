@@ -31,14 +31,14 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 	}
 	const story = GUIDE.dawn_of_the_final_day?.story.reinforcements?.text
 	return (
-		<div style={{ position: 'absolute', inset: 0 }}>
-			<div className="frame" style={{ left: 8, top: 8, right: 8, height: 64, display: 'flex', alignItems: 'center', padding: '0 18px', gap: 16 }}>
+		<div className="v-select" style={{ position: 'absolute', inset: 0 }}>
+			<div className="frame v-head" style={{ left: 8, top: 8, right: 8, height: 64, display: 'flex', alignItems: 'center', padding: '0 18px', gap: 16 }}>
 				<div className="title gold" style={{ fontSize: 26 }}>
 					Reinforcements
 				</div>
 				<div className="muted" style={{ fontSize: 14, lineHeight: 1.2 }}>{strip(story)}</div>
 			</div>
-			<div className="frame scroll" style={{ left: 8, top: 80, right: 330, bottom: 8, padding: 16 }}>
+			<div className="frame scroll v-pool" style={{ left: 8, top: 80, right: 330, bottom: 8, padding: 16 }}>
 				{done ? (
 					<div className="title gold" style={{ textAlign: 'center', marginTop: 60, fontSize: 22 }}>
 						The survey team is ready for the last day.
@@ -51,7 +51,7 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 					</div>
 				)}
 			</div>
-			<div className="frame" style={{ right: 8, top: 80, width: 314, bottom: 8, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+			<div className="frame v-party" style={{ right: 8, top: 80, width: 314, bottom: 8, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
 				{slots.map((s) => {
 					const old = log.investigators[s]
 					const now = cur.investigators[s]
