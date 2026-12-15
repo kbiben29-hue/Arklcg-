@@ -3,7 +3,7 @@
 	"short_name": "Arkham LCG",
 	"start_url": "./",
 	"display": "fullscreen",
-	"orientation": "landscape",
+	"orientation": "any",
 	"background_color": "#050a0c",
 	"theme_color": "#050a0c",
 	"icons": [

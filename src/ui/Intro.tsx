@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
 import { DEEP, REEF, ELINA, EVE, TRACES, FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
-import { useStageWidth } from './Stage'
+import { useStage } from './Stage'
 
 export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const [step, setStep] = useState(0)
@@ -11,7 +11,10 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const W = 120
 	const gap = 28
 	const total = n * W + (n - 1) * gap
-	const center = useStageWidth() / 2
+	const { width, height, vertical } = useStage()
+	const center = width / 2
+	// vertical mode: the same tableau, centred in the taller screen
+	const dy = vertical ? (height - 720) / 2 : 0
 	const x0 = center - total / 2
 	const vale = game.campaign === 'fhv'
 	// the Vale: Mother Rachel greets you, with golden light instead of the Amalgam's glare
@@ -76,7 +79,7 @@ const glow = evening ? '#ffb070' : traces ? '#e6c27a' : reef ? '#8fd0c8' : town 
 					return (
 						<path
 							key={k}
-							d={`M${center} 320 C ${center + (tx - center) * 0.2} 380, ${tx} 380, ${tx} 430`}
+							d={`M${center} ${320 + dy} C ${center + (tx - center) * 0.2} ${380 + dy}, ${tx} ${380 + dy}, ${tx} ${430 + dy}`}
 							stroke={glow}
 							strokeWidth="5"
 							fill="none"
@@ -93,7 +96,7 @@ const glow = evening ? '#ffb070' : traces ? '#e6c27a' : reef ? '#8fd0c8' : town 
 				style={{
 					position: 'absolute',
 					left: center - 85,
-					top: 150,
+					top: 150 + dy,
 					width: 170,
 					height: 170,
 					borderRadius: 10,
@@ -121,7 +124,7 @@ const glow = evening ? '#ffb070' : traces ? '#e6c27a' : reef ? '#8fd0c8' : town 
 					style={{
 						position: 'absolute',
 						left: x0 + k * (W + gap),
-						top: 430,
+						top: 430 + dy,
 						width: W,
 						height: W * 1.2,
 						borderRadius: 8,
@@ -135,11 +138,11 @@ const glow = evening ? '#ffb070' : traces ? '#e6c27a' : reef ? '#8fd0c8' : town 
 				</div>
 			))}
 			{step === 0 && (
-				<div className="fade-in" style={{ position: 'absolute', left: 0, right: 0, top: 40, textAlign: 'center' }}>
+				<div className="fade-in" style={{ position: 'absolute', left: 0, right: 0, top: 40 + dy, textAlign: 'center' }}>
 					<div className="title" style={{ fontSize: 22, color: '#e8dcc0', letterSpacing: 3 }}>
 						{guide.header}
 					</div>
-					<div className="title gold" style={{ fontSize: 50, textShadow: '0 2px 12px #000' }}>
+					<div className="title gold" style={{ fontSize: vertical ? 40 : 50, whiteSpace: vertical ? 'nowrap' : undefined, textShadow: '0 2px 12px #000' }}>
 						{guide.name}
 					</div>
 					<div className="muted" style={{ fontSize: 18, marginTop: 610 - 150 }}>

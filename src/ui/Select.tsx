@@ -62,7 +62,7 @@ export function Home({
 	onBeneath?: () => void
 }) {
 	return (
-		<div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
+		<div className="v-home" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
 			<Art code={CAMPAIGNS.fhv.art} crop={CROP.location} style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
 			<div className="frame fade-in" style={{ position: 'relative', width: 1010, maxWidth: 'calc(100% - 24px)', padding: '28px 34px', textAlign: 'center' }}>
@@ -155,7 +155,7 @@ export function Home({
 						Hemlock Vale · Day Three: The Silent Heath
 					</button>
 				)}
-				<div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
+				<div className="v-campaigns" style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
 					{(['tic', 'fhv', 'ttn'] as CampaignId[]).map((id) => {
 						const c = CAMPAIGNS[id]
 						const first = GUIDE[c.first]
@@ -247,8 +247,8 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 		removeInvestigator(index, id)
 	}
 	return (
-		<div style={{ position: 'absolute', inset: 0 }}>
-			<div className="frame" style={{ left: 8, top: 8, right: 8, height: 56, display: 'flex', alignItems: 'center', padding: '0 18px', gap: 16 }}>
+		<div className="v-select" style={{ position: 'absolute', inset: 0 }}>
+			<div className="frame v-head" style={{ left: 8, top: 8, right: 8, height: 56, display: 'flex', alignItems: 'center', padding: '0 18px', gap: 16 }}>
 				<div className="title gold" style={{ fontSize: 26 }}>
 					Investigator Selection
 				</div>
@@ -256,7 +256,7 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 				<div style={{ flex: 1 }} />
 				<input className="search" style={{ width: 220 }} placeholder="Search investigators…" value={q} onChange={(e) => setQ(e.target.value)} />
 			</div>
-			<div className="frame" style={{ left: 8, top: 72, width: 70, bottom: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, paddingTop: 18 }}>
+			<div className="frame v-classes" style={{ left: 8, top: 72, width: 70, bottom: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, paddingTop: 18 }}>
 				<button className={'btn small ' + (cls === 'all' ? 'on' : '')} onClick={() => setCls('all')}>
 					All
 				</button>
@@ -266,20 +266,20 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 					</button>
 				))}
 			</div>
-			<div className="frame scroll" style={{ left: 86, top: 72, right: 330, bottom: 8, padding: 16 }}>
+			<div className="frame scroll v-pool" style={{ left: 86, top: 72, right: 330, bottom: 8, padding: 16 }}>
 				<div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 14 }}>
 					{list.map((c) => (
 						<Portrait key={c.code} code={c.code} picked={party.members.some((m) => m.code === c.code)} onTap={() => toggle(c.code)} />
 					))}
 				</div>
 			</div>
-			<div className="frame" style={{ right: 8, top: 72, width: 314, bottom: 8, padding: '16px 18px', display: 'flex', flexDirection: 'column' }}>
+			<div className="frame v-party" style={{ right: 8, top: 72, width: 314, bottom: 8, padding: '16px 18px', display: 'flex', flexDirection: 'column' }}>
 				<div className="title gold" style={{ fontSize: 20, textAlign: 'center' }}>
 					Your Investigators
 				</div>
 				<div className="flourish" />
 				{deleteError && <div role="alert">{deleteError}</div>}
-				<div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+				<div className="v-members" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
 					{!party.members.length && <div className="muted" style={{ textAlign: 'center', marginTop: 30 }}>Tap an investigator to add them. Hold to read their card.</div>}
 					{party.members.map((m, i) => {
 						const deck = deckById(m.deck)

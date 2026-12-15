@@ -104,7 +104,7 @@ export function ValeManualScenario({ scenario, onHome, onFate }: {
 			) : <>
 				<div className="title gold" style={{ position: 'absolute', left: 16, top: 12, fontSize: 30 }}>{guide.name}</div>
 				<button className="btn" style={{ position: 'absolute', right: 12, top: 12 }} onClick={onHome}>Title screen</button>
-				<div key={referencePage || page} className="fade-in" style={{ position: 'absolute', inset: '62px 16px 12px', display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', placeItems: 'center' }}>
+				<div key={referencePage || page} className="fade-in v-guide" style={{ position: 'absolute', inset: '62px 16px 12px', display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', placeItems: 'center' }}>
 					<div className="parch pop" style={{ width: options.length ? 820 : 680, maxHeight: '100%', display: 'flex', flexDirection: 'column' }}>
 						<div className="head">
 							<span className="stars" style={{ left: 14 }}>✶ ✶</span>

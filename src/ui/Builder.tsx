@@ -5,10 +5,12 @@ import { weaknessPool } from '../engine/engine'
 import { deckById, loadDecks, loadHistory, loadTtn, pushHistory, saveDeck, uid, type Party } from '../store'
 import { Art, CardView, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
+import { useStage } from './Stage'
 
 const TABS = ['All', 'Hand', 'Ally', 'General', 'Events', 'Skills', 'Weaknesses'] as const
 type Tab = (typeof TABS)[number]
 const PER_PAGE = 8
+const PER_PAGE_VERTICAL = 4
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 function tabOf(c: PCard, required: boolean): Tab[] {
@@ -147,7 +149,8 @@ export function Builder({
 		.filter((c) => tabOf(c, reqCodes.has(c.code)).includes(tab))
 		.filter((c) => !dq || c.name.toLowerCase().includes(dq.toLowerCase()))
 		.sort((a, b) => Number(!!a.subtype) - Number(!!b.subtype) || (a.cost ?? 0) - (b.cost ?? 0) || a.name.localeCompare(b.name))
-	const pages = Math.max(1, Math.ceil(deckCards.length / PER_PAGE))
+	const perPage = useStage().vertical ? PER_PAGE_VERTICAL : PER_PAGE
+	const pages = Math.max(1, Math.ceil(deckCards.length / perPage))
 	const pg = Math.min(page, pages - 1)
 
 	const allValid = party.members.every((m) => {
@@ -187,15 +190,15 @@ export function Builder({
 	}
 
 	return (
-		<div style={{ position: 'absolute', inset: 0 }}>
+		<div className="v-builder" style={{ position: 'absolute', inset: 0 }}>
 			{!deck && (
-				<div className="frame" style={{ left: 'calc(50% - 120px)', top: 62, zIndex: 2, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
+				<div className="frame v-nodeck" style={{ left: 'calc(50% - 120px)', top: 62, zIndex: 2, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
 					<span>No deck selected</span>
 					<button className="btn small" onClick={() => setModal('load')}>Choose deck</button>
 				</div>
 			)}
 			{/* top bar */}
-			<div className="frame" style={{ left: 0, top: 0, right: 0, height: 56, display: 'flex', alignItems: 'center', gap: 14, padding: '0 12px', borderRadius: 0 }}>
+			<div className="frame v-head" style={{ left: 0, top: 0, right: 0, height: 56, display: 'flex', alignItems: 'center', gap: 14, padding: '0 12px', borderRadius: 0 }}>
 				<ClassIcon cls={inv.cls} size={44} />
 				<Art code={inv.code} crop={CROP.portrait} style={{ width: 42, height: 48, border: '2px solid var(--gold-dim)', borderRadius: 3 }} onClick={() => openZoom(inv.code)} />
 				<div style={{ width: 190, textAlign: 'center', lineHeight: 1.15 }}>
@@ -225,7 +228,7 @@ export function Builder({
 			</div>
 
 			{/* filters */}
-			<div className="frame" style={{ left: 14, top: 66, width: 184, height: 530, padding: '16px 14px', textAlign: 'center' }}>
+			<div className="frame v-filters" style={{ left: 14, top: 66, width: 184, height: 530, padding: '16px 14px', textAlign: 'center' }}>
 				<div style={{ fontSize: 17 }}>Filters</div>
 				<input className="search" style={{ marginTop: 8, fontSize: 14 }} placeholder="Search this deck…" value={dq} onChange={(e) => setDq(e.target.value)} />
 				<div className="flourish" style={{ margin: '12px auto' }} />
@@ -264,7 +267,7 @@ export function Builder({
 			</div>
 
 			{/* card pool */}
-			<div className="frame" style={{ left: 210, top: 66, width: 390, height: 530, padding: '16px 16px' }}>
+			<div className="frame v-pool" style={{ left: 210, top: 66, width: 390, height: 530, padding: '16px 16px' }}>
 				<div style={{ display: 'flex', gap: 8 }}>
 					<input className="search" placeholder="Search cards…" value={q} onChange={(e) => setQ(e.target.value)} />
 					<button className="btn small" onClick={() => setModal('stats')}>
@@ -294,7 +297,7 @@ export function Builder({
 			</div>
 
 			{/* deck */}
-			<div className="frame" style={{ left: 612, top: 66, right: 14, height: 530, padding: '18px 22px' }}>
+			<div className="frame v-deck" style={{ left: 612, top: 66, right: 14, height: 530, padding: '18px 22px' }}>
 				<div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
 					{TABS.map((t) => (
 						<button key={t} className={'btn small ' + (tab === t ? 'on' : '')} onClick={() => (setTab(t), setPage(0))}>
@@ -303,7 +306,7 @@ export function Builder({
 					))}
 				</div>
 				<div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 136px)', gap: 12, justifyContent: 'center', marginTop: 16, height: 386 }}>
-					{deckCards.slice(pg * PER_PAGE, pg * PER_PAGE + PER_PAGE).map((c) => {
+					{deckCards.slice(pg * perPage, pg * perPage + perPage).map((c) => {
 						const locked = reqCodes.has(c.code) || !!c.subtype
 						return (
 							<CardView key={c.code} code={c.code} w={136} onClick={() => remove(c.code)} style={{ height: 187 }}>
@@ -334,7 +337,7 @@ export function Builder({
 			</div>
 
 			{/* bottom */}
-			<div style={{ position: 'absolute', left: 14, top: 616, display: 'flex', gap: 10 }}>
+			<div className="v-decks" style={{ position: 'absolute', left: 14, top: 616, display: 'flex', gap: 10 }}>
 				<button className="btn" style={{ width: 118 }} disabled={!deck} onClick={() => deck && (saveDeck(deck), setImportMsg('Deck saved.'), setModal('load'))}>
 					Save Deck
 				</button>
@@ -345,10 +348,10 @@ export function Builder({
 					History
 				</button>
 			</div>
-			<button className="btn" style={{ position: 'absolute', left: 14, top: 664, width: 220, fontSize: 15 }} onClick={onBack}>
+			<button className="btn v-back" style={{ position: 'absolute', left: 14, top: 664, width: 220, fontSize: 15 }} onClick={onBack}>
 				‹ Back to Investigator Selection
 			</button>
-			<div style={{ position: 'absolute', left: 'calc(50% - 80px)', top: 604, display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+			<div className="v-portraits" style={{ position: 'absolute', left: 'calc(50% - 80px)', top: 604, display: 'flex', gap: 10, alignItems: 'flex-end' }}>
 				{party.members.map((m, i) =>
 					i === editing ? (
 						<div key={m.code} className="frame" style={{ position: 'relative', padding: 5 }}>
@@ -365,7 +368,7 @@ export function Builder({
 					),
 				)}
 			</div>
-			<div style={{ position: 'absolute', right: 14, top: 616, display: 'flex', gap: 10 }}>
+			<div className="v-lead" style={{ position: 'absolute', right: 14, top: 616, display: 'flex', gap: 10 }}>
 				<button className={'btn ' + (party.lead === editing ? 'on' : '')} style={{ fontSize: 15 }} onClick={() => setParty({ ...party, lead: editing })}>
 					Lead Investigator
 				</button>
@@ -380,7 +383,7 @@ export function Builder({
 				</button>
 			</div>
 			<button
-				className={'btn ' + (allValid ? 'glow' : '')}
+				className={'btn v-start ' + (allValid ? 'glow' : '')}
 				style={{ position: 'absolute', right: 14, top: 664, width: 300, fontSize: 18 }}
 				onClick={() => (allValid ? onStart() : setModal('errors'))}
 			>

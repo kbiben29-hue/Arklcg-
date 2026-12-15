@@ -98,7 +98,7 @@ export function SecondEvening({ onHome, onNight }: { onHome: () => void; onNight
 			<Tally e={e} />
 
 			{p && (
-				<div key={(p.story ?? p.res ?? p.title) + (p.who ?? '') + e.chosen.length} className="fade-in" style={{ position: 'absolute', left: 250, right: 16, top: 70, bottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14 }}>
+				<div key={(p.story ?? p.res ?? p.title) + (p.who ?? '') + e.chosen.length} className="fade-in v-scene" style={{ position: 'absolute', left: 250, right: 16, top: 70, bottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14 }}>
 					{p.code && !cards.length && (
 						<div className="pop" style={{ flex: 'none' }}>
 							<CardView code={p.code} w={PCARDS[p.code]?.type === 'investigator' ? 330 : 250} />
@@ -158,7 +158,7 @@ export function SecondEvening({ onHome, onNight }: { onHome: () => void; onNight
 			)}
 
 			{e.done && (
-				<div className="fade-in" style={{ position: 'absolute', left: 250, right: 20, top: 74, bottom: 14, display: 'grid', placeItems: 'center' }}>
+				<div className="fade-in v-scene" style={{ position: 'absolute', left: 250, right: 20, top: 74, bottom: 14, display: 'grid', placeItems: 'center' }}>
 					<div className="parch pop" style={{ width: 720, maxHeight: 600, display: 'flex', flexDirection: 'column' }}>
 						<div className="head">
 							<span className="stars" style={{ left: 14 }}>✶ ✶</span>
@@ -201,7 +201,7 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 function Tally({ e }: { e: Sec }) {
 	const notes = e.out.flags.filter((f) => !f.endsWith('_crossed_out'))
 	return (
-		<div className="frame" style={{ left: 12, top: 74, width: 226, bottom: 70, padding: '10px 12px', fontSize: 14, lineHeight: 1.3, overflowY: 'auto' }}>
+		<div className="frame v-tally" style={{ left: 12, top: 74, width: 226, bottom: 70, padding: '10px 12px', fontSize: 14, lineHeight: 1.3, overflowY: 'auto' }}>
 			<div className="title gold" style={{ fontSize: 18 }}>Tonight</div>
 			<div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', margin: '6px 0' }}>
 				{e.log.investigators.map((c, k) => (
