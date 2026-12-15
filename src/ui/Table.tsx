@@ -97,7 +97,7 @@ import {
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
-import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
+import { Art, CardView, CROP, cancelHold, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
@@ -631,15 +631,11 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	const edgePick = (nightPick(g) ?? []).filter((id) => id.includes('|'))
 	const cartLoc = g.rock?.cart ? g.locs.find((l) => l.id === g.rock!.cart!.loc) : undefined
 	const ahead = facing(g)
-	// vertical mode: a map bigger than its box follows you
-	const scroller = useRef<HTMLDivElement>(null)
+	const fullW = area.x + Math.max(area.w, cw * cols) + V_MAP_EDGE
+	const fullH = Math.max(area.h, ch * rows)
 	const mine = g.locs.find((l) => l.id === me.loc)
 	const myX = mine ? pos(mine).left + W / 2 : 0
 	const myY = mine ? pos(mine).top + H / 2 : 0
-	useEffect(() => {
-		const el = scroller.current
-		if (el && mine) el.scrollTo({ left: myX - el.clientWidth / 2, top: myY - el.clientHeight / 2, behavior: 'smooth' })
-	}, [vertical, me.loc, myX, myY])
 	const board = (
 		<>
 			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
@@ -777,9 +773,60 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	)
 	if (!vertical) return board
 	return (
-		<div ref={scroller} className="v-map" style={{ top: V_MAP_TOP, bottom: V_MAP_BOTTOM }}>
-			<div style={{ position: 'relative', width: area.x + Math.max(area.w, cw * cols) + V_MAP_EDGE, height: Math.max(area.h, ch * rows) }} onClick={(e) => e.target === e.currentTarget && onOpen()}>
-				{board}
+		<PanBox w={fullW} h={fullH} boxW={stageWidth - 16} boxH={area.h} x={myX} y={myY} onOpen={onOpen}>
+			{board}
+		</PanBox>
+	)
+}
+
+/** The vertical map's box. A map too big for it is dragged with a finger, and follows you when you move. It is panned by
+ * hand instead of `overflow: auto`: on iPhone a native scroller here took the touches meant for the windows above it. */
+function PanBox({ w, h, boxW, boxH, x, y, onOpen, children }: { w: number; h: number; boxW: number; boxH: number; x: number; y: number; onOpen: () => void; children: ReactNode }) {
+	const inner = useRef<HTMLDivElement>(null)
+	const at = useRef({ x: 0, y: 0 })
+	const drag = useRef<null | { id: number; px: number; py: number; x: number; y: number; moved: boolean }>(null)
+	const dragged = useRef(false)
+	const { scale } = useStage()
+	const big = w > boxW + 1 || h > boxH + 1
+	const place = (nx: number, ny: number, glide: boolean) => {
+		at.current = { x: Math.min(0, Math.max(boxW - w, nx)), y: Math.min(0, Math.max(boxH - h, ny)) }
+		if (!inner.current) return
+		inner.current.style.transition = glide ? 'transform 0.35s ease-out' : 'none'
+		inner.current.style.transform = big ? `translate(${at.current.x}px, ${at.current.y}px)` : ''
+	}
+	useEffect(() => place(boxW / 2 - x, boxH / 2 - y, true), [x, y, w, h, boxW, boxH])
+	return (
+		<div
+			className={'v-map' + (big ? ' big' : '')}
+			style={{ top: V_MAP_TOP, bottom: V_MAP_BOTTOM }}
+			onPointerDown={(e) => {
+				dragged.current = false
+				if (big && e.isPrimary) drag.current = { id: e.pointerId, px: e.clientX, py: e.clientY, ...at.current, moved: false }
+			}}
+			onPointerMove={(e) => {
+				const d = drag.current
+				if (!d || d.id !== e.pointerId) return
+				const dx = e.clientX - d.px
+				const dy = e.clientY - d.py
+				if (!d.moved && Math.hypot(dx, dy) < 10) return
+				if (!d.moved) {
+					d.moved = dragged.current = true
+					cancelHold()
+				}
+				place(d.x + dx / scale, d.y + dy / scale, false)
+			}}
+			onPointerUp={() => (drag.current = null)}
+			onPointerCancel={() => (drag.current = null)}
+			onPointerLeave={() => (drag.current = null)}
+			onClickCapture={(e) => {
+				// the end of a drag isn't a tap
+				if (!dragged.current) return
+				dragged.current = false
+				e.stopPropagation()
+			}}
+		>
+			<div ref={inner} style={{ position: 'relative', width: w, height: h }} onClick={(e) => e.target === e.currentTarget && onOpen()}>
+				{children}
 			</div>
 		</div>
 	)

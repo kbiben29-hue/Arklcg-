@@ -371,7 +371,9 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   600×1000 that fills the screen). Everything vertical lives in `src/ui/vertical.css`, scoped to `.stage.vertical`, and
   in the few `vertical ?` branches (Map, Hand, card sizes in windows, Intro, Builder page size); the `v-*` classes are its hooks. A change to
   one mode must not move anything in the other, and new screens or windows need a look in both. The vertical map is its
-  own box (`.v-map`): it scrolls and follows you when places would get smaller than `V_MIN_TILE`.
+  own box (`.v-map`, `PanBox`): dragged by hand and following you when places would get smaller than `V_MIN_TILE`. Never a
+  native scroller there: on iPhone it takes the touches of the windows above it. Unrevealed locations without a picture
+  of their back show their art dimmed (`useSide` in Card.tsx).
 - Every rules change gets a test; run `npm test` before committing.
 
 Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScenario.tsx`, `ManualTable.tsx`, saved in

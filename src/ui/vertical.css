@@ -39,12 +39,10 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 	position: absolute;
 	left: 8px;
 	right: 8px;
-	overflow: auto;
-	overscroll-behavior: contain;
-	scrollbar-width: none;
+	overflow: clip;
 }
-.vertical .v-map::-webkit-scrollbar {
-	display: none;
+.vertical .v-map.big {
+	touch-action: none;
 }
 .vertical .map-banner {
 	width: calc(100% - 16px);
@@ -58,15 +56,11 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 	bottom: 360px;
 	height: 72px !important;
 	padding: 6px 0 4px;
-	overflow-x: auto;
-	overflow-y: hidden;
-	scrollbar-width: none;
 }
-.vertical .v-play::-webkit-scrollbar {
-	display: none;
-}
+/* too many cards in play overlap instead of scrolling */
 .vertical .v-play > * {
-	flex: none;
+	flex: 0 1 auto;
+	min-width: 0;
 }
 .vertical :is(.v-portrait, .v-stats, .v-acts, .v-bag, .v-piles) {
 	top: auto !important;
@@ -213,11 +207,15 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 	flex-direction: column;
 }
 .vertical .parch {
-	max-height: none !important;
+	max-height: calc(100% - 16px) !important;
 }
 .vertical .parch > .body {
 	min-height: 0;
 	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.vertical .parch > :not(.body) {
+	flex: none;
 }
 .vertical .duo > .v-reveal {
 	height: 330px !important;

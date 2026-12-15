@@ -29,6 +29,9 @@ const buildFirst = (code: string) => {
 
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
 export function useImage(code: string, back = false): string | null {
+	return usePicture(code, back).src
+}
+function usePicture(code: string, back = false): { src: string | null; missing: boolean } {
 	// reprinted investigators' pictures can be stored sideways, so show the oldest printing first
 	const pc = PCARDS[code]
 	const alts =
@@ -68,7 +71,22 @@ export function useImage(code: string, back = false): string | null {
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [n, code, back])
-	return ok
+	return { src: ok, missing: n >= urls.length }
+}
+
+/** An unrevealed location whose back has no picture anywhere (ordinary locations of Traces to Nowhere, the Hideouts,
+ * the Vale…), or whose back is a story that must not be spoiled: `unseen`, shown as its own art without any text. */
+const storyBack = (code: string) => {
+	const link = (ENC[code] as { link?: string } | undefined)?.link
+	return !!link && ENC[link]?.type === 'story'
+}
+function useSide(code: string, back: boolean) {
+	const place = back && ENC[code]?.type === 'location'
+	const spoiler = place && storyBack(code)
+	const side = usePicture(code, back && !spoiler)
+	const unseen = place && (spoiler || side.missing)
+	const front = usePicture(code)
+	return { src: unseen ? front.src : side.src, unseen }
 }
 
 export const strip = (t?: string) =>
@@ -130,11 +148,17 @@ export function CardView({
 	const c = card(code)
 	const landscape = c.type === 'investigator' || ((c.type === 'act' || c.type === 'agenda') && !back) || (c.type === 'act' && back) || (c.type === 'agenda' && back)
 	const h = landscape ? w * 0.716 : w * 1.396
-	const src = useImage(code, back)
+	const { src, unseen } = useSide(code, back)
 	const press = usePress(onClick, zoom ? () => openZoom(code, back) : undefined)
 	return (
 		<div className={'card ' + className} style={{ width: w, height: h, ...style }} {...press}>
-			{src ? (
+			{unseen ? (
+				<div className="unseen">
+					{src && <img src={src} alt="" draggable={false} />}
+					<b>{(c as { backName?: string }).backName ?? c.name}</b>
+					<span>Unrevealed</span>
+				</div>
+			) : src ? (
 				<img src={src} alt={c.name} draggable={false} />
 			) : (
 				<div className="face">
@@ -184,12 +208,12 @@ export function Art({
 }) {
 	const c = card(code)
 	const box = crop ?? (CROP as Record<string, readonly number[]>)[c.type] ?? CROP.treachery
-	const src = useImage(code, back)
+	const { src, unseen } = useSide(code, back)
 	const [x, y, w, h] = box
 	const [iw, ih] = LANDSCAPE.has(c.type) ? [419, 300] : [300, 419]
 	const R = (w * iw) / (h * ih)
 	return (
-		<div className={'art ' + className} style={{ containerType: 'size', ...style }} onClick={onClick}>
+		<div className={'art ' + (unseen ? 'unseen-art ' : '') + className} style={{ containerType: 'size', ...style }} onClick={onClick}>
 			{src && (
 				<div
 					style={{
@@ -254,7 +278,7 @@ export function ZoomLayer() {
 						<i>{c.traits}</i>
 					</div>
 				)}
-				<div style={{ marginTop: 8 }}>{strip(z.back ? c.back : c.text)}</div>
+				<div style={{ marginTop: 8 }}>{z.back && c.type === 'location' && (!c.back || storyBack(z.code)) ? 'Not revealed yet. Enter this location to see its other side.' : strip(z.back ? c.back : c.text)}</div>
 				{c.type === 'investigator' && c.back && <div style={{ marginTop: 10, fontSize: 14 }}>{strip(c.back)}</div>}
 				<button className="btn" style={{ marginTop: 12 }} onClick={() => setZ(null)}>
 					Close
@@ -262,6 +286,13 @@ export function ZoomLayer() {
 			</div>
 		</div>
 	)
+}
+
+/** The hold in progress, so a drag (panning the vertical map) can call it off. */
+let holding: number | null = null
+export function cancelHold() {
+	if (holding) clearTimeout(holding)
+	holding = null
 }
 
 /** Tap = action, hold (or right-click) = read the card. */
@@ -275,6 +306,7 @@ export function usePress(onTap?: () => void, onHold?: () => void) {
 			held.current = true
 			onHold()
 		}, 450)
+		holding = t.current
 	}
 	const end = () => {
 		if (t.current) clearTimeout(t.current)
