@@ -28,7 +28,7 @@ const buildFirst = (code: string) => {
 }
 
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
-export function useImage(code: string, back = false): string | null {
+export function useImage(code: string, back = false, art = false): string | null {
 	// reprinted investigators' pictures can be stored sideways, so show the oldest printing first
 	const pc = PCARDS[code]
 	const alts =
@@ -42,7 +42,7 @@ export function useImage(code: string, back = false): string | null {
 	}
 	// ArkhamDB has no picture for a few hundred cards (Custom Grip, much of Hemlock Vale…): arkham.build's image
 	// bucket has them all, so it is the last resort for each printing
-	const urls = buildOnly(code)
+	const sources = buildOnly(code)
 		? [imgBuild(code, back)]
 		: buildFirst(code)
 			? [imgBuild(code, back), img(code, back).replace('.png', '.jpg'), img(code, back)]
@@ -50,6 +50,9 @@ export function useImage(code: string, back = false): string | null {
 				...(jpgFirst(c) ? [img(c, back).replace('.png', '.jpg'), img(c, back)] : [img(c, back), img(c, back).replace('.png', '.jpg')]),
 				imgBuild(c, back),
 			])
+	// nobody has scanned the unrevealed side of some locations (Traces to Nowhere's Arkham): it has the same picture as
+	// the revealed side, so a tile that shows only the art borrows that one
+	const urls = art && back && ENC[code]?.type === 'location' ? [...sources, imgBuild(code), img(code), img(code).replace('.png', '.jpg')] : sources
 	const [n, setN] = useState(0)
 	const [ok, setOk] = useState<string | null>(null)
 	useEffect(() => {
@@ -184,7 +187,7 @@ export function Art({
 }) {
 	const c = card(code)
 	const box = crop ?? (CROP as Record<string, readonly number[]>)[c.type] ?? CROP.treachery
-	const src = useImage(code, back)
+	const src = useImage(code, back, true)
 	const [x, y, w, h] = box
 	const [iw, ih] = LANDSCAPE.has(c.type) ? [419, 300] : [300, 419]
 	const R = (w * iw) / (h * ih)

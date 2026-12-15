@@ -191,6 +191,11 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 }
 
 /* ---------- windows ---------- */
+/* a window inside another box may grow; one that stands alone stops at the screen (the next rule must stay after this
+   one) and its body scrolls */
+.vertical .parch {
+	max-height: none !important;
+}
 .vertical .overlay > *,
 .vertical .v-scene > * {
 	max-width: calc(100% - 16px) !important;
@@ -211,9 +216,6 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 	margin-left: 0 !important;
 	display: flex;
 	flex-direction: column;
-}
-.vertical .parch {
-	max-height: none !important;
 }
 .vertical .parch > .body {
 	min-height: 0;

@@ -372,6 +372,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   in the few `vertical ?` branches (Map, Hand, card sizes in windows, Intro, Builder page size); the `v-*` classes are its hooks. A change to
   one mode must not move anything in the other, and new screens or windows need a look in both. The vertical map is its
   own box (`.v-map`): it scrolls and follows you when places would get smaller than `V_MIN_TILE`.
+- `.safe` is `position: absolute` and `main.tsx` (`settlePage`) puts the page back to the top after the iOS keyboard
+  closes: a fixed root is drawn in place while its taps land shifted.
+- A `.parch` window directly in an `.overlay` must stop at the screen and scroll in its `.body` (vertical.css order).
+- `Art` borrows the revealed side's picture when a location's back was never scanned (Traces' 73008–73012, 73050–73052).
 - Every rules change gets a test; run `npm test` before committing.
 
 Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScenario.tsx`, `ManualTable.tsx`, saved in

@@ -4,6 +4,23 @@ import App from './App'
 import './ui/styles.css'
 import './ui/vertical.css'
 
+/** iOS can leave the page scrolled by a few points after the keyboard closes (or the app comes back), and then every tap
+ * lands beside what it aims at. The page itself never scrolls, so put it back — but not while someone is typing. */
+function settlePage() {
+	if (document.activeElement?.matches('input, textarea')) return
+	window.scrollTo(0, 0)
+	document.documentElement.scrollTop = 0
+	document.body.scrollTop = 0
+}
+const settleSoon = () => {
+	settlePage()
+	window.setTimeout(settlePage, 350) // the keyboard is still sliding away
+}
+for (const type of ['focusout', 'orientationchange', 'pageshow']) window.addEventListener(type, settleSoon)
+document.addEventListener('visibilitychange', settleSoon)
+window.addEventListener('scroll', settlePage)
+window.visualViewport?.addEventListener('resize', settlePage)
+
 /** Shows what went wrong instead of a blank page. */
 class Catch extends Component<{ children: ReactNode }, { err: Error | null }> {
 	state = { err: null as Error | null }
