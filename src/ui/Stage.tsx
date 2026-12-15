@@ -51,10 +51,21 @@ export function Stage({ children, className = 'sky' }: { children: ReactNode; cl
 		observer.observe(el)
 		phoneLandscape.addEventListener('change', fit)
 		portrait.addEventListener('change', fit)
+		// iPhone app mode can leave the page shifted after the keyboard closes or the phone turns: taps then land off target
+		const settle = () => {
+			if (portrait.matches && (window.scrollX || window.scrollY)) window.scrollTo(0, 0)
+		}
+		const later = () => window.setTimeout(settle, 120)
+		window.addEventListener('focusout', later)
+		window.addEventListener('orientationchange', later)
+		window.visualViewport?.addEventListener('resize', later)
 		return () => {
 			observer.disconnect()
 			phoneLandscape.removeEventListener('change', fit)
 			portrait.removeEventListener('change', fit)
+			window.removeEventListener('focusout', later)
+			window.removeEventListener('orientationchange', later)
+			window.visualViewport?.removeEventListener('resize', later)
 		}
 	}, [])
 	return (
