@@ -247,8 +247,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   not defeated — Interlude III reads these). Steps named `reef*` go to `reefStep`.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
   data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
-  `TRACES_AT`/`TRACES_LINKS` lay Arkham out around Steer's Office and the Otherworld as a triangle below it (Perch,
-  Portal, Pit) — a guess, the guide's diagram isn't in the data; `tracesConnected`, `tracesShroud` (Heavy Rain +1).
+  `TRACES_LINKS` are the real connections (Kris read them off the symbols on the cards: 13 in Arkham, 2 in the
+  Otherworld — Portal and Pit only meet through the Perch); `TRACES_AT` lays them out with no line crossing, the
+  Otherworld in its own row below. A game saved on the old map (Steer's Office at y 1) keeps its tiles, and
+  `tracesSpot` gives later locations their `TRACES_AT_OLD` places. `tracesConnected`, `tracesShroud` (Heavy Rain +1).
   Abducted cards wait facedown in `t.abducted` (`abduct`: a story asset, a card in play, a deck top; a unique card
   abducted locks its copies in hand — `tracesLocked`, the hand shows them greyed with a note), `rescue` (story asset
   → victory display, Aziza Steer → a chosen investigator's play area). The Leads deck at the office (`canDrawLead` →
@@ -412,8 +414,7 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    guesses to check against the real cards: the location connections (`elinaConnected`) and which dotted space
    each Hideout takes (`HIDEOUT_AT`); Suspects count as Victory 0 (the act needs the kidnapper in the victory
    display); Priest/Initiate "any empty location" is chosen by the lead investigator.
-2. Traces to Nowhere guesses to check against the real cards: the Arkham layout and links (`TRACES_AT`,
-   `TRACES_LINKS`) and the Otherworld triangle; the codex conditions (which Witness/Suspect opens which letter); the
+2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
    culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
    abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even
    split; the cab abilities only on the active turn; Heavy Rain's clue cap; the Abductor coming out at the agenda's

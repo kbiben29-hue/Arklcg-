@@ -12348,20 +12348,35 @@ export const CULPRITS = {
 	lina: { asset: T_.lina, enemy: T_.linaE, act: T_.act4.lina, skill: 'w' as Skill, flag: 'lina_opened_the_door', story: 'culprit_3', res: 'R1' },
 	eugene: { asset: T_.eugene, enemy: T_.eugeneE, act: T_.act4.eugene, skill: 'c' as Skill, flag: 'eugene_not_what_he_seems', story: 'culprit_4', res: 'R2' },
 }
-/** The guide shows no location diagram: this layout is a guess from the cards (see CLAUDE.md). Row 0 north. */
+/** Where each location sits (x, y; row 0 north): laid out so that no two connections cross. The Otherworld has its own
+ * row below Arkham. */
 export const TRACES_AT: Record<string, [number, number]> = {
+	[T_.station]: [0, 0], [T_.merchant]: [1, 0], [T_.office]: [2, 0], [T_.french]: [3, 0], [T_.advertiser]: [4, 0],
+	[T_.club]: [0, 1], [T_.church]: [1, 1], [T_.society]: [3, 1], [T_.estate]: [4, 1],
+	[T_.funeral]: [2, 2],
+	[T_.portal]: [1, 3.25], [T_.perch]: [2, 3.25], [T_.pit]: [3, 3.25],
+}
+/** The layout before the connections were read off the cards: a game saved then keeps its tiles, so locations that come
+ * into play later must take their old places too (the new ones may be occupied). */
+export const TRACES_AT_OLD: Record<string, [number, number]> = {
 	[T_.station]: [0, 0], [T_.merchant]: [1, 0], [T_.advertiser]: [2, 0], [T_.french]: [3, 0], [T_.estate]: [4, 0],
 	[T_.club]: [0, 1], [T_.office]: [2, 1], [T_.funeral]: [4, 1],
 	[T_.church]: [1, 2], [T_.society]: [3, 2],
-	// the Otherworld: a triangle of its own below Arkham
 	[T_.perch]: [2, 2.75], [T_.portal]: [1.35, 3.75], [T_.pit]: [2.65, 3.75],
 }
-/** Connections (by base code; the swapped Funeral Home / Meiger Estate keep their place). A guess, see CLAUDE.md. */
+function tracesSpot(g: Game, code: string): [number, number] {
+	const old = tracesAt(g, T_.office)?.y === TRACES_AT_OLD[T_.office][1]
+	return (old ? TRACES_AT_OLD : TRACES_AT)[tBase(code)] ?? [5, 1]
+}
+/** Connections, read off the symbols on the cards (by base code: both versions of the Funeral Home and of the Meiger
+ * Estate connect alike). The Portal and Bone Pit connect only through Ethereal Perch. */
 export const TRACES_LINKS: [string, string][] = [
-	[T_.office, T_.merchant], [T_.office, T_.french], [T_.office, T_.church], [T_.office, T_.society], [T_.office, T_.advertiser],
-	[T_.merchant, T_.station], [T_.merchant, T_.club], [T_.merchant, T_.advertiser], [T_.advertiser, T_.french],
-	[T_.french, T_.estate], [T_.french, T_.funeral], [T_.funeral, T_.society], [T_.church, T_.society], [T_.church, T_.club],
-	[T_.portal, T_.perch], [T_.perch, T_.pit], [T_.pit, T_.portal],
+	[T_.office, T_.merchant], [T_.office, T_.french],
+	[T_.merchant, T_.church], [T_.merchant, T_.club], [T_.merchant, T_.station],
+	[T_.french, T_.society], [T_.french, T_.estate], [T_.french, T_.advertiser],
+	[T_.church, T_.society], [T_.church, T_.funeral], [T_.church, T_.club],
+	[T_.society, T_.funeral], [T_.society, T_.estate],
+	[T_.perch, T_.portal], [T_.perch, T_.pit],
 ]
 const OTHERWORLD = [T_.portal, T_.perch, T_.pit]
 export const isTraces = (g: Game) => g.scenario === 'traces_to_nowhere'
@@ -12419,7 +12434,7 @@ function tracesPutLoc(g: Game, code: string): Location {
 	const have = tracesAt(g, code)
 	if (have) return have
 	take(g.setAside, code)
-	const [x, y] = TRACES_AT[tBase(code)] ?? [5, 1]
+	const [x, y] = tracesSpot(g, code)
 	const l = addLoc(g, code, x, y)
 	if (ENC[code + 'b']?.type === 'story') {
 		l.revealed = true

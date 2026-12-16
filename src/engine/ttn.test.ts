@@ -21,6 +21,8 @@ import {
 	shroud,
 	tokenValue,
 	TRACES,
+	TRACES_AT,
+	TRACES_AT_OLD,
 	TRACES_WITNESSES,
 	tracesLocked,
 	weaknessPool,
@@ -112,8 +114,142 @@ test('setup: Steer’s Office, the Enforcer, Aziza abducted, the Leads deck and 
 	assert.equal(actCard(g).code, TRACES.acts[0])
 	assert.equal(g.campaign, 'ttn')
 	assert.equal(g.bag.length, 18)
-	// the map: Steer's Office connects to five locations, the Otherworld only to itself
-	assert.equal(connected(g, office.id).length, 4)
+	// the map: Steer's Office connects to the Merchant District and French Hill
+	assert.deepEqual(connected(g, office.id).sort(), [at(g, TRACES.merchant).id, at(g, TRACES.french).id].sort())
+})
+
+/** Every connection, as printed on the cards. */
+const { office: OFF, merchant: MER, french: FRE, church: CHU, society: SOC, advertiser: ADV, station: STA, club: CLU, funeral: FUN, estate: EST, portal: POR, perch: PER, pit: PIT } = TRACES
+const PRINTED: Record<string, string[]> = {
+	[OFF]: [MER, FRE],
+	[MER]: [OFF, CHU, CLU, STA],
+	[FRE]: [OFF, SOC, EST, ADV],
+	[CHU]: [MER, SOC, FUN, CLU],
+	[SOC]: [FRE, CHU, FUN, EST],
+	[STA]: [MER],
+	[ADV]: [FRE],
+	[CLU]: [MER, CHU],
+	[FUN]: [CHU, SOC],
+	[EST]: [FRE, SOC],
+	[PER]: [POR, PIT],
+	[POR]: [PER],
+	[PIT]: [PER],
+}
+/** The whole map in play, brought out by the cards that do it. `old`: a game saved on the layout before this one. */
+function wholeMap(old = false): Game {
+	let g = mk()
+	if (old) g = edit(g, (x) => x.locs.forEach((l) => ([l.x, l.y] = TRACES_AT_OLD[l.code])))
+	for (const c of [TRACES.gladys, TRACES.albrecht, TRACES.eugene, TRACES.matilde]) g = settle(step(g, { k: 'revealEnc', inv: 0, code: c }))
+	g = place(g, TRACES.yang, OFF)
+	g = settle(apply(edit(g, (x) => (x.invs[0].actions = 3)), { t: 'parley', code: TRACES.yang }), true)
+	g = moveInv(g, 0, EST)
+	g = edit(g, (x) => ((at(x, EST).clues = 0), (at(x, EST).revealed = true), (x.invs[0].actions = 3)))
+	g = settle(apply(g, { t: 'loc', loc: at(g, EST).id, what: 'flip' }))
+	g = settle(apply(g, { t: 'loc', loc: g.invs[0].loc!, what: 'doorHorror' }))
+	while (g.prompt?.kind === 'assign') g = settle(apply(g, botMove(g, rand(1))))
+	assert.equal(g.locs.length, 13)
+	return g
+}
+const links = (g: Game, code: string) => connected(g, at(g, code).id).map((id) => g.locs.find((l) => l.id === id)!.code).sort()
+
+test('the connections are the ones printed on the cards, both ways and for both versions of the Funeral Home and the Estate', () => {
+	let g = wholeMap()
+	const swap = (code: string) => (code === EST ? TRACES.door : code)
+	assert.equal(Object.values(PRINTED).flat().length, 2 * (13 + 2))
+	for (const [a, to] of Object.entries(PRINTED)) {
+		assert.deepEqual(links(g, swap(a)), to.map(swap).sort(), a)
+		for (const b of to) assert.ok(PRINTED[b].includes(a), `${a} ${b}`)
+	}
+	g = edit(g, (x) => ((at(x, FUN).code = TRACES.basement), (at(x, TRACES.door).code = EST)))
+	const swap2 = (code: string) => (code === FUN ? TRACES.basement : code)
+	for (const [a, to] of Object.entries(PRINTED)) assert.deepEqual(links(g, swap2(a)), to.map(swap2).sort(), a)
+})
+
+test('the map: every location on its own spot, no connection crosses another or runs through a third location', () => {
+	const pts = Object.entries(TRACES_AT)
+	assert.equal(new Set(pts.map(([, p]) => p.join())).size, 13)
+	const edges = Object.entries(PRINTED).flatMap(([a, to]) => to.filter((b) => a < b).map((b) => [a, b]))
+	assert.equal(edges.length, 15)
+	const side = (p: number[], q: number[], r: number[]) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+	for (const [a, b] of edges) {
+		const [A, B] = [TRACES_AT[a], TRACES_AT[b]]
+		for (const [c, P] of pts) if (c !== a && c !== b) assert.ok(side(A, B, P) !== 0 || (P[0] - A[0]) * (P[0] - B[0]) + (P[1] - A[1]) * (P[1] - B[1]) > 0, `${c} on ${a}–${b}`)
+		for (const [c, d] of edges) {
+			if (new Set([a, b, c, d]).size < 4) continue
+			const [C, D] = [TRACES_AT[c], TRACES_AT[d]]
+			assert.ok(!(side(A, B, C) !== side(A, B, D) && side(C, D, A) !== side(C, D, B)), `${a}–${b} crosses ${c}–${d}`)
+		}
+	}
+})
+
+test('moving around the Otherworld: The Portal and Bone Pit only through Ethereal Perch', () => {
+	let g = interlude('lina')
+	g = edit(g, (x) => {
+		x.enemies = []
+		x.invs[0].actions = 3
+	})
+	const pit = at(g, PIT).id
+	const stay = apply(g, { t: 'move', loc: at(g, POR).id })
+	assert.equal(stay.invs[0].loc, pit)
+	assert.equal(stay.invs[0].actions, 3)
+	g = settle(apply(g, { t: 'move', loc: at(g, PER).id }))
+	assert.equal(g.invs[0].loc, at(g, PER).id)
+	g = settle(apply(g, { t: 'move', loc: at(g, POR).id }))
+	assert.equal(g.invs[0].loc, at(g, POR).id)
+	assert.equal(g.invs[0].actions, 1)
+})
+
+test('the Shambler patrols from The Portal to Bone Pit by way of Ethereal Perch, one location each enemy phase', () => {
+	let g = interlude('albrecht')
+	g = edit(g, (x) => {
+		x.traces!.beneath = { [at(x, PIT).id]: [{ code: TRACES.josephine }, { code: TRACES.adele }], [at(x, POR).id]: [{ code: TRACES.gladys }] }
+		x.enemies = x.enemies.filter((e) => e.code === TRACES.shambler)
+		Object.assign(x.enemies[0], { loc: at(x, POR).id, engaged: null, exhausted: false })
+		x.invs[0].loc = at(x, OFF).id
+	})
+	const where = () => g.locs.find((l) => l.id === g.enemies.find((e) => e.code === TRACES.shambler)!.loc)!.code
+	for (const next of [PER, PIT, PIT]) {
+		g = settle(step(g, { k: 'enemyMoves' }))
+		assert.equal(where(), next)
+	}
+})
+
+test('hunters and The Cleaner follow the printed connections', () => {
+	let g = wholeMap()
+	g = edit(g, (x) => {
+		x.enemies = [
+			{ uid: 970, code: TRACES.bruiser, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at(x, STA).id, keys: [] },
+			{ uid: 971, code: TRACES.cleaner, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at(x, STA).id, keys: [] },
+			// no way from Arkham to the Otherworld: this one stays where it is
+			{ uid: 972, code: TRACES.grasp, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at(x, PIT).id, keys: [] },
+		]
+		x.invs[0].loc = at(x, ADV).id
+		x.locs.forEach((l) => (l.clues = l.code === CLU ? 1 : 0))
+	})
+	const where = (uid: number) => g.locs.find((l) => l.id === g.enemies.find((e) => e.uid === uid)!.loc)!.code
+	const seen: [string, string, string][] = []
+	for (let k = 0; k < 4; k++) {
+		g = settle(step(g, { k: 'enemyMoves' }))
+		seen.push([where(970), where(971), where(972)])
+	}
+	assert.deepEqual(seen, [[MER, MER, PIT], [OFF, CLU, PIT], [FRE, CLU, PIT], [ADV, CLU, PIT]])
+	assert.equal(g.enemies.find((e) => e.uid === 970)!.engaged, 0)
+})
+
+test('a game saved on the old map keeps its tiles, new locations don’t land on them, and it plays on', () => {
+	const g = wholeMap(true)
+	for (const l of g.locs) assert.deepEqual([l.x, l.y], TRACES_AT_OLD[l.code === TRACES.door ? EST : l.code], l.code)
+	assert.equal(new Set(g.locs.map((l) => `${l.x},${l.y}`)).size, 13)
+	assert.deepEqual(links(g, OFF), [...PRINTED[OFF]].sort())
+	// a save that has been through JSON, played to the end by the bot — from the start and with the whole map out
+	for (const start of [g, edit(mk({ players: 2 }), (x) => x.locs.forEach((l) => ([l.x, l.y] = TRACES_AT_OLD[l.code])))]) {
+		let h: Game = JSON.parse(JSON.stringify(start))
+		const r = rand(9)
+		let n = 0
+		while (!h.over && n++ < 12000) h = apply(h, botMove(h, r))
+		assert.ok(h.over)
+		assert.equal(new Set(h.locs.map((l) => `${l.x},${l.y}`)).size, h.locs.length)
+	}
 })
 
 test('Steer’s Office: spend 1 clue per investigator to draw a lead; Gladys Washington brings the Funeral Home', () => {
