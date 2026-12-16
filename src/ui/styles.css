@@ -251,6 +251,35 @@ input.search:focus {
 	font-size: 13px;
 	margin-bottom: 4px;
 }
+/* a location's unrevealed side that nobody has scanned, drawn by the game */
+.card .face.unseen {
+	container-type: inline-size;
+	padding: 0;
+	text-align: center;
+	box-shadow: inset 0 0 0 3px #2b2a22;
+}
+.card .unseen .unseen-art {
+	position: relative;
+	height: 50%;
+	overflow: hidden;
+	border-bottom: 2px solid #2b2a22;
+}
+.card .unseen b.n {
+	font-size: 7.5cqw;
+	line-height: 1.1;
+	margin: 3.5cqw 4cqw 0;
+}
+.card .unseen .unseen-traits {
+	display: block;
+	font-size: 4.4cqw;
+	font-weight: 700;
+}
+.card .unseen p {
+	margin: 2.5cqw 7cqw 0;
+	font-size: 4.5cqw;
+	line-height: 1.25;
+	font-style: italic;
+}
 .card.exhausted {
 	transform: rotate(14deg);
 	filter: brightness(0.7);

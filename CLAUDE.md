@@ -385,7 +385,8 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - `.safe` is `position: absolute` and `main.tsx` (`settlePage`) puts the page back to the top after the iOS keyboard
   closes: a fixed root is drawn in place while its taps land shifted.
 - A `.parch` window directly in an `.overlay` must stop at the screen and scroll in its `.body` (vertical.css order).
-- `Art` borrows the revealed side's picture when a location's back was never scanned (Traces' 73008–73012, 73050–73052).
+- `Art` borrows the revealed side's picture when a location's back was never scanned (Traces' 73008–73012, 73050–73052); `CardView` draws that
+  side itself (`.face.unseen`: art, name, traits, `backFlavor`) and the zoom window shows the same text.
 - Every rules change gets a test; run `npm test` before committing.
 
 ## Checklist for a new scenario (and for bringing an old one up to date)

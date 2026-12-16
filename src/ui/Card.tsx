@@ -111,6 +111,13 @@ export const SYM: Record<string, string> = {
 	night: '☾',
 }
 
+/** The story text on a location's unrevealed side, when that is all it has (no rules). Nobody has scanned that side of
+ * Traces to Nowhere's locations, so CardView draws it: the art, the name, the traits and this text. */
+const unseenText = (code: string): string => {
+	const c = ENC[code]
+	return c?.type === 'location' && !c.back && c.backFlavor ? strip(c.backFlavor) : ''
+}
+
 export function CardView({
 	code,
 	w = 120,
@@ -139,6 +146,13 @@ export function CardView({
 		<div className={'card ' + className} style={{ width: w, height: h, ...style }} {...press}>
 			{src ? (
 				<img src={src} alt={c.name} draggable={false} />
+			) : back && unseenText(code) ? (
+				<div className="face unseen">
+					<Art code={code} back className="unseen-art" />
+					<b className="n">{c.name}</b>
+					{c.traits && <i className="unseen-traits">{c.traits}</i>}
+					<p>{unseenText(code)}</p>
+				</div>
 			) : (
 				<div className="face">
 					<b className="n">{back && (c as { backName?: string }).backName ? (c as { backName?: string }).backName : c.name}</b>
@@ -258,6 +272,14 @@ export function ZoomLayer() {
 					</div>
 				)}
 				<div style={{ marginTop: 8 }}>{strip(z.back ? c.back : c.text)}</div>
+				{z.back && unseenText(z.code) && (
+					<>
+						<div>
+							<i>{unseenText(z.code)}</i>
+						</div>
+						<div style={{ marginTop: 10, fontSize: 14, opacity: 0.75 }}>Unrevealed: its other side turns up when an investigator enters.</div>
+					</>
+				)}
 				{c.type === 'investigator' && c.back && <div style={{ marginTop: 10, fontSize: 14 }}>{strip(c.back)}</div>}
 				<button className="btn" style={{ marginTop: 12 }} onClick={() => setZ(null)}>
 					Close
