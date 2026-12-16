@@ -455,7 +455,9 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
 
 ## Next steps
 
-0. Hemlock Vale: automate Fate of the Vale (and the epilogue). The Final Evening by hand: controlled residents don't
+0. Hemlock Vale: **`HEMLOCK-TODO.md` is the list**, in order, one step per chat. When Kris asks for the next Hemlock step, do
+   only the first unticked one, following the instructions at its top, and tick it off in the same commit. Background for it:
+   The Final Evening by hand: controlled residents don't
    soak damage (and their "after defeated, decrease Relationship" isn't used), Gideon's accessory slot, River's surge
    text (no encounter deck), "empty location" for the believed spawn is picked at random.
    The Silent Heath's guesses to check against the real game: the guide's cave diagram isn't in the
