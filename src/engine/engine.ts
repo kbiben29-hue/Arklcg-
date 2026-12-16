@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Abducted, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, Car, GearState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -126,6 +126,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.elina) return elinaConnected(g, l)
 	if (g.traces) return tracesConnected(g, l)
 	if (g.reef) return reefConnected(g, l)
+	if (g.gear) return gearConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -157,6 +158,8 @@ export function shroud(g: Game, l: Location): number {
 	if (g.heath) s = heathShroud(g, l, s)
 	if (g.elina) s = elinaShroud(g, l, s)
 	if (g.traces) s = tracesShroud(g, l, s)
+	// Fog over Innsmouth: each location gets +1 shroud (each copy)
+	if (g.gear) s += g.gear.fog
 	// Fish Street Bridge: +1 shroud for each barrier between it and any connecting location
 	if (g.deep && l.code === DEEP.bridge) s += barriersAround(g, l.id)
 	return Math.max(0, s)
@@ -182,6 +185,8 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (g.elina) return elinaStat(g, e, s, v)
 	if (g.deep) return deepStat(g, e, v)
 	if (g.traces) return tracesStat(g, e, s, v)
+	// Winged One: its evade is the shroud value of its location
+	if (g.gear && e.code === GEAR.winged && s === 'evade') return loc(g, e.loc) ? shroud(g, loc(g, e.loc)!) : 0
 	// Brood Queen: +1 fight for each other Insect enemy in play
 	if (g.heath && e.code === HEATH.queen && s === 'fight') return v + Math.max(0, insectsInPlay(g) - 1)
 	// Poisonblossom (Night): +1 fight for each overgrowth on it
@@ -389,6 +394,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'devil_reef') {
 		setupReef(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'horror_in_high_gear') {
+		setupGear(g, s)
 		run(g)
 		return g
 	}
@@ -618,7 +628,7 @@ function exec(g: Game, s: Step) {
 			now(g, ...rotate(g).map((x) => ({ k: 'enemyAttacksFor', inv: x.idx })))
 			return
 		case 'enemyAttacksFor':
-			return enemyAttacksFor(g, s.inv, s.attacks)
+			return enemyAttacksFor(g, s.inv, s.attacks, s.done)
 		case 'attack':
 			return attack(g, s.enemy, s.inv, s.exhaust, s.aoo, s.force)
 		case 'exhaustEnemy': {
@@ -719,6 +729,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('elina')) return elinaStep(g, s)
 			if (s.k.startsWith('deep')) return deepStep(g, s)
 			if (s.k.startsWith('reef')) return reefStep(g, s)
+			if (s.k.startsWith('gear')) return gearStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			return choice(g, s)
 	}
@@ -730,6 +741,7 @@ function phase(g: Game, p: Game['phase']) {
 	g.active = null
 	for (const i of g.invs) i.used = i.used.filter((u) => !u.endsWith('@phase'))
 	if (g.rock) g.rock.switchUses = 0
+	if (g.gear) g.gear.chased = []
 	if (p === 'mythos') {
 		g.round++
 		say(g, `— Round ${g.round}: Mythos phase —`)
@@ -756,6 +768,7 @@ function phase(g: Game, p: Game['phase']) {
 			g,
 			...(g.hollow ? [{ k: 'hollowInvEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesInvEnds' }] : []),
+			...(g.gear ? [{ k: 'gearInvEnds' }] : []),
 			{ k: 'enemyMoves' },
 			{ k: 'enemyAttacks' },
 			...(g.night ? [{ k: 'nightCaptives' }, { k: 'nightEnemyEnds' }] : []),
@@ -766,6 +779,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.elina ? [{ k: 'elinaEnemyEnds' }] : []),
 			...(g.deep ? [{ k: 'deepEnemyEnds' }] : []),
 			...(g.reef ? [{ k: 'reefEnemyEnds' }] : []),
+			...(g.gear ? [{ k: 'gearEnemyEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
@@ -865,6 +879,10 @@ function upkeep(g: Game) {
 		for (const e of g.enemies) if (g.reef.stalled.includes(e.uid)) e.exhausted = true
 		g.reef.stalled = []
 	}
+	if (g.gear) {
+		for (const e of g.enemies) if (g.gear.stalled.includes(e.uid)) e.exhausted = true
+		g.gear.stalled = []
+	}
 	engageAll(g)
 	const order = rotate(g)
 	now(g,
@@ -879,6 +897,7 @@ function upkeep(g: Game) {
 		...(g.elina ? [{ k: 'elinaRoundEnds' }] : []),
 		...(g.deep ? [{ k: 'deepRoundEnds' }] : []),
 		...(g.reef ? [{ k: 'reefRoundEnds' }] : []),
+		...(g.gear ? [{ k: 'gearRoundEnds' }] : []),
 		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
@@ -904,6 +923,7 @@ export function agendaCard(g: Game) {
 	if (isDeep(g)) return ENC[DEEP.agendas[g.agenda.stage - 1]]
 	if (isReef(g)) return ENC[g.agenda.stage === 1 ? (g.reef?.terror === 'v1' ? REEF.agendaV1 : REEF.agendaV2) : REEF.agenda2]
 	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
+	if (isGear(g)) return ENC[g.agenda.stage === 1 ? (g.gear?.agenda1 === 'v1' ? GEAR.agendaV1 : GEAR.agendaV2) : GEAR.agenda2]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
 export function actCard(g: Game) {
@@ -916,6 +936,7 @@ export function actCard(g: Game) {
 	if (isElina(g)) return ENC[ELINA.acts[g.act.stage - 1]]
 	if (isDeep(g)) return ENC[DEEP.acts[0]]
 	if (isReef(g)) return ENC[REEF.act]
+	if (isGear(g)) return ENC[GEAR.act]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
@@ -927,7 +948,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -942,6 +963,7 @@ function advanceAgenda(g: Game) {
 	if (isElina(g)) return elinaAgenda(g)
 	if (isDeep(g)) return deepAgenda(g)
 	if (isReef(g)) return reefAgenda(g)
+	if (isGear(g)) return gearAgenda(g)
 	if (isTraces(g)) return tracesAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
@@ -975,7 +997,7 @@ function advanceAct(g: Game) {
 	if (isNight(g)) return nightAct(g)
 	if (isHeath(g)) return heathAct(g)
 	if (isElina(g)) return elinaCheckAct(g)
-	if (isDeep(g) || isReef(g) || isTraces(g)) return
+	if (isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -1045,6 +1067,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isHeath(g)) return heathRevealed(g, l, s.inv)
 	if (isDeep(g)) return deepRevealed(g, l)
 	if (isReef(g)) return reefRevealed(g, l)
+	if (isGear(g)) return gearRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
@@ -1116,6 +1139,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isElina(g)) return elinaLocAbilities(g, i, l)
 	if (isDeep(g)) return deepLocAbilities(g, i, l)
 	if (isReef(g)) return reefLocAbilities(g, i, l)
+	if (isGear(g)) return gearLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
@@ -1204,7 +1228,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.gear) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1233,8 +1257,9 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			// In Too Deep: barriers block the way
 			if (g.deep && !deepOpen(g, l.id, it.loc)) return false
 			// Devil Reef: no moving on your own in the vessel; swimming between Ocean locations costs 2 more actions
-			if (g.reef) {
-				const c = reefMoveCost(g, i, it.loc)
+			// Horror in High Gear: no moving on your own in a car; on foot the agenda asks for 2 more actions
+			if (g.reef || g.gear) {
+				const c = g.gear ? gearMoveCost(g, i, it.loc) : reefMoveCost(g, i, it.loc)
 				if (c == null || !needAction(c + frozen(g, i))) return false
 				g.prompt = null
 				spendAction(g, i, c + frozenPay(g, i))
@@ -1498,8 +1523,8 @@ function choice(g: Game, s: Step) {
 			return
 		case 'enemyAttackChosen': {
 			const chosen = Number(s.choice)
-			const remaining = (s.data as number[] | undefined)?.filter((uid) => uid !== chosen)
-			now(g, { k: 'attack', enemy: chosen, inv: s.inv, exhaust: !remaining, aoo: !!remaining }, { k: 'enemyAttacksFor', inv: s.inv, attacks: remaining })
+			const remaining = Array.isArray(s.data) ? (s.data as number[]).filter((uid) => uid !== chosen) : undefined
+			now(g, { k: 'attack', enemy: chosen, inv: s.inv, exhaust: !remaining, aoo: !!remaining }, { k: 'enemyAttacksFor', inv: s.inv, attacks: remaining, done: [...((s.data as { done?: number[] } | undefined)?.done ?? []), chosen] })
 			return
 		}
 		case 'engageNow': {
@@ -1576,6 +1601,7 @@ function choice(g: Game, s: Step) {
 			return
 		}
 		case 'pickMove':
+			if (g.gear) i!.actions = Math.max(0, i!.actions - 2)
 			return moveTo(g, i!, s.choice)
 		case 'hitEnemy':
 			return hitEnemy(g, i!, s.enemy, s.n, s.src)
@@ -1702,6 +1728,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isElina(g)) return elinaLocAbility(g, i, l, what)
 	if (isDeep(g)) return deepLocAbility(g, i, l, what)
 	if (isReef(g)) return reefLocAbility(g, i, l, what)
+	if (isGear(g)) return gearLocAbility(g, i, l, what)
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
@@ -1747,11 +1774,12 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
 	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
 	if (g.traces) tracesMoved(g, i, from, id)
+	if (g.gear) now(g, { k: 'gearCheckAct' })
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
@@ -1820,6 +1848,11 @@ function hunters(g: Game) {
 	if (isHeath(g)) return heathMoves(g)
 	if (isDeep(g)) return deepHunters(g)
 	if (isReef(g)) return reefHunters(g)
+	if (g.gear) {
+		g.gear.chased = []
+		gearHunt(g)
+		return
+	}
 	if (isTraces(g)) return tracesHunters(g)
 	if (isEve(g)) eveBertie(g)
 	for (const e of g.enemies) {
@@ -1874,6 +1907,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isDeep(g) && deepTreachery(g, i, code, surge)) return
 	if (isReef(g) && c.type === 'enemy') return reefEnemyDrawn(g, i, code)
 	if (isReef(g) && reefTreachery(g, i, code, surge)) return
+	if (isGear(g) && c.type === 'enemy') return gearEnemyDrawn(g, i, code)
+	if (isGear(g) && gearTreachery(g, i, code)) return
 	if (isTraces(g) && (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code))) return void storyOut(g, i, code)
 	if (isTraces(g) && c.type === 'enemy') return tracesEnemyDrawn(g, i, code)
 	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
@@ -2058,36 +2093,41 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 }
 
 // ---------------------------------------------------------------- enemies attack
-function enemyAttacksFor(g: Game, idx: number, attacks?: number[]) {
+/** done: the enemies that already attacked this investigator this phase (a Massive enemy stays ready until the phase ends). */
+function enemyAttacksFor(g: Game, idx: number, attacks?: number[], done: number[] = []) {
 	const i = g.invs[idx]
 	if (isOut(i)) return
-	const enemies = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && (!attacks || attacks.includes(e.uid)))
+	const enemies = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && (!attacks || attacks.includes(e.uid)) && !done.includes(e.uid) && !vanHeld(g, e))
 	if (!enemies.length) return
 	if (enemies.length === 1) return now(g, { k: 'attack', enemy: enemies[0].uid, inv: idx, exhaust: !attacks, aoo: !!attacks })
 	g.prompt = {
 		kind: 'choose', inv: idx, title: attacks ? 'Choose the next attack of opportunity' : 'Choose which enemy attacks next',
 		options: enemies.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })),
-		then: 'enemyAttackChosen', data: attacks,
+		then: 'enemyAttackChosen', data: attacks ?? { done },
 	}
 }
 
-function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false, force = false) {
+function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false, force = false, also = false) {
 	const e = enemy(g, uid)
 	const i = g.invs[idx]
 	if (!e || isOut(i) || (!force && !engagedWith(g, e, i)) || ((exhaust || aoo) && e.exhausted)) return
+	if (vanHeld(g, e)) return say(g, `Hit Van is still bearing down on ${i.name}: it cannot attack this phase.`)
 	const c = card(e.code) as { dmg?: number; hor?: number }
-	const dmg = enemyDmg(g, e)
+	const ride = g.gear && e.code === GEAR.motorcar ? carOf(g, i) : undefined
+	// Pursuing Motorcar: +2 damage if you are not in a vehicle
+	const dmg = enemyDmg(g, e) + (g.gear && e.code === GEAR.motorcar && !ride ? 2 : 0)
 	say(g, `${nameOf(e.code)} attacks ${i.name}: ${dmg} damage, ${c.hor ?? 0} horror.`)
 	if (g.hollow) now(g, { k: 'hollowAfterAttack', enemy: uid, inv: idx })
 	// a Massive enemy attacks everyone it is engaged with, then exhausts at the end of the enemy phase
 	if (g.house && e.site) now(g, { k: 'houseAfterAttack', enemy: uid, inv: idx })
 	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
 	if (g.heath) heathAfterAttack(g, e)
-	if (g.elina || g.reef) dawsonReacts(g, i)
+	if (ride && !also) now(g, ...ride.crew.filter((x) => x !== i.idx).map((x) => ({ k: 'gearMotorcar', enemy: uid, inv: x })))
+	if (g.elina || g.reef || g.gear) dawsonReacts(g, i)
 	if (g.traces) tracesAfterAttack(g, e, i)
 	// The Final Evening: an Elusive resident slips away after it attacks (if it was ready)
 	if (g.eve && !e.exhausted && /\bElusive\b/.test(keyText(g, e.code))) now(g, { k: 'eveElusive', enemy: uid })
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef)!.massive.push(uid)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef ?? g.gear)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -2206,11 +2246,13 @@ function checkDefeat(g: Game) {
 		if (g.night) nightGone(g, i)
 		if (g.heath) heathGone(g, i)
 		if (g.reef) g.reef.aboard = g.reef.aboard.filter((x) => x !== i.idx)
+		if (g.gear) gearOut(g, i)
 	}
+	if (g.gear && active(g).length) now(g, { k: 'gearCheckAct' })
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2226,6 +2268,7 @@ function endScenario(g: Game, res: string) {
 	if (isElina(g)) res = elinaEnding(g, res)
 	if (isDeep(g)) res = deepEnding(g, res)
 	if (isReef(g)) res = reefEnding(g, res)
+	if (isGear(g)) res = gearEnding(g, res)
 	if (isTraces(g)) res = tracesEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
@@ -2234,7 +2277,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2360,13 +2403,18 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 		case 'move': {
 			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id))
 			if (!opts.length) return
+			// Horror in High Gear: no moving on your own in a car; on foot the agenda's 2 actions are part of the cost
+			if (g.gear) {
+				if (carOf(g, i)) return say(g, `${i.name} is in a car and cannot move on their own.`)
+				if (i.actions < 2) return say(g, `${i.name} needs 2 actions to move on foot.`)
+			}
 			g.prompt = {
 				kind: 'choose',
 				inv: i.idx,
 				title: `${nameOf(src)}: move to a connecting location`,
 				options: opts.map((id) => {
 					const x = loc(g, id)!
-					return { id, label: x.revealed ? nameOf(x.code) : 'Tidal Tunnel', code: x.revealed ? x.code : undefined }
+					return { id, label: x.revealed ? nameOf(x.code) : g.gear ? gearName(x) : 'Tidal Tunnel', code: x.revealed ? x.code : undefined }
 				}),
 				then: 'pickMove',
 			}
@@ -2514,6 +2562,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = reefToken(g, tok, i, hard)
 		if (v) return v
 	}
+	if (isGear(g)) {
+		const v = gearToken(g, tok, hard)
+		if (v) return v
+	}
 	if (isTraces(g)) {
 		const v = tracesToken(g, tok, i, hard)
 		if (v) return v
@@ -2591,6 +2643,7 @@ function revealToken(g: Game) {
 	else if (isElina(g)) t.after.push(...elinaTokenAfter(g, tok, t.success!, hard, i))
 	else if (isDeep(g)) t.after.push(...deepTokenAfter(g, tok, t.success!, i))
 	else if (isReef(g)) t.after.push(...reefTokenAfter(g, tok, t.success!, hard, i))
+	else if (isGear(g)) t.after.push(...gearTokenAfter(g, tok, t.success!, hard, i))
 	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
@@ -2631,7 +2684,7 @@ function testDone(g: Game) {
 		if (isRock(g)) steps.push(...rockFailed(g, t))
 		if (isHouse(g)) steps.push(...houseFailed(g, t))
 		if (isHeath(g)) steps.push(...heathFailed(g, t))
-		if (isReef(g)) steps.push(...reefFailed(g, t))
+		if (isReef(g) || isGear(g)) steps.push(...reefFailed(g, t))
 		// The Hemlock Curse: if this skill test fails, discard each card in your hand
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
@@ -2657,7 +2710,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	}
 	// Molting / Equine Hybrid: when it would take any amount of damage, reduce that amount to 1
 	if (g.night && NIGHT.reduced.includes(e.code)) n = Math.min(n, 1)
-	if (g.elina) n = wingedSoak(g, e, n, src)
+	if (g.elina || g.gear) n = wingedSoak(g, e, n, src)
 	if (g.traces && tracesHit(g, i, e, n)) return
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
@@ -2668,6 +2721,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.house && e.site) return houseLocDefeated(g, e)
 	if (g.elina && priestRises(g, e)) return
 	if (g.reef && terrorSurvives(g, e)) return
+	if (g.gear && gearTerror(g, e)) return
 	say(g, `${nameOf(e.code)} is defeated!`)
 	if (g.reef) predatorLoot(g, i, e)
 	if (g.elina && elinaDefeated(g, i, e)) return
@@ -15734,5 +15788,711 @@ function reefStep(g: Game, s: Step) {
 			return
 		case 'reefCheck':
 			return reefCheckAct(g)
+	}
+}
+
+// ================================================================ Horror in High Gear (The Innsmouth Conspiracy, Scenario V)
+// A car chase by night from Innsmouth to Falcon Point. The road is built as you drive: columns of facedown Old Innsmouth
+// Road locations, left (rear) to right (front); every location connects to the whole column behind and ahead of it, never
+// within its own column. Two cars (running or stopped) carry the investigators; each running car must move at the end of
+// the investigation phase. Every enemy hunts. Everyone at Falcon Point Approach → R1.
+export const GEAR = {
+	scenario: '07198',
+	agendaV1: '07199',
+	terror: '07199b',
+	agendaV2: '07200',
+	agenda2: '07201',
+	act: '07202',
+	falcon: '07203',
+	dimA: '07204a',
+	dimB: '07204b',
+	dimC: '07204c',
+	cliffA: '07205a',
+	cliffB: '07205b',
+	forkA: '07206a',
+	forkB: '07206b',
+	crossA: '07207a',
+	crossB: '07207b',
+	turnA: '07208a',
+	turnB: '07208b',
+	turnC: '07208c',
+	desolateA: '07209a',
+	desolateB: '07209b',
+	longWay: '07210',
+	dawsonCar: '07211a',
+	harperCar: '07212a',
+	motorcar: '07213',
+	van: '07214',
+	assassin: '07215',
+	bumpy: '07216',
+	blind: '07217',
+	eyes: '07218',
+	catching: '07219',
+	winged: '07094',
+	fog: '07095',
+	malfunction: '07099',
+	evils: '01166',
+}
+export const isGear = (g: Game) => g.scenario === 'horror_in_high_gear'
+const GEAR_SETS = ['horror_in_high_gear', 'fog_over_innsmouth', 'malfunction', 'shattered_memories', 'ancient_evils']
+/** The 14 Old Innsmouth Road locations of the Road deck besides Falcon Point Approach (the 6 Long Way Around are set aside). */
+export const GEAR_ROADS = [GEAR.dimA, GEAR.dimB, GEAR.dimC, GEAR.cliffA, GEAR.cliffB, GEAR.forkA, GEAR.forkB, GEAR.crossA, GEAR.crossB, GEAR.turnA, GEAR.turnB, GEAR.turnC, GEAR.desolateA, GEAR.desolateB]
+/** What a vehicle leaving costs: clues for each investigator in it, and what each missing clue does. */
+export const GEAR_LEAVE: Record<string, { per: number; dmg?: number; hor?: number; cliff?: true; desolate?: true }> = {
+	[GEAR.dimA]: { per: 1, hor: 2 },
+	[GEAR.dimB]: { per: 2, hor: 1 },
+	[GEAR.dimC]: { per: 2, hor: 2 },
+	[GEAR.cliffA]: { per: 2, cliff: true },
+	[GEAR.cliffB]: { per: 2, cliff: true },
+	[GEAR.turnA]: { per: 1, dmg: 2 },
+	[GEAR.turnB]: { per: 2, dmg: 1 },
+	[GEAR.turnC]: { per: 2, dmg: 2 },
+	[GEAR.desolateA]: { per: 2, desolate: true },
+	[GEAR.desolateB]: { per: 1, desolate: true },
+}
+/** The picture / text of a car as it is now: the a side is running, the b side stopped. */
+export const carCode = (c: Car) => (c.running ? c.code : c.code.replace('a', 'b'))
+export const carName = (c: Car) => nameOf(c.code)
+/** The car this investigator is in, if any. */
+export const carOf = (g: Game, i: Investigator) => g.gear?.cars.find((c) => c.crew.includes(i.idx))
+const roadX = (code: string) => Number(ENC[code]?.text?.match(/^Road (\d)\./)?.[1] ?? 0)
+/** The name a road location shows (Old Innsmouth Road while it is facedown). */
+export const gearName = (l: Location) => (l.revealed ? nameOf(l.code) : ((card(l.code) as { backName?: string }).backName ?? nameOf(l.code)))
+
+/** Each location is connected to each location in the column behind and the column ahead of it (the guide's rule; the
+ * cards print no connection symbols). */
+function gearConnected(g: Game, l: Location): string[] {
+	return [...g.locs.filter((o) => o.x === l.x + 1), ...g.locs.filter((o) => o.x === l.x - 1)].map((o) => o.id)
+}
+/** Actions to move on foot: 1, plus the agenda's 2 (null: in a vehicle you can't move on your own). */
+export function gearMoveCost(g: Game, i: Investigator, to: string): number | null {
+	if (!i.loc || !connected(g, i.loc).includes(to) || carOf(g, i)) return null
+	return 3
+}
+/** Put a new column of locations into play ahead of column x; a column is centred on the road. */
+function gearColumn(g: Game, x: number, codes: string[]) {
+	shuffle(codes, rng(g)).forEach((code, k) => addLoc(g, code, x, k - (codes.length - 1) / 2))
+}
+/** Road X: when a location is revealed with nothing ahead of it, X new locations go in front of it — the top card of the
+ * Road deck, the rest set-aside Long Ways Around, shuffled together. */
+function gearRevealed(g: Game, l: Location) {
+	const r = g.gear!
+	const x = roadX(l.code)
+	if (!x || g.locs.some((o) => o.x > l.x)) return
+	const codes = r.road.splice(0, 1)
+	while (codes.length < x && r.longWay > 0) {
+		codes.push(GEAR.longWay)
+		r.longWay--
+	}
+	if (!codes.length) return
+	gearColumn(g, l.x + 1, codes)
+	say(g, codes.length > 1 ? `The road splits: ${codes.length} ways ahead.` : 'The road goes on into the dark.')
+}
+
+function setupGear(g: Game, s: Setup) {
+	const flags = s.tic?.flags ?? []
+	const roads = shuffle([...GEAR_ROADS], rng(g))
+	const bottom = shuffle([GEAR.falcon, ...roads.splice(0, 2)], rng(g))
+	const road = [...roads, ...bottom]
+	const r: GearState = {
+		road,
+		longWay: ENC[GEAR.longWay]?.qty ?? 6,
+		cars: [],
+		agenda1: flags.includes('terror_of_devil_reef_is_dead') ? 'v2' : 'v1',
+		peeked: [],
+		fog: 0,
+		chased: [],
+		stalled: [],
+		massive: [],
+		used: [],
+	}
+	g.gear = r
+	g.keysAside = { up: [], down: [] }
+	for (const t of s.tic?.added ?? []) g.bag.push(t)
+	// three facedown locations in a straight line, rear to front; everyone begins at the front one
+	for (let x = 0; x < 3; x++) addLoc(g, r.road.shift()!, x, 0)
+	for (const i of g.invs) i.loc = locAt(g, 2, 0)!.id
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!GEAR_SETS.includes(c.set) || !['enemy', 'treachery'].includes(c.type) || c.code === GEAR.terror) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		i.damage = s.trauma?.[k]?.physical ?? 0
+		i.horror = s.trauma?.[k]?.mental ?? 0
+		drawOpening(g, i)
+	})
+	say(g, 'The old dirt road out of Innsmouth. Headlights in the mirror.')
+	g.steps = []
+	for (const i of g.invs) later(g, { k: 'gearChoose', inv: i.idx })
+	later(g, { k: 'gearDrivers' }, { k: 'gearBegin' })
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- the cars
+const gearLook = (g: Game, l: Location) => g.locs.filter((o) => o.x > l.x && !o.revealed)
+const cluesAt = (g: Game, id: string) => active(g).filter((x) => x.loc === id).reduce((n, x) => n + x.clues, 0)
+/** Spend up to n clues as a group from the investigators at a location (first this one); returns how many were missing. */
+function gearSpend(g: Game, id: string, n: number, first?: number) {
+	for (const x of active(g).filter((x) => x.loc === id).sort((a, b) => Number(b.idx === first) - Number(a.idx === first))) {
+		const k = Math.min(n, x.clues)
+		x.clues -= k
+		n -= k
+	}
+	return n
+}
+/** A vehicle in Long Way Around cannot leave until the end of the next round. */
+export const carStuck = (g: Game, c: Car) => c.stuck != null && g.round <= c.stuck
+function gearLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typeof locAbilities> {
+	const r = g.gear!
+	const out: ReturnType<typeof locAbilities> = []
+	const mine = carOf(g, i)
+	if (mine && mine.driver === i.idx && !mine.malfunction) {
+		if (mine.running) {
+			if (!r.used.includes(`drive:${mine.code}@round`) && !carStuck(g, mine)) out.push({ what: 'drive', label: 'Drive on: draw an encounter card, then move the car', action: true, code: carCode(mine) })
+			out.push({ what: 'stop', label: 'Stop the car', action: true, code: mine.code.replace('a', 'b') })
+		} else out.push({ what: 'start', label: 'Start the engine', action: true, code: mine.code })
+	}
+	if (!i.used.includes('board@round')) {
+		if (mine && !mine.running) out.push({ what: 'leave', label: `Get out of ${carName(mine)}`, action: false, code: carCode(mine) })
+		if (!mine) for (const c of r.cars) if (c.loc === l.id && !c.running && c.crew.length < 2) out.push({ what: `board:${c.code}`, label: `Get into ${carName(c)}`, action: false, code: carCode(c) })
+	}
+	for (const c of r.cars) if (c.loc === l.id && c.malfunction) out.push({ what: `fix:${c.code}`, label: `Malfunction: repair ${carName(c)} (Intellect 3)`, action: true, code: GEAR.malfunction })
+	if ((l.code === GEAR.forkA || l.code === GEAR.forkB || l.code === GEAR.crossA || l.code === GEAR.crossB) && cluesAt(g, l.id) >= players(g) && gearLook(g, l).some((o) => !r.peeked.includes(o.id)))
+		out.push({ what: 'look', label: `Spend ${players(g)} clue${players(g) > 1 ? 's' : ''}: look at a location ahead`, action: false, code: l.code })
+	return out
+}
+function gearLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const r = g.gear!
+	const mine = carOf(g, i)
+	const [verb, code] = what.split(':')
+	const c = r.cars.find((x) => x.code === code)
+	switch (verb) {
+		case 'drive':
+			if (!mine) return
+			r.used.push(`drive:${mine.code}@round`)
+			say(g, `${i.name} steps on the gas.`)
+			now(g, { k: 'gearMove', code: mine.code })
+			return drawEncounter(g, i)
+		case 'stop':
+		case 'start':
+			if (!mine) return
+			mine.running = verb === 'start'
+			return say(g, mine.running ? `${i.name} starts ${carName(mine)}.` : `${i.name} stops ${carName(mine)}.`)
+		case 'leave':
+			if (!mine) return
+			i.used.push('board@round')
+			say(g, `${i.name} gets out of ${carName(mine)}.`)
+			return gearOut(g, i)
+		case 'board':
+			if (!c || c.running || c.crew.length > 1) return
+			i.used.push('board@round')
+			c.crew.push(i.idx)
+			if (c.driver == null) c.driver = i.idx
+			return say(g, `${i.name} gets into ${carName(c)}${c.driver === i.idx ? ' and takes the wheel' : ''}.`)
+		case 'fix':
+			return now(g, testStep(g, i, 'i', 3, 'other', 'Malfunction', { onWin: [{ k: 'gearFixed', code }] }))
+		case 'look': {
+			gearSpend(g, l.id, players(g), i.idx)
+			g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(l.code)}: look at the revealed side of which location ahead?`, options: gearLook(g, l).filter((o) => !r.peeked.includes(o.id)).map((o) => ({ id: o.id, label: 'Old Innsmouth Road', code: o.code, back: true })), then: 'gearPeek' }
+		}
+	}
+}
+/** An investigator is no longer in their car (they got out, or were defeated): someone else in it takes the wheel. */
+function gearOut(g: Game, i: Investigator) {
+	const c = carOf(g, i)
+	if (!c) return
+	c.crew = c.crew.filter((x) => x !== i.idx)
+	if (c.driver !== i.idx) return
+	c.driver = c.crew[0] ?? null
+	if (c.driver != null) say(g, `${g.invs[c.driver].name} takes the wheel of ${carName(c)}.`)
+}
+/** Forced – when a vehicle leaves this location (once per game for each vehicle). */
+function gearLeaving(g: Game, c: Car) {
+	const l = loc(g, c.loc)!
+	const t = GEAR_LEAVE[l.code]
+	const crew = c.crew.length
+	if (!t || !l.revealed || !crew || c.paid.includes(l.id)) return
+	c.paid.push(l.id)
+	const need = t.per * crew
+	const name = nameOf(l.code)
+	if (t.desolate) {
+		if (cluesAt(g, l.id) >= need) {
+			gearSpend(g, l.id, need, c.driver ?? undefined)
+			return say(g, `${name}: ${need} clue${need > 1 ? 's' : ''} spent to slip by unseen.`)
+		}
+		say(g, `${name}: something was waiting for you here.`)
+		const code = gearUntil(g, isVehicleEnemy)
+		if (code) gearSpawn(g, code, l.id)
+		return
+	}
+	const missing = gearSpend(g, l.id, need, c.driver ?? undefined)
+	say(g, `${name}: ${need - missing} of ${need} clue${need > 1 ? 's' : ''} spent${missing ? `, ${missing} short` : ''}.`)
+	if (!missing) return
+	if (!t.cliff) return now(g, { k: 'gearHurt', code: c.code, n: missing, of: missing, dmg: t.dmg ?? 0, hor: t.hor ?? 0, src: name })
+	const d = g.invs[c.driver!]
+	g.prompt = {
+		kind: 'choose', inv: d.idx, title: `Cliffside Road: ${d.name} must keep ${carName(c)} on the road`,
+		text: `${missing} clue${missing > 1 ? 's' : ''} short. Test Willpower or Agility (${missing}). If you fail, the car goes over the edge: it is removed from the game and everyone in it takes 10 damage.`,
+		options: (['w', 'a'] as Skill[]).map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, d, x)}) vs ${missing}` })),
+		then: 'gearCliff', data: { code: c.code, x: missing },
+	}
+}
+
+// ---------------------------------------------------------------- enemies
+const isVehicleEnemy = (code: string) => ENC[code]?.type === 'enemy' && hasTrait(code, 'vehicle')
+/** Discard cards from the top of the encounter deck until one matches; it leaves the deck (the discard pile is shuffled
+ * back in once if the deck runs out). */
+function gearUntil(g: Game, ok: (code: string) => boolean): string | null {
+	for (let pass = 0; pass < 2; pass++) {
+		while (g.encDeck.length) {
+			const code = g.encDeck.shift()!
+			if (ok(code)) return code
+			g.encDiscard.push(code)
+		}
+		g.encDeck = shuffle(g.encDiscard, rng(g))
+		g.encDiscard = []
+	}
+	return null
+}
+function gearSpawn(g: Game, code: string, at: string) {
+	g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] })
+	say(g, `${nameOf(code)} appears at ${gearName(loc(g, at)!)}.`)
+	engageAll(g)
+}
+/** Spawn – Rearmost location (the lead investigator chooses between several in the same column). */
+function gearSpawnRear(g: Game, code: string) {
+	const x = Math.min(...g.locs.map((l) => l.x))
+	const rear = g.locs.filter((l) => l.x === x)
+	if (rear.length === 1) return gearSpawn(g, code, rear[0].id)
+	g.prompt = { kind: 'choose', inv: g.lead, title: `${nameOf(code)} spawns at the rearmost location: which one?`, options: rear.map((l) => ({ id: l.id, label: gearName(l), code: l.code, back: !l.revealed })), then: 'gearSpawnAt', data: code }
+}
+/** Pedal to the Metal: each enemy gains hunter. Resolves it on every enemy in play; returns how many moved. */
+function gearHunt(g: Game): number {
+	const r = g.gear!
+	const hunt = (e: Enemy) => {
+		if (e.engaged != null || e.exhausted || !e.loc) return false
+		const d = distances(g, e.loc)
+		const prefer = active(g).filter((i) => i.loc && d[i.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!] || Number(b.idx === g.lead) - Number(a.idx === g.lead))[0]
+		if (!prefer || !d[prefer.loc!]) return false
+		const back = distances(g, prefer.loc!)
+		const step = connected(g, e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (!step) return false
+		e.loc = step
+		if (!r.chased.includes(e.uid)) r.chased.push(e.uid)
+		say(g, `${nameOf(e.code)} hunts toward ${prefer.name}.`)
+		engageAll(g)
+		return true
+	}
+	let moved = 0
+	for (const e of [...g.enemies]) {
+		if (!hunt(e)) continue
+		moved++
+		// Hybrid Assassin: after it moves this way, if it is unengaged, again (once per round)
+		const again = `assassin:${e.uid}@round`
+		if (e.code === GEAR.assassin && e.engaged == null && !r.used.includes(again)) {
+			r.used.push(again)
+			hunt(e)
+		}
+	}
+	engageAll(g)
+	return moved
+}
+/** Hit Van cannot attack during the phase it moved by its hunter keyword. */
+const vanHeld = (g: Game, e: Enemy) => !!g.gear && e.code === GEAR.van && g.gear.chased.includes(e.uid)
+/** The Terror of Devil Reef (v. I): when it would be defeated, it heals, exhausts and cannot ready this round. */
+function gearTerror(g: Game, e: Enemy) {
+	if (e.code !== GEAR.terror) return false
+	e.damage = 0
+	e.exhausted = true
+	if (!g.gear!.stalled.includes(e.uid)) g.gear!.stalled.push(e.uid)
+	say(g, 'The Terror of Devil Reef reels and falls behind — it will not rise again this round.')
+	return true
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function gearToken(g: Game, tok: string, hard: boolean): { v: number; note: string } | null {
+	const n = g.gear!.road.length
+	switch (tok) {
+		case 'skull':
+			return { v: (n <= 6 ? -3 : -1) - (hard ? 1 : 0), note: `${n} location${n === 1 ? '' : 's'} left in the Road deck${n <= 6 ? ' (6 or fewer)' : ''}.` }
+		case 'cultist':
+			return { v: hard ? -2 : -1, note: 'For each point you fail by, an investigator in your vehicle places 1 of their clues on your location.' }
+		case 'tablet':
+			return { v: hard ? -3 : -2, note: 'For each point you fail by, an investigator in your vehicle loses 1 resource.' }
+		case 'elder_thing':
+			return { v: -4, note: `${hard ? 'Resolve' : 'If you fail, resolve'} the hunter keyword on each enemy in play.` }
+	}
+	return null
+}
+function gearTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	const c = carOf(g, i)
+	const by = g.test!.by ?? 1
+	if (tok === 'elder_thing' && (hard || !success)) return [{ k: 'gearHuntNow' }]
+	if (success || !c) return []
+	if (tok === 'cultist') return [{ k: 'gearLose', code: c.code, n: by, what: 'clue' }]
+	if (tok === 'tablet') return [{ k: 'gearLose', code: c.code, n: by, what: 'resource' }]
+	return []
+}
+
+// ---------------------------------------------------------------- encounter cards
+function gearEnemyDrawn(g: Game, i: Investigator, code: string) {
+	if (code === GEAR.motorcar || code === GEAR.van) return gearSpawnRear(g, code)
+	spawnEngaged(g, code, i)
+}
+function gearTreachery(g: Game, i: Investigator, code: string): boolean {
+	const r = g.gear!
+	const name = nameOf(code)
+	const c = carOf(g, i)
+	switch (code) {
+		case GEAR.bumpy:
+		case GEAR.blind: {
+			g.encDiscard.push(code)
+			const s: Skill = code === GEAR.bumpy ? 'a' : 'w'
+			const hurt = (inv: number, n: number): Step => ({ k: 'damage', inv, dmg: s === 'a' ? n : 0, hor: s === 'w' ? n : 0, direct: false, src: name })
+			if (!c) now(g, testStep(g, i, s, 5, 'treachery', name, { onFail: [hurt(i.idx, 3)] }))
+			else now(g, testStep(g, g.invs[c.driver!], s, 3, 'treachery', name, { onFail: c.crew.map((x) => hurt(x, 2)) }))
+			return true
+		}
+		case GEAR.eyes:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 4, 'treachery', name, { onFail: [{ k: 'gearEyesAll', inv: i.idx }] }))
+			return true
+		case GEAR.catching:
+			g.encDiscard.push(code)
+			if (!gearHunt(g)) {
+				say(g, 'No one was close enough to move: another car joins the chase.')
+				const v = gearUntil(g, isVehicleEnemy)
+				if (v) gearSpawnRear(g, v)
+			}
+			return true
+		case GEAR.fog:
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onWin: [{ k: 'gearFogAsk', inv: i.idx }], onFail: [{ k: 'gearFogIn' }, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: name }] }))
+			return true
+		case GEAR.malfunction: {
+			const d = distances(g, i.loc!)
+			const near = Math.min(...r.cars.map((x) => d[x.loc] ?? 99))
+			const cars = r.cars.filter((x) => (d[x.loc] ?? 99) === near)
+			if (!cars.length) {
+				g.encDiscard.push(code)
+				say(g, 'Malfunction: there is no vehicle left to break.')
+			} else if (cars.length === 1) now(g, { k: 'gearBreak', choice: cars[0].code })
+			else g.prompt = { kind: 'choose', inv: g.lead, title: 'Malfunction: attach it to which of the nearest vehicles?', options: cars.map((x) => ({ id: x.code, label: carName(x), code: carCode(x) })), then: 'gearBreak' }
+			return true
+		}
+		case GEAR.evils:
+			g.encDiscard.push(code)
+			g.agenda.doom++
+			say(g, '1 doom is placed on the agenda.')
+			now(g, { k: 'checkDoom' })
+			return true
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- agenda, act, ending
+function gearAgenda(g: Game) {
+	const r = g.gear!
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) for (const c of [...i.play, ...i.threat]) c.doom = 0
+	if (g.agenda.stage === 1) {
+		g.agenda.stage = 2
+		if (r.agenda1 === 'v1') {
+			say(g, 'The agenda advances: The Terror of Devil Reef has followed you inland.')
+			notice(g, { kind: 'notice', style: 'card', title: 'The Terror of Devil Reef', code: GEAR.terror, text: card(GEAR.terror).text })
+			return gearSpawnRear(g, GEAR.terror)
+		}
+		// Just Our Luck
+		const a = ENC[GEAR.agendaV2]
+		say(g, `The agenda advances: ${a.backName}. The engines sputter out.`)
+		notice(g, { kind: 'notice', style: 'agenda', title: a.backName!, code: a.code, back: true, text: a.back })
+		for (const c of r.cars) c.running = false
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard], rng(g))
+		g.encDiscard = []
+		if (players(g) >= 3) {
+			const code = gearUntil(g, (x) => isVehicleEnemy(x) || x === GEAR.malfunction)
+			if (code) now(g, { k: 'revealEnc', inv: g.lead, code })
+		}
+		return
+	}
+	// Out of Gas: each investigator is defeated and suffers 1 physical trauma
+	const a = ENC[GEAR.agenda2]
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName!, code: a.code, back: true, text: a.back })
+	for (const i of active(g)) {
+		i.defeated = true
+		i.physical++
+		say(g, `${i.name} is defeated and suffers 1 physical trauma.`)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: 'no_resolution' })
+}
+/** Falcon Point Approach — Objective: if each undefeated investigator is here, advance (→R1). */
+function gearCheckAct(g: Game) {
+	if (g.over || g.act.stage !== 1) return
+	const here = active(g)
+	const fp = g.locs.find((l) => l.code === GEAR.falcon)
+	if (!fp?.revealed || !here.length || !here.every((i) => i.loc === fp.id)) return
+	g.act.stage = 2
+	const a = ENC[GEAR.act]
+	say(g, `The act advances: ${a.backName}`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName!, code: a.code, back: true, text: a.backFlavor })
+	g.steps = []
+	g.test = null
+	later(g, { k: 'end', res: 'R1' })
+}
+/** The agenda's Forced, at the end of the round: the empty road behind you is gone. From the rear: each location with no
+ * vehicle, enemy or investigator, up to the column right behind the rearmost investigator. A Long Way Around goes back to
+ * the set-aside ones; a revealed Victory location without clues goes to the victory display. */
+function gearRoadFades(g: Game) {
+	const r = g.gear!
+	const rearInv = Math.min(...active(g).map((i) => loc(g, i.loc)!.x))
+	for (const x of [...new Set(g.locs.map((l) => l.x))].sort((a, b) => a - b)) {
+		if (x >= rearInv - 1) return
+		const col = g.locs.filter((l) => l.x === x)
+		// Falcon Point Approach is the way out: it never leaves play
+		const busy = (l: Location) => l.code === GEAR.falcon || r.cars.some((c) => c.loc === l.id) || g.enemies.some((e) => e.loc === l.id) || active(g).some((i) => i.loc === l.id)
+		for (const l of col.filter((l) => !busy(l))) {
+			g.locs = g.locs.filter((o) => o !== l)
+			if (l.code === GEAR.longWay) r.longWay++
+			const won = l.revealed && !l.clues && !!ENC[l.code]?.victory
+			if (won) g.victory.push(l.code)
+			say(g, `${gearName(l)} falls away behind you${won ? ' (victory display)' : ''}.`)
+		}
+		if (col.some(busy)) return
+	}
+}
+function gearEnding(g: Game, res: string) {
+	const ok = res === 'R1'
+	g.over = {
+		resolution: ok ? 'R1' : 'no_resolution', xp: 0, trauma: {}, bonusXp: 0, chain: [ok ? 'R1' : 'no_resolution'],
+		log: [`The investigators reached Falcon Point ${ok ? 'before' : 'after'} sunrise.`, `#reached_falcon_point_${ok ? 'before' : 'after'}_sunrise`],
+	}
+	return g.over.resolution
+}
+
+// ---------------------------------------------------------------- steps
+function gearStep(g: Game, s: Step) {
+	const r = g.gear!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const car = (code: string) => r.cars.find((c) => c.code === code)
+	switch (s.k) {
+		case 'gearChoose': {
+			// 3–4 investigators fill both cars; no more than two in each
+			const seats = (code: string) => car(code)?.crew.length ?? 0
+			g.prompt = {
+				kind: 'choose', inv: i!.idx, title: `${i!.name}: which car do you board?`, text: 'Two investigators at most in each car. A car nobody boards stays behind.',
+				options: [GEAR.harperCar, GEAR.dawsonCar].map((code) => ({ id: code, label: `${nameOf(code)}${seats(code) ? ` (with ${car(code)!.crew.map((x) => g.invs[x].name).join(', ')})` : ''}`, code, disabled: seats(code) >= 2 })),
+				then: 'gearBoard',
+			}
+			return
+		}
+		case 'gearBoard': {
+			let c = car(s.choice)
+			if (!c) r.cars.push((c = { code: s.choice, loc: i!.loc!, running: true, crew: [], driver: null, malfunction: 0, paid: [] }))
+			c.crew.push(i!.idx)
+			return say(g, `${i!.name} gets into ${carName(c)}.`)
+		}
+		case 'gearDrivers': {
+			const c = r.cars.find((x) => x.driver == null)
+			if (!c) return
+			now(g, { k: 'gearDrivers' })
+			if (c.crew.length === 1) {
+				c.driver = c.crew[0]
+				return
+			}
+			g.prompt = { kind: 'choose', inv: c.crew[0], title: `${carName(c)}: who drives?`, options: c.crew.map((x) => ({ id: String(x), label: g.invs[x].name, code: g.invs[x].code })), then: 'gearDriver', data: c.code }
+			return
+		}
+		case 'gearDriver':
+			car(s.data)!.driver = Number(s.choice)
+			return say(g, `${g.invs[Number(s.choice)].name} takes the wheel of ${nameOf(s.data)}.`)
+		case 'gearBegin': {
+			// the front location is revealed (its Road X builds the road ahead); the pursuers start at the rear
+			revealLocation(g, locAt(g, 2, 0)!.id)
+			const n = players(g) === 1 ? 0 : players(g) === 4 ? 2 : 1
+			for (let k = 0; k < n; k++) {
+				const at = g.encDeck.map((c, x) => (isVehicleEnemy(c) ? x : -1)).filter((x) => x >= 0)
+				gearSpawn(g, g.encDeck.splice(at[pick(at.length, rng(g))], 1)[0], locAt(g, 0, 0)!.id)
+			}
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			return
+		}
+		case 'gearInvEnds':
+			// Pedal to the Metal, Forced: each running vehicle must move to a connecting Road location of the driver's choice
+			return now(g, ...r.cars.filter((c) => c.running).map((c) => ({ k: 'gearMove', code: c.code })))
+		case 'gearMove': {
+			const c = car(s.code)
+			if (!c || c.driver == null) return
+			if (carStuck(g, c)) return say(g, `${carName(c)} is still on the Long Way Around.`)
+			const opts = connected(g, c.loc)
+			if (!opts.length) return
+			if (opts.length === 1) return now(g, { k: 'gearTo', choice: opts[0], data: c.code })
+			const x = loc(g, c.loc)!.x
+			g.prompt = { kind: 'choose', inv: c.driver, title: `${carName(c)}: drive where?`, options: opts.map((id) => ({ id, label: `${gearName(loc(g, id)!)} (${loc(g, id)!.x > x ? 'ahead' : 'back'})`, code: loc(g, id)!.code, back: !loc(g, id)!.revealed })), then: 'gearTo', data: c.code }
+			return
+		}
+		case 'gearTo': {
+			const c = car(s.data)
+			if (!c) return
+			now(g, { k: 'gearArrive', code: c.code, loc: s.choice })
+			return gearLeaving(g, c)
+		}
+		case 'gearArrive': {
+			const c = car(s.code)
+			const to = loc(g, s.loc)
+			if (!c || !to || !c.crew.length) return
+			c.loc = to.id
+			say(g, `${carName(c)} drives to ${gearName(to)}.`)
+			now(g, { k: 'gearEntered', code: c.code })
+			for (const x of c.crew) moveTo(g, g.invs[x], to.id)
+			return
+		}
+		case 'gearEntered': {
+			const c = car(s.code)
+			if (!c || loc(g, c.loc)?.code !== GEAR.longWay) return
+			c.stuck = g.round + 1
+			g.agenda.doom++
+			say(g, `Long Way Around: 1 doom on the agenda, and ${carName(c)} cannot leave until the end of the next round.`)
+			return now(g, { k: 'checkDoom' })
+		}
+		case 'gearCheckAct':
+			return gearCheckAct(g)
+		case 'gearCliff': {
+			const c = car(s.data.code)
+			if (!c || c.driver == null) return
+			return now(g, testStep(g, g.invs[c.driver], s.choice as Skill, s.data.x, 'other', 'Cliffside Road', { onFail: [{ k: 'gearCrash', code: c.code }] }))
+		}
+		case 'gearCrash': {
+			const c = car(s.code)
+			if (!c) return
+			r.cars = r.cars.filter((x) => x !== c)
+			for (let k = 0; k < c.malfunction; k++) g.encDiscard.push(GEAR.malfunction)
+			say(g, `${carName(c)} goes over the edge!`)
+			return now(g, ...c.crew.map((x) => ({ k: 'damage', inv: x, dmg: 10, hor: 0, direct: false, src: 'Cliffside Road' })))
+		}
+		case 'gearHurt': {
+			// for each clue they could not spend, an investigator in that vehicle takes the hurt (their choice who)
+			const c = car(s.code)
+			const crew = c?.crew.filter((x) => !isOut(g.invs[x])) ?? []
+			if (!crew.length || s.n < 1) return
+			const hit = (x: number): Step => ({ k: 'damage', inv: x, dmg: s.dmg, hor: s.hor, direct: false, src: s.src })
+			const what = s.dmg ? `${s.dmg} damage` : `${s.hor} horror`
+			if (crew.length === 1) return now(g, hit(crew[0]), { ...s, n: s.n - 1 })
+			g.prompt = { kind: 'choose', inv: c!.driver!, title: `${s.src}: who takes ${what}?${s.of > 1 ? ` (${s.of - s.n + 1} of ${s.of})` : ''}`, options: crew.map((x) => ({ id: String(x), label: g.invs[x].name, code: g.invs[x].code })), then: 'gearHurtPick', data: s }
+			return
+		}
+		case 'gearHurtPick':
+			return now(g, { k: 'damage', inv: Number(s.choice), dmg: s.data.dmg, hor: s.data.hor, direct: false, src: s.data.src }, { ...s.data, n: s.data.n - 1 })
+		case 'gearLose': {
+			// cultist / tablet: for each point failed by, someone in the vehicle drops a clue / loses a resource
+			const c = car(s.code)
+			const clue = s.what === 'clue'
+			const can = c?.crew.filter((x) => !isOut(g.invs[x]) && (clue ? g.invs[x].clues : g.invs[x].resources) > 0) ?? []
+			if (!can.length || s.n < 1) return
+			if (can.length === 1) return now(g, { k: 'gearLosePick', choice: String(can[0]), data: s })
+			g.prompt = { kind: 'choose', inv: c!.driver!, title: clue ? `Who places 1 of their clues on your location? (${s.n} to go)` : `Who loses 1 resource? (${s.n} to go)`, options: can.map((x) => ({ id: String(x), label: `${g.invs[x].name} (${clue ? g.invs[x].clues : g.invs[x].resources})`, code: g.invs[x].code })), then: 'gearLosePick', data: s }
+			return
+		}
+		case 'gearLosePick': {
+			const x = g.invs[Number(s.choice)]
+			if (s.data.what === 'clue') {
+				x.clues--
+				loc(g, x.loc)!.clues++
+				say(g, `${x.name} drops 1 clue on their location.`)
+			} else {
+				x.resources--
+				say(g, `${x.name} loses 1 resource.`)
+			}
+			return now(g, { ...s.data, n: s.data.n - 1 })
+		}
+		case 'gearHuntNow':
+			gearHunt(g)
+			return
+		case 'gearSpawnAt':
+			return gearSpawn(g, s.data, s.choice)
+		case 'gearMotorcar': {
+			// Pursuing Motorcar: it attacks each other investigator in that vehicle, as well
+			const e = enemy(g, s.enemy)
+			if (!e || !i || isOut(i)) return
+			return attack(g, e.uid, i.idx, false, false, true, true)
+		}
+		case 'gearPeek': {
+			const l = loc(g, s.choice)
+			if (!l) return
+			r.peeked.push(l.id)
+			say(g, `${i?.name} makes out the road ahead.`)
+			return notice(g, { kind: 'notice', style: 'location', title: nameOf(l.code), code: l.code, text: card(l.code).text })
+		}
+		case 'gearBreak': {
+			const c = car(s.choice)
+			if (!c) return
+			c.malfunction++
+			return say(g, `Malfunction: ${carName(c)}’s ➤ abilities cannot be used until it is repaired.`)
+		}
+		case 'gearFixed': {
+			const c = car(s.code)
+			if (!c?.malfunction) return
+			c.malfunction--
+			g.encDiscard.push(GEAR.malfunction)
+			return say(g, `${carName(c)} is repaired: Malfunction is discarded.`)
+		}
+		case 'gearFogIn':
+			r.fog++
+			return say(g, 'Fog over Innsmouth rolls in next to the agenda: each location gets +1 shroud.')
+		case 'gearFogAsk':
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Fog over Innsmouth: either', options: [{ id: 'hurt', label: 'Take 1 horror' }, { id: 'play', label: 'Put it into play next to the agenda (+1 shroud everywhere)', code: GEAR.fog }], then: 'gearFogPick' }
+			return
+		case 'gearFogPick':
+			if (s.choice === 'play') return now(g, { k: 'gearFogIn' })
+			g.encDiscard.push(GEAR.fog)
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 1, direct: false, src: 'Fog over Innsmouth' })
+		case 'gearEyesAll': {
+			const by = g.test?.by ?? 1
+			const others = carOf(g, i!)?.crew.filter((x) => x !== i!.idx) ?? []
+			return now(g, ...[i!.idx, ...others].map((x) => ({ k: 'gearEyes', inv: x, n: by })))
+		}
+		case 'gearEyes': {
+			if (!i || isOut(i)) return
+			const assets = i.play.filter((c) => !PCARDS[c.code]?.permanent)
+			const cards = Math.min(s.n, i.hand.length)
+			const hand: Step = { k: 'gearEyesPick', inv: i.idx, choice: 'hand', data: cards }
+			if (!assets.length) return cards ? now(g, hand) : say(g, `Eyes in the Trees: ${i.name} has nothing to lose.`)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `Eyes in the Trees: ${i.name} must discard an asset${cards ? `, or ${cards} card${cards > 1 ? 's' : ''} from hand` : ''}`,
+				options: [...assets.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), ...(cards ? [{ id: 'hand', label: `Discard ${cards} card${cards > 1 ? 's' : ''} from hand` }] : [])],
+				then: 'gearEyesPick', data: cards,
+			}
+			return
+		}
+		case 'gearEyesPick': {
+			if (!i) return
+			if (s.choice === 'hand') {
+				g.prompt = { kind: 'pickHand', inv: i.idx, title: `Eyes in the Trees: discard ${s.data} card${s.data > 1 ? 's' : ''}`, count: s.data, then: 'discardPicked' }
+				return
+			}
+			const c = i.play.find((x) => x.uid === Number(s.choice))
+			if (c) (discardInPlay(g, i, c), say(g, `${i.name} discards ${nameOf(c.code)}.`))
+			return
+		}
+		case 'gearEnemyEnds':
+			for (const uid of r.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			r.massive = []
+			return
+		case 'gearRoundEnds':
+			if (r.fog) {
+				r.fog--
+				g.encDiscard.push(GEAR.fog)
+				say(g, 'One Fog over Innsmouth lifts.')
+			}
+			r.used = r.used.filter((u) => !u.endsWith('@round'))
+			return gearRoadFades(g)
 	}
 }

@@ -155,6 +155,14 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   Malfunction, Lloigor and the Agents of Hydra…), the chaos tokens, resigning together at Churning Waters, and a
   campaign log that remembers where the three keys ended up. Open-sea sounds: the swell under the hull, gulls, the
   old engine coughing to life, splashes, and something croaking back from under the water.
+- **Scenario V: Horror in High Gear**, fully automated: a car chase by night from Innsmouth to Falcon Point. Choose who
+  rides in Elina Harper's Car and Thomas Dawson's Car and who drives; the road is laid out ahead of you as you go, forks,
+  crossroads and Long Ways Around included, and falls away behind you. Drive on, stop the engine to look for clues, start
+  it again, get out and walk: every road takes its toll as you leave (horror, damage, a cliff edge, an ambush). Tap the
+  road to steer. Everything hunts: motorcars, vans, assassins, and The Terror of Devil Reef if you left it alive. Every
+  encounter card, Malfunctions, the chaos tokens, both endings (before or after sunrise) and the campaign log. The road
+  runs left to right, or up the screen when you hold the phone upright. Its own sounds: engine and tyres, gear changes,
+  skids, wind, an owl, and a horn somewhere behind you.
 - **Side story: Traces to Nowhere**, a standalone scenario (pick it on the title screen). Aziza Steer has been
   abducted; take over her search for the missing Husserls from her office. Draw leads to turn up Witnesses and
   Suspects across rainy 1920s Arkham, parley with them to read the case codex and seal chaos tokens, and keep ahead of

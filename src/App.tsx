@@ -55,13 +55,14 @@ export default function App() {
 	const evening = game?.scenario === 'the_final_evening'
 	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
 	const reef = game?.scenario === 'devil_reef'
+	const road = game?.scenario === 'horror_in_high_gear'
 	const traces = game?.scenario === 'traces_to_nowhere'
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, traces, beyond],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, road, traces, beyond],
 	)
 
 	const setParty = (p: Party) => {
@@ -337,6 +338,30 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** Scenario V, Horror in High Gear: the decks (builder, else the log's) with the story assets; the log decides agenda 1
+	 * (terror_of_devil_reef_is_dead). */
+	const gearReady = tic?.step === 'horror_in_high_gear'
+	const startGear = () => {
+		const l = loadTicLog()
+		if (!l) return
+		const decks = l.investigators.map((code, k) => {
+			const m = party.members.find((x) => x.code === code)
+			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
+			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
+		})
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'horror_in_high_gear',
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			tic: { memories: l.memories, flags: l.flags, added: l.added },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	const startSurvey = () => {
 		const l = loadValeLog()
 		if (!l?.carry || !l.decks) return
@@ -391,6 +416,7 @@ export default function App() {
 				onBeneath={beneathReady ? () => setScreen('beneath') : undefined}
 				onDeep={deepReady && !(game?.scenario === 'in_too_deep' && !game.over) ? startDeep : undefined}
 				onReef={reefReady && !(game?.scenario === 'devil_reef' && !game.over) ? startReef : undefined}
+				onGear={gearReady && !(game?.scenario === 'horror_in_high_gear' && !game.over) ? startGear : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				onNew={(campaign) => {
@@ -447,6 +473,7 @@ export default function App() {
 				onElina={startElina}
 				onDeep={startDeep}
 				onReef={startReef}
+				onGear={startGear}
 			/>
 		)
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
@@ -454,7 +481,7 @@ export default function App() {
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
-	else if (screen === 'beneath') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #13283a, #04080c)' }}><Beneath onHome={() => setScreen('home')} /></div>
+	else if (screen === 'beneath') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #13283a, #04080c)' }}><Beneath onHome={() => setScreen('home')} onGear={startGear} /></div>
 	else if (screen === 'syzygy') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #17302c, #050b0a)' }}><Syzygy g={null} onHome={() => setScreen('home')} onDeep={startDeep} /></div>
 	else
 		body = (

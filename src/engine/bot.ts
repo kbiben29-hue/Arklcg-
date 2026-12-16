@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -28,6 +28,11 @@ export function botMove(g: Game, r: () => number): Intent {
 					return l ? l.x * 2 + l.y * 0.5 : 99
 				}
 				return { t: 'choose', id: [...o].sort((a, b) => score(a.id) - score(b.id))[0].id }
+			}
+			// Horror in High Gear: keep driving toward Falcon Point
+			if (p.then === 'gearTo') {
+				const ahead = o.filter((x) => x.label.includes('(ahead)'))
+				if (ahead.length) return { t: 'choose', id: ahead[Math.floor(r() * ahead.length)].id }
 			}
 			// The Vanishing of Elina Harper: accuse once the leads have narrowed things down (or time runs short)
 			if (p.then === 'elinaAccuseNow') return { t: 'choose', id: g.round >= 4 + Math.floor(r() * 6) || g.agenda.stage >= 2 ? 'yes' : 'skip' }
@@ -145,6 +150,30 @@ export function botMove(g: Game, r: () => number): Intent {
 				// nothing to clear here: walk west/north through open streets
 				const wander = connected(g, l.id).filter((n) => deepOpen(g, l.id, n) && (loc(g, n)!.x < l.x || (loc(g, n)!.x === l.x && r() < 0.5)))
 				if (!clear.length && wander.length && i.actions >= 1 && r() < 0.6) return { t: 'move', loc: wander[Math.floor(r() * wander.length)] }
+			}
+			// Horror in High Gear: keep the engine running, gather clues for the road, stop at Falcon Point
+			if (g.gear) {
+				const can = (w: string) => la.find((x) => x.what.startsWith(w) && (!x.action || i.actions >= 1))
+				const go = (w: string) => ({ t: 'loc', loc: l.id, what: can(w)!.what }) as Intent
+				const car = carOf(g, i)
+				const on = g.enemies.some((e) => e.engaged === i.idx)
+				if (l.code === GEAR.falcon) return can('stop') ? go('stop') : { t: 'endTurn' }
+				if (can('fix') && r() < 0.8) return go('fix')
+				if (!car && can('board')) return go('board')
+				if (can('look') && r() < 0.4) return go('look')
+				// what the road asks for when the car leaves; wait for it with the engine off while there are clues to find
+				const t = car && !car.paid.includes(l.id) ? GEAR_LEAVE[l.code] : undefined
+				const have = g.invs.filter((x) => !x.defeated && x.loc === l.id).reduce((n, x) => n + x.clues, 0)
+				const wait = !!t && have < t.per * car!.crew.length && l.clues > 0
+				if (wait && i.actions === 1 && can('stop')) return go('stop')
+				if (!wait && can('start')) return go('start')
+				if (!on && wait) return { t: 'investigate' }
+				if (!on && can('drive') && r() < 0.7) return go('drive')
+				if (!on && l.clues > 0 && r() < 0.6) return { t: 'investigate' }
+				if (!car && i.actions >= 3) {
+					const ahead = connected(g, l.id).filter((n) => loc(g, n)!.x > l.x)
+					if (ahead.length) return { t: 'move', loc: ahead[0] }
+				}
 			}
 			// Devil Reef: sail to the islands, explore the caves, claim the keys, and get back to the boat
 			if (g.reef) {

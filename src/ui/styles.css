@@ -2313,3 +2313,156 @@ input.search:focus {
 	pointer-events: none;
 	background: linear-gradient(transparent, #041019b3 40%);
 }
+
+/* ---------------------------------------------------------------- Horror in High Gear: the Old Innsmouth Road by night */
+.road-map {
+	position: absolute;
+	overflow: auto hidden;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+}
+.road-map::-webkit-scrollbar {
+	display: none;
+}
+.night-road {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	background: linear-gradient(#0a1428b0, #0a0f1a80 45%, #05070ccc);
+}
+.night-road .moon {
+	position: absolute;
+	right: 11%;
+	top: 84px;
+	width: 46px;
+	height: 46px;
+	border-radius: 50%;
+	background:
+		radial-gradient(circle at 62% 34%, #b9b49c66 0 14%, transparent 18%),
+		radial-gradient(circle at 36% 62%, #b9b49c55 0 18%, transparent 24%),
+		radial-gradient(circle at 42% 40%, #fffbe6, #e6e0c4 62%, #bdb79c);
+	box-shadow:
+		0 0 30px #f3edcf88,
+		0 0 110px 20px #cfd8e633;
+	opacity: 0.85;
+}
+.night-road .trees {
+	position: absolute;
+	left: 0;
+	width: calc(100% + 480px);
+	bottom: 0;
+	height: 34%;
+	opacity: 0.75;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='240' viewBox='0 0 480 240' preserveAspectRatio='none'%3E%3Cpath fill='%2304070c' d='M0 240V190L30 190 60 40 92 190 120 190 150 90 178 190 230 190 262 20 296 190 340 190 366 110 392 190 420 190 444 70 470 190 480 190V240Z'/%3E%3C/svg%3E") repeat-x left bottom / 480px 100%;
+}
+.night-road .trees.far {
+	height: 46%;
+	opacity: 0.35;
+	background-size: 320px 100%;
+	width: calc(100% + 320px);
+}
+.night-road.rolling .trees {
+	animation: treespass 5s linear infinite;
+}
+.night-road.rolling .trees.far {
+	animation: treespassfar 9s linear infinite;
+}
+@keyframes treespass {
+	to {
+		transform: translateX(-480px);
+	}
+}
+@keyframes treespassfar {
+	to {
+		transform: translateX(-320px);
+	}
+}
+.night-road .beam {
+	position: absolute;
+	left: 20%;
+	top: 16%;
+	width: 90%;
+	height: 60%;
+	background: radial-gradient(closest-side, #ffe9a01c, transparent);
+	opacity: 0.35;
+}
+.night-road.rolling .beam {
+	opacity: 1;
+	animation: beam 3.7s ease-in-out infinite alternate;
+}
+@keyframes beam {
+	0% {
+		transform: rotate(-1.5deg) translateY(-3px);
+	}
+	40% {
+		transform: rotate(0.6deg) translateY(3px);
+	}
+	100% {
+		transform: rotate(1.6deg) translateY(-1px);
+	}
+}
+.pursuit-lights {
+	position: absolute;
+	left: 19%;
+	top: 80%;
+	display: flex;
+	gap: 22px;
+	filter: blur(1.5px);
+	animation: pursuit 2.9s ease-in-out infinite alternate;
+}
+.pursuit-lights i {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: #fffdf0;
+	box-shadow:
+		0 0 22px 9px #ffe9a077,
+		0 0 70px 26px #ffdf8033;
+}
+@keyframes pursuit {
+	0% {
+		transform: scale(0.8) translateY(0);
+		opacity: 0.45;
+	}
+	100% {
+		transform: scale(1.15) translateY(5px);
+		opacity: 0.85;
+	}
+}
+.car-chip {
+	position: relative;
+	cursor: pointer;
+	flex: none;
+}
+.car-chip.running {
+	animation: rumble-car 0.32s linear infinite;
+}
+@keyframes rumble-car {
+	0%,
+	100% {
+		transform: translateY(0);
+	}
+	50% {
+		transform: translateY(-1px);
+	}
+}
+.car-state {
+	position: absolute;
+	right: -3px;
+	top: -6px;
+	font-size: 10px;
+	line-height: 14px;
+	background: #14120ee6;
+	border: 1px solid #8c7347;
+	border-radius: 8px;
+	padding: 0 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.night-road .trees,
+	.night-road .beam,
+	.pursuit-lights,
+	.car-chip.running {
+		animation: none !important;
+	}
+}

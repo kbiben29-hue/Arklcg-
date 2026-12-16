@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, and Interlude III, Beneath the Waves, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -249,6 +249,23 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `dawsonReacts` runs here too. `reefEnding`: chain [no_resolution,] R1, `#tide_has_grown_stronger`,
   `#terror_of_devil_reef_is_dead|still_alive`, `#<purple|white|black>_key_kept` (on the act or held by an investigator
   not defeated — Interlude III reads these). Steps named `reef*` go to `reefStep`.
+  Horror in High Gear (Innsmouth Scenario V) is the very last section of engine.ts (`isGear(g)`, `GEAR` codes, `g.gear`).
+  `x` is the column (rear → front), `y` is centred on the road (±0.5 / ±1). `gearConnected` = every location of the columns
+  before and after, never its own (the guide's rule; the cards print no symbols). `gear.road` is the Road deck (15: Falcon
+  Point Approach in the bottom three), `gear.longWay` the set-aside Long Ways Around; `gearRevealed` = Road X (`gearColumn`).
+  `gear.cars` (`Car`: code = its running a side, `carCode` = the side now; crew, driver, malfunction, `stuck` = the last
+  round it can't leave Long Way Around, `paid` = locations whose leaving cost was resolved). Setup steps `gearChoose` →
+  `gearBoard` → `gearDrivers` → `gearBegin` (reveals the front location, pursuers at the rear). Loc abilities `drive` (draws,
+  then `gearMove`), `stop`/`start`, `leave`/`board:<car>` (`board@round`), `fix:<car>`, `look` (Fork / Intersection →
+  `peeked`). A move is `gearMove` (the driver picks on the map) → `gearTo` → `gearLeaving` (`GEAR_LEAVE`: clues spent
+  automatically, driver first; `gearHurt`, `gearCliff` → `gearCrash`, Desolate Road) → `gearArrive` → `gearEntered`.
+  `gearInvEnds` = running cars must move. On foot `gearMoveCost` is 3. `gearHunt` (every enemy has hunter; returns how many
+  moved; `chased` → `vanHeld`: Hit Van can't attack in that phase; Assassin twice), Pursuing Motorcar in `attack`
+  (`gearMotorcar` for the rest of the car), `gearTerror`, `gearSpawnRear`, `gearUntil` (discard until…). `gearAgenda`
+  (v. I → the Terror, v. II → Just Our Luck; 2 → Out of Gas), `gearRoadFades` (the agenda's end of round), `gearCheckAct`
+  (after every move and defeat) → R1. `gearEnding`: `#reached_falcon_point_before_sunrise` / `_after_sunrise`. Steps named
+  `gear*` go to `gearStep`. `enemyAttacksFor` carries `done` (all scenarios): a Massive enemy no longer attacks the same
+  investigator twice when other enemies attack too.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
   data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
   `TRACES_LINKS` are the real connections (Kris read them off the symbols on the cards: 13 in Arkham, 2 in the
@@ -332,7 +349,15 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   assets, trauma, `removed`/`added`, flags. `DeepEnd` saves decks, XP, memories, removed/added, story (+ Teachings),
   trauma, notes, flags, step `devil_reef`, and offers "Scenario IV: Devil Reef →" (`startReef` in App.tsx: the same decks +
   story assets — Elina Harper is taken out in setup —, memories, flags, added tokens). `ReefEnd` saves decks, XP,
-  memories, trauma, notes, flags (+ 'devil_reef', `reef:<seed>`), step `beneath_the_waves`, and offers "Interlude III: Beneath the Waves →" (also the home screen's 'beneath' screen). `engine/beneath.ts` is the interlude (pure data): `beneathPages(flags)` (intro, a page per `#<key>_key_kept` — purple/white/black — or no_keys_story, outro), `beneathApply(log, names, dropElina)`: +2 XP per kept key, its token into `added` (`KEY_REWARD`: cultist / tablet / elder_thing), `idol|mantle|headdress_brought_to_the_lighthouse`, Elina Harper stays in `story` unless left out, then `spendable` += xp (xp → 0), flag `beneath_the_waves`, step `horror_in_high_gear` (not built). `Beneath` in Table.tsx shows it. Devil Reef's
+  memories, trauma, notes, flags (+ 'devil_reef', `reef:<seed>`), step `beneath_the_waves`, and offers "Interlude III: Beneath the Waves →" (also the home screen's 'beneath' screen). `engine/beneath.ts` is the interlude (pure data): `beneathPages(flags)` (intro, a page per `#<key>_key_kept` — purple/white/black — or no_keys_story, outro), `beneathApply(log, names, dropElina)`: +2 XP per kept key, its token into `added` (`KEY_REWARD`: cultist / tablet / elder_thing), `idol|mantle|headdress_brought_to_the_lighthouse`, Elina Harper stays in `story` unless left out, then `spendable` += xp (xp → 0), flag `beneath_the_waves`, step `horror_in_high_gear`. `Beneath` in Table.tsx shows it and offers Scenario V (`startGear` in App.tsx, also on the home
+  screen: decks + story assets, trauma, flags, tokens). `GearEnd` saves through `gearApply` (store.ts): its XP is spendable at
+  once ($upgrade_decks), flags + 'horror_in_high_gear', `gear:<seed>`, step `a_light_in_the_fog` (not built). Horror in High
+  Gear's table: `Road` draws each column's lanes into one stretch of road (no crossings), left to right, or bottom to top in
+  vertical mode (`flat` in `Map`); horizontally its map is its own scrolling box (`.road-map`) that follows you; `CarChip`
+  above its location (tap → pop `car`), `gearPick` (choices on the map), `GearMarker`, `NightRoad` (moon, trees that pass
+  while an engine runs, headlights, lights in the mirror when a Vehicle is within a column); the `road` ambience and the
+  `drive`, `stall`, `skid`, `horn` sounds. Its locations use arkham.build first (`buildFirst`: ArkhamDB shows one copy's scan
+  for all). Devil Reef's
   table: compact tiles, the `VesselChip` bobbing above its location (crew portraits on it, not on the tile), the
   `ReefMarker` (keys, relics, ambush, engine), relic chips next to your keys, `SeaSwell`; the `reef` ambience
   (swell, wind, gulls, surf, `hull`, bell buoy, `splash`, croaks) and fx (`engine` when it sails, `splash`, `terror`). In Too Deep's table: compact tiles with barriers drawn on the
@@ -449,7 +474,7 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
 1. Innsmouth: replacement investigators for the killed or insane (Hemlock Vale has them: `needsReinforcements`/`reinforce` in
-   store.ts, `ui/Reinforce.tsx`; `ark.tic` doesn't track it yet). Next up: Scenario V, Horror in High Gear (reads `*_brought_to_the_lighthouse` later in the campaign), and the rest of the campaign, reading `ark.tic` (memories, flags such as
+   store.ts, `ui/Reinforce.tsx`; `ark.tic` doesn't track it yet). Next up: Scenario VI, A Light in the Fog (reads `*_brought_to_the_lighthouse`, `reached_falcon_point_before_sunrise` / `_after_sunrise`), and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
@@ -458,7 +483,11 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    Salt Marshes uses the errata'd "increase its flood level" (the printed card says fully flooded); the bot drowns or is
    overrun early (tests force keys, claims and the act). Elina Harper's
    guesses to check against the real cards: Suspects count as Victory 0 (the act needs the kidnapper in the victory
-   display); Priest/Initiate "any empty location" is chosen by the lead investigator.
+   display); Priest/Initiate "any empty location" is chosen by the lead investigator. Horror in High Gear's guesses: three
+   locations at setup (the guide's text; its diagram shows four); Desolate Road spends nothing if you can't pay in full;
+   Falcon Point Approach is never removed from the road; whose clues pay is automatic (driver first); an enemy with two equal
+   ways to hunt takes the first; a card's "move" effect on foot also costs the agenda's 2 actions. The bot rarely wins (tests
+   force the drive to Falcon Point).
 2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
    culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
    abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even

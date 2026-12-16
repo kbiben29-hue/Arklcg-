@@ -82,6 +82,13 @@ import {
 	deepOpen,
 	barriersAround,
 	REEF,
+	GEAR,
+	carCode,
+	carName,
+	carOf,
+	carStuck,
+	gearMoveCost,
+	type Car,
 	aboard,
 	reefMoveCost,
 	holdsRelic,
@@ -103,12 +110,12 @@ import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './ico
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
-import { addTrauma, loadTicLog, loadValeLog, saveTicLog, saveTtnPlay, saveValeLog, type TicLog } from '../store'
+import { addTrauma, gearApply, loadTicLog, loadValeLog, saveTicLog, saveTtnPlay, saveValeLog, type TicLog } from '../store'
 
 type Act = (it: Intent) => void
-type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | null
+type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef }: { game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear }: { onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -195,10 +202,12 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.deep && <TownFog thick={0} />}
 			{g.deep && <FloodTide stage={g.agenda.stage} />}
 			{g.reef && <SeaSwell stage={g.agenda.stage} />}
+			{g.gear && <NightRoad g={g} />}
+			{g.gear && g.gear.fog > 0 && <TownFog thick={g.gear.fog} />}
 			{isPit(g) && <SeaCave />}
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -213,7 +222,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -263,7 +272,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			>
 				<Art code={ac.code} crop={CROP.act} style={{ width: 60, height: 40, borderRadius: 2 }} />
 				<div style={{ lineHeight: 1.1 }}>
-					<div className="title" style={{ fontSize: ac.name.length > 18 ? 13 : 16, whiteSpace: 'nowrap' }}>
+					<div className="title" style={{ fontSize: ac.name.length > (g.gear ? 17 : 18) ? 13 : 16, whiteSpace: 'nowrap' }}>
 						{ac.name}
 					</div>
 					<div style={{ fontSize: 15 }}>
@@ -310,6 +319,14 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 								) : (
 									<span className="muted">Bring it down · {g.locs.length} room{g.locs.length === 1 ? '' : 's'} left</span>
 								)}
+							</span>
+						) : g.gear ? (
+							<span style={{ fontSize: 13 }} title="Objective: every undefeated investigator at Falcon Point Approach → R1. It is one of the last three cards of the Road deck">
+								{(() => {
+									const fp = g.locs.find((l) => l.code === GEAR.falcon && l.revealed)
+									const on = g.invs.filter((i) => !i.defeated)
+									return fp ? `Falcon Point: ${on.filter((i) => i.loc === fp.id).length}/${on.length} there` : 'Drive to Falcon Point ⇢'
+								})()}
 							</span>
 						) : g.reef ? (
 							<span style={{ fontSize: 13 }} title="Objective: control the purple, white and black keys (claimed in the Unfathomable Depths of Y'ha-nthlei) → R1">
@@ -401,6 +418,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.elina && <HarperMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.deep && <DeepMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.reef && <ReefMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.gear && <GearMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
 			</div>
@@ -572,6 +590,8 @@ function mapPick(g: Game): Set<string> | null {
 	const p = g.prompt
 	const night = nightPick(g)
 	if (night) return new Set(night.filter((id) => !id.includes('|')))
+	const road = gearPick(g)
+	if (road) return new Set(road)
 	if (p?.kind !== 'choose' || (p.data as { map?: string } | undefined)?.map !== 'shift') return null
 	return new Set(p.options.filter((o) => !o.disabled).map((o) => o.id))
 }
@@ -585,6 +605,13 @@ function nightPick(g: Game): string[] | null {
 	return ids
 }
 
+/** Horror in High Gear: where to drive, where to look, where a pursuer appears — chosen by tapping the road. */
+function gearPick(g: Game): string[] | null {
+	const p = g.prompt
+	if (!g.gear || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
+	return p.options.map((o) => o.id)
+}
+
 /** Vertical mode: the map's box, between the agenda / act and the cards in play; places never get smaller than this. */
 const V_MAP_TOP = 172
 const V_MAP_BOTTOM = 434
@@ -596,8 +623,11 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	const spaces = emptySpaces(g)
 	// Hemlock House: the house keeps its shape (three columns, four floors) as rooms come down
 	const house = !!g.house
-	const xs = [...g.locs.map((l) => l.x), ...spaces.map(([x]) => x), ...(house ? [0, 2] : [])]
-	const ys = [...g.locs.map((l) => l.y), ...spaces.map(([, y]) => y), ...(house ? [0, 3] : [])]
+	// Horror in High Gear: the road runs left to right, or bottom to top on a screen held upright
+	const gear = !!g.gear
+	const flat = (l: Location): [number, number] => (gear && vertical ? [l.y, -l.x] : [l.x, l.y])
+	const xs = [...g.locs.map((l) => flat(l)[0]), ...spaces.map(([x]) => x), ...(house ? [0, 2] : [])]
+	const ys = [...g.locs.map((l) => flat(l)[1]), ...spaces.map(([, y]) => y), ...(house ? [0, 3] : [])]
 	const minX = Math.min(...xs)
 	const maxX = Math.max(...xs)
 	const minY = Math.min(...ys)
@@ -606,23 +636,23 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	const rows = maxY - minY + 1
 	// vertical mode: the map is its own box (it scrolls when the places would get too small to tap); floor labels need room
 	const label = vertical && house ? 72 : 0
-	const area = vertical ? { x: label + 8, y: 0, w: stageWidth - 16 - label - 8 - V_MAP_EDGE, h: stageHeight - V_MAP_TOP - V_MAP_BOTTOM } : { x: 236, y: 64, w: stageWidth - 340, h: 448 }
+	const area = vertical ? { x: label + 8, y: 0, w: stageWidth - 16 - label - 8 - V_MAP_EDGE, h: stageHeight - V_MAP_TOP - V_MAP_BOTTOM } : gear ? { x: 12, y: 0, w: stageWidth - 340 - 12 - V_MAP_EDGE, h: 448 } : { x: 236, y: 64, w: stageWidth - 340, h: 448 }
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || isPit(g)
+	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || gear || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
-	const W = vertical ? Math.max(fitW, V_MIN_TILE) : fitW
+	const W = vertical || gear ? Math.max(fitW, V_MIN_TILE) : fitW
 	const H = W * ratio
 	const spread = W * (house ? 1.5 : tiles ? 1.25 : 1.32)
-	const cw = vertical ? Math.max(W * 1.25, Math.min(spread, area.w / cols)) : Math.min(spread, area.w / cols)
-	const ch = vertical ? Math.max(H * 1.15, Math.min(H * 1.4, area.h / rows)) : Math.min(H * 1.1, area.h / rows)
+	const cw = vertical || gear ? Math.max(W * 1.25, Math.min(spread, area.w / cols)) : Math.min(spread, area.w / cols)
+	const ch = gear ? Math.max(H * 1.3, Math.min(H * 1.6, area.h / rows)) : vertical ? Math.max(H * 1.15, Math.min(H * 1.4, area.h / rows)) : Math.min(H * 1.1, area.h / rows)
 	const ox = area.x + Math.max(0, area.w - cw * cols) / 2
 	const oy = area.y + Math.max(0, area.h - ch * rows) / 2
-	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions)) : [])
+	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.gear || (gearMoveCost(g, me, id) ?? 99) <= me.actions)) : [])
 	const at = (x: number, y: number) => ({ left: ox + (x - minX) * cw + (cw - W) / 2, top: oy + (y - minY) * ch + (ch - H) / 2 })
-	const pos = (l: Location) => at(l.x, l.y)
+	const pos = (l: Location) => at(...flat(l))
 	const pick = mapPick(g)
 	const edgePick = (nightPick(g) ?? []).filter((id) => id.includes('|'))
 	const cartLoc = g.rock?.cart ? g.locs.find((l) => l.id === g.rock!.cart!.loc) : undefined
@@ -639,7 +669,9 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	const board = (
 		<>
 			<svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+				{gear && <Road g={g} pos={pos} W={W} H={H} up={vertical} />}
 				{!rails &&
+					!gear &&
 					g.locs.flatMap((l) =>
 						connected(g, l.id)
 							.filter((o) => o > l.id)
@@ -771,9 +803,9 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 				})}
 		</>
 	)
-	if (!vertical) return board
+	if (!vertical && !gear) return board
 	return (
-		<div ref={scroller} className="v-map" style={{ top: V_MAP_TOP, bottom: V_MAP_BOTTOM }}>
+		<div ref={scroller} className={vertical ? 'v-map' : 'road-map'} style={vertical ? { top: V_MAP_TOP, bottom: V_MAP_BOTTOM } : { left: 228, top: 64, width: stageWidth - 340, height: 448 }}>
 			<div style={{ position: 'relative', width: area.x + Math.max(area.w, cw * cols) + V_MAP_EDGE, height: Math.max(area.h, ch * rows) }} onClick={(e) => e.target === e.currentTarget && onOpen()}>
 				{board}
 			</div>
@@ -861,7 +893,7 @@ function LocTile({
 	// The Twisted Hollow: Dark locations sink into shadow; the lantern lies where it fell; what you peeked at
 	const dark = !!g.hollow && isDark(g, l)
 	const lantern = !!g.hollow && g.hollow.lantern.owner == null && g.hollow.lantern.loc === l.id
-	const peeked = ((!!g.hollow && g.hollow.peeked.includes(l.id)) || !!g.reef?.peeked.includes(l.id)) && !l.revealed
+	const peeked = ((!!g.hollow && g.hollow.peeked.includes(l.id)) || !!g.reef?.peeked.includes(l.id) || !!g.gear?.peeked.includes(l.id)) && !l.revealed
 	// Devil Reef: the Fishing Vessel moored here, and who is in it
 	const vessel = g.reef?.vessel === l.id
 	return (
@@ -938,6 +970,13 @@ function LocTile({
 					<VesselChip g={g} w={W * 0.72} onTap={() => (here && myTurn ? setPop({ kind: 'loc', id: l.id }) : openZoom(REEF.vessel))} hot={myTurn && here} />
 				</div>
 			)}
+			{g.gear && g.gear.cars.some((c) => c.loc === l.id) && (
+				<div style={{ position: 'absolute', left: 2, right: 2, top: -W * 0.24, zIndex: 3, display: 'flex', justifyContent: 'center', gap: 3 }}>
+					{g.gear.cars.filter((c) => c.loc === l.id).map((c) => (
+						<CarChip key={c.code} g={g} c={c} w={W * 0.48} onTap={() => setPop({ kind: 'car', code: c.code })} hot={myTurn && here} />
+					))}
+				</div>
+			)}
 			{g.heath && beneathCount(g, l.id) > 0 && (
 				<div className="beneath" title={`${beneathCount(g, l.id)} card${beneathCount(g, l.id) > 1 ? 's' : ''} facedown beneath this location`}>
 					<span className="back" />
@@ -973,7 +1012,7 @@ function LocTile({
 				</div>
 			)}
 			<div style={{ position: 'absolute', left: 0, right: 0, bottom: small ? -8 : -12, display: 'flex', justifyContent: 'center', gap: 2 }}>
-				{invs.filter((i) => !aboard(g, i)).map((i) => (
+				{invs.filter((i) => !aboard(g, i) && !carOf(g, i)).map((i) => (
 					<Art
 						key={i.idx}
 						code={i.code}
@@ -982,7 +1021,7 @@ function LocTile({
 					/>
 				))}
 			</div>
-			<div style={{ position: 'absolute', right: -W * 0.24, top: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+			<div style={{ position: 'absolute', right: -W * 0.24, top: g.gear?.cars.some((c) => c.loc === l.id) ? H * 0.36 : 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
 				{residentsAt(g, l.id).map((r) => (
 					<ResidentChip key={r.code} g={g} code={r.code} w={W * 0.46} onTap={() => setPop({ kind: 'resident', code: r.code })} hot={myTurn && here && parleyOptions(g, me).some((o) => o.code === r.code && o.ok)} />
 				))}
@@ -1589,8 +1628,8 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 			)
 		case 'choose': {
 			// Written in Rock: choices about the map stay out of the way of the map
-			if (MAP_CHOICES.includes(p.then) || nightPick(g)) {
-				const onMap = p.then === 'rockShiftFrom' || p.then === 'rockShiftTo' || !!nightPick(g)
+			if (MAP_CHOICES.includes(p.then) || nightPick(g) || gearPick(g)) {
+				const onMap = p.then === 'rockShiftFrom' || p.then === 'rockShiftTo' || !!nightPick(g) || !!gearPick(g)
 				return (
 					<div className="map-banner fade-in">
 						<div className="title" style={{ fontSize: 19 }}>{p.title}</div>
@@ -1947,6 +1986,28 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				</div>
 			</div>
 		)
+	}
+	// Horror in High Gear: the car itself — its card (running or stopped), who is in it, what you can do with it
+	if (pop.kind === 'car') {
+		const c = g.gear?.cars.find((x) => x.code === pop.code)
+		if (!c) return null
+		code = carCode(c)
+		const name = (k: number) => g.invs[k].name
+		info = (
+			<div>
+				{c.crew.length ? c.crew.map((k) => `${name(k)}${k === c.driver ? ' (driver)' : ''}`).join(', ') : 'Nobody is in it'}
+				{c.malfunction ? ` · Malfunction${c.malfunction > 1 ? ` ×${c.malfunction}` : ''}: its ➤ abilities cannot be used` : ''}
+				{carStuck(g, c) ? ` · Long Way Around: it cannot leave until the end of round ${c.stuck}` : ''}
+			</div>
+		)
+		const mine = carOf(g, me) === c
+		for (const ab of locAbilities(g, me).filter((x) => (['drive', 'stop', 'start', 'leave'].includes(x.what) ? mine : x.what.endsWith(':' + c.code))))
+			buttons.push(
+				<button key={ab.what} className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || (ab.action && me.actions < 1)} onClick={() => go({ t: 'loc', loc: me.loc!, what: ab.what })}>
+					{ab.action ? '➤ ' : '⚡ '}
+					{ab.label}
+				</button>,
+			)
 	}
 	if (pop.kind === 'harper') return <HarperNotebook g={g} close={close} />
 	if (pop.kind === 'abducted') return <AbductedPile g={g} close={close} />
@@ -3223,11 +3284,12 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef }: { g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear }: { onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
 	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} onReef={onReef} />
-	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} onGear={onGear} />
+	if (g.gear) return <GearEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
@@ -3864,7 +3926,7 @@ function VesselChip({ g, w, onTap, hot }: { g: Game; w: number; onTap: () => voi
 /** A story asset found in the reef, next to the key it follows. */
 /** Interlude III: Beneath the Waves — a story window for each key Devil Reef kept (+2 XP each, its token, its relic at
  * the lighthouse), else the no-keys story; the outro; Elina Harper back; all experience becomes spendable. */
-export function Beneath({ onHome }: { onHome: () => void }) {
+export function Beneath({ onHome, onGear }: { onHome: () => void; onGear?: () => void }) {
 	const log = loadTicLog()
 	const st = GUIDE.beneath_the_waves
 	const flags = log?.flags ?? []
@@ -3926,7 +3988,7 @@ export function Beneath({ onHome }: { onHome: () => void }) {
 							{keys.length ? `Keys kept: ${keys.join(', ')} — ${keys.map((k) => KEY_REWARD[k].token.replace('_', ' ')).join(', ')} added to the bag. ` : 'No keys were kept. '}
 							With a fragment of your memories returned, each investigator may now spend their experience: {names.map((n, k) => `${n} ${spend[k]}`).join(', ')}. Upgrade your decks in the deck builder before Horror in High Gear.
 						</div>
-						{done && <div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>Saved to your Innsmouth campaign log. Next: Scenario V, Horror in High Gear — still being built.</div>}
+						{done && <div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>Saved to your Innsmouth campaign log. Next: Scenario V, Horror in High Gear.</div>}
 					</div>
 				)}
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
@@ -3944,9 +4006,16 @@ export function Beneath({ onHome }: { onHome: () => void }) {
 							Record in the campaign log
 						</button>
 					) : (
-						<button className="btn glow" onClick={onHome}>
-							Title screen
-						</button>
+						<>
+							<button className={onGear ? 'btn' : 'btn glow'} onClick={onHome}>
+								Title screen
+							</button>
+							{onGear && (
+								<button className="btn glow" onClick={onGear}>
+									Scenario V: Horror in High Gear →
+								</button>
+							)}
+						</>
 					)}
 				</div>
 			</Parch>
@@ -3964,9 +4033,9 @@ function RelicChip({ code, k }: { code: string; k: string }) {
 }
 
 /** Devil Reef is over: the resolution, the campaign log (the Terror, the tide, where the three keys are) — saved once. */
-function ReefEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function ReefEnd({ g, onHome, onNew, onGear }: { g: Game; onHome: () => void; onNew: () => void; onGear?: () => void }) {
 	const [btw, setBtw] = useState(false)
-	if (btw) return <Beneath onHome={onHome} />
+	if (btw) return <Beneath onHome={onHome} onGear={onGear} />
 	return <ReefEndLog g={g} onHome={onHome} onNew={onNew} onBeneath={() => setBtw(true)} />
 }
 function ReefEndLog({ g, onHome, onNew, onBeneath }: { g: Game; onHome: () => void; onNew: () => void; onBeneath: () => void }) {
@@ -4041,6 +4110,142 @@ function ReefEndLog({ g, onHome, onNew, onBeneath }: { g: Game; onHome: () => vo
 							Interlude III: Beneath the Waves →
 						</button>
 					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+// ---------------------------------------------------------------- Horror in High Gear
+/** The Old Innsmouth Road under the tiles: each column runs into one stretch of road before the next column, so that
+ * "every location connects to the whole column behind and ahead" never needs lines that cross. */
+function Road({ g, pos, W, H, up }: { g: Game; pos: (l: Location) => { left: number; top: number }; W: number; H: number; up: boolean }) {
+	const mid = (l: Location) => ({ x: pos(l).left + W / 2, y: pos(l).top + H / 2 })
+	const cols = [...new Set(g.locs.map((l) => l.x))].sort((a, b) => a - b)
+	const paths: string[] = []
+	for (const x of cols) {
+		const a = g.locs.filter((l) => l.x === x).map(mid)
+		const b = g.locs.filter((l) => l.x === x + 1).map(mid)
+		if (!b.length) continue
+		// where the lanes meet, halfway between the two columns, on the middle of the road
+		const avg = (ps: { x: number; y: number }[], k: 'x' | 'y') => ps.reduce((n, p) => n + p[k], 0) / ps.length
+		const hub = { x: (avg(a, 'x') + avg(b, 'x')) / 2, y: (avg(a, 'y') + avg(b, 'y')) / 2 }
+		for (const p of [...a, ...b]) paths.push(up ? `M${p.x} ${p.y} Q${p.x} ${(p.y + 2 * hub.y) / 3} ${hub.x} ${hub.y}` : `M${p.x} ${p.y} Q${(p.x + 2 * hub.x) / 3} ${p.y} ${hub.x} ${hub.y}`)
+	}
+	return (
+		<g fill="none" strokeLinecap="round">
+			{paths.map((d, k) => <path key={'v' + k} d={d} stroke="#8c734755" strokeWidth={27} />)}
+			{paths.map((d, k) => <path key={'r' + k} d={d} stroke="#25221f" strokeWidth={23} />)}
+			{paths.map((d, k) => <path key={'l' + k} d={d} stroke="#d9c07a99" strokeWidth={2} strokeDasharray="8 9" />)}
+		</g>
+	)
+}
+
+/** The night outside the car: a moon, black trees rushing past (they stand still with every engine off), headlights
+ * sweeping the road and, when someone is right behind you, another pair of lights in the mirror. */
+function NightRoad({ g }: { g: Game }) {
+	const rolling = g.gear!.cars.some((c) => c.running && c.crew.length > 0)
+	const near = g.enemies.some((e) => hasTrait(e.code, 'vehicle') && g.invs.some((i) => !i.defeated && Math.abs((g.locs.find((l) => l.id === i.loc)?.x ?? 0) - (g.locs.find((l) => l.id === e.loc)?.x ?? 99)) <= 1))
+	return (
+		<div className={'night-road' + (rolling ? ' rolling' : '')} aria-hidden>
+			<div className="moon" />
+			<div className="trees far" />
+			<div className="trees" />
+			<div className="beam" />
+			{near && <div className="pursuit-lights"><i /><i /></div>}
+		</div>
+	)
+}
+
+/** Horror in High Gear: the Road deck, the cars' engines (tap / hold: the scenario reference card). */
+function GearMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const r = g.gear!
+	const late = r.road.length <= 6
+	return (
+		<div className="frame harper-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Locations left in the Road deck (6 or fewer: the skull is worse) · each car: running ▶, stopped ■, malfunction ⚙. Tap: the scenario reference card">
+			<div className="title" style={{ color: '#f0d890', fontSize: 15, whiteSpace: 'nowrap' }}>
+				⇢ Road deck <span style={{ color: late ? '#ff9a70' : undefined }}>{r.road.length}</span>
+				{r.fog ? <span style={{ color: '#bcd', fontSize: 12 }}> · fog +{r.fog}</span> : null}
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+				{r.cars.map((c, k) => (
+					<span key={c.code}>
+						{k ? ' · ' : ''}
+						{carName(c).split(' ')[0]} <span style={{ color: c.malfunction ? '#e0a070' : c.running ? '#9fd88a' : '#e07a6a' }}>{c.malfunction ? '⚙' : ''}{c.running ? '▶' : '■'}</span>
+					</span>
+				))}
+				{!r.cars.length && r.road.length < 12 && <span style={{ color: '#e0a070' }}>on foot</span>}
+			</div>
+		</div>
+	)
+}
+
+/** A car on the road with whoever is in it, the driver first (tap: the car's card and what you can do; hold: read it). */
+function CarChip({ g, c, w, onTap, hot }: { g: Game; c: Car; w: number; onTap: () => void; hot?: boolean }) {
+	const press = usePress(onTap, () => openZoom(carCode(c)))
+	const crew = [...c.crew].sort((a, b) => Number(b === c.driver) - Number(a === c.driver)).map((k) => g.invs[k])
+	const face = Math.max(20, w * 0.4)
+	return (
+		<div {...press} className={'car-chip' + (c.running ? ' running' : '')} style={{ width: w }} title={`${carName(c)}: ${c.running ? 'running' : 'stopped'}${crew.length ? ` — ${crew.map((i) => i.name).join(', ')}` : ' (empty)'}${c.malfunction ? ' — Malfunction' : ''}${carStuck(g, c) ? ' — on the Long Way Around' : ''}`}>
+			<Art code={carCode(c)} crop={CROP.asset} style={{ width: w, height: w * 0.62, borderRadius: 6, border: `2px solid ${c.malfunction ? '#d98' : c.running ? '#f0d078' : '#8a8a92'}`, boxShadow: hot ? '0 0 14px #ffe9a0' : '0 2px 6px #000', filter: c.running ? undefined : 'brightness(.7) saturate(.6)' }} />
+			<div className="car-state" style={{ color: c.running ? '#bff09a' : '#ffb0a0' }}>{c.malfunction ? '⚙' : ''}{carStuck(g, c) ? '⏳' : c.running ? '▶' : '■'}</div>
+			<div style={{ position: 'absolute', left: -4, right: -4, top: w * 0.62 - face * 0.4, display: 'flex', justifyContent: 'center', gap: 1 }}>
+				{crew.map((i) => (
+					<Art key={i.idx} code={i.code} crop={CROP.portrait} style={{ width: face, height: face, borderRadius: '50%', border: `2px solid ${i.idx === g.active ? '#e8cf8f' : '#9ad'}`, boxShadow: '0 1px 4px #000' }} />
+				))}
+			</div>
+		</div>
+	)
+}
+
+/** Horror in High Gear is over: the resolution, before or after sunrise, the experience (free to spend) — saved once. */
+function GearEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const guide = GUIDE[g.scenario]
+	const res = guide.resolutions.find((x) => x.id === o.resolution)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>('none')
+	useEffect(() => {
+		const log = loadTicLog()
+		if (!log) return
+		if (log.flags.includes(`gear:${g.seed}`)) return void setSaved('yes')
+		if (log.investigators.length !== g.invs.length || !g.invs.every((i, k) => log.investigators[k] === i.code)) return
+		setSaved(saveTicLog({ ...gearApply(log, g, lines, flags, g.invs.map(deckCodes)), updated: Date.now() }) ? 'yes' : 'no')
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [g])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={res?.title ?? 'The End'} sub={guide.name} w={860}>
+				<div className="story" style={{ whiteSpace: 'pre-line', maxHeight: 300, overflowY: 'auto' }}>{strip(res?.text)}</div>
+				<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+					<b>Campaign log</b>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					<div>
+						Experience: +{o.xp} each (the victory display{g.victory.length ? `: ${[...new Set(g.victory)].map((c) => card(c).name + (g.victory.filter((x) => x === c).length > 1 ? ` ×${g.victory.filter((x) => x === c).length}` : '')).join(', ')}` : ''}). You may spend it in the deck builder.
+					</div>
+					{g.invs.map((i) => (
+						<div key={i.idx}>
+							{i.name}: {i.defeated ? 'defeated' : 'reached Falcon Point'}
+							{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+						</div>
+					))}
+					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
+						Next in the campaign: Scenario VI, A Light in the Fog — still being built.
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+					<button className="btn glow" onClick={onHome}>
+						Title screen
+					</button>
 				</div>
 			</Parch>
 		</div>

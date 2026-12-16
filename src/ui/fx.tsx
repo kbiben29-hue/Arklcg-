@@ -17,6 +17,8 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 	if (c.type === 'enemy') {
 		if (name.includes('rat')) return ['rats']
 		if (tr.includes('nightgaunt')) return ['wings']
+		// Horror in High Gear: the Order's cars sound their horns in the dark
+		if (tr.includes('vehicle')) return ['horn']
 		if (tr.includes('cultist')) return ['chant']
 		if (tr.includes('hound') || name.includes('wolf') || name.includes('dog')) return ['howl']
 		if (name.includes('ursine')) return ['growl', 0, 1]
@@ -33,6 +35,11 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 	}
 	if (c.type === 'treachery') {
 		if (name === 'cave-in') return ['rumble']
+		if (name === 'bumpy ride') return ['skid']
+		if (name === "\"i can't see!\"") return ['horror']
+		if (name === 'eyes in the trees') return ['rustle']
+		if (name.includes('catching up')) return ['horn']
+		if (name === 'malfunction') return ['rattle']
 		if (name === 'fire!') return ['crackle', 0, 1.4]
 		if (name === 'downpour') return ['patter']
 		if (name === 'incursion') return ['howl']
@@ -190,7 +197,8 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			played += left.filter((c) => !committedNow.has(c.uid)).length
 			coins += Math.max(0, i.resources - o.resources)
 			keys += Math.max(0, i.keys.length - o.keys.length)
-			if (i.loc && o.loc && i.loc !== o.loc && !(g.rock?.cart && a.rock?.cart && g.rock.cart.loc !== a.rock.cart.loc)) {
+			// (no footsteps in a car)
+			if (i.loc && o.loc && i.loc !== o.loc && !g.gear?.cars.some((c) => c.crew.includes(k)) && !(g.rock?.cart && a.rock?.cart && g.rock.cart.loc !== a.rock.cart.loc)) {
 				const l = g.locs.find((x) => x.id === i.loc)
 				play('steps', 0, l?.flood ?? 0)
 			}
@@ -367,6 +375,32 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				flash('dread', 2200)
 			}
 			if (g.agenda.stage > a.agenda.stage || (g.over && !a.over && g.reef.tide)) play('surf', 0.1, 1.2)
+		}
+
+		// Horror in High Gear: a car pulling away, an engine starting or dying, over the cliff, something breaking down,
+		// the Terror of Devil Reef on the road
+		if (g.gear && a.gear) {
+			const was = (code: string) => a.gear!.cars.find((c) => c.code === code)
+			for (const c of g.gear.cars) {
+				const o = was(c.code)
+				if (!o) continue
+				if (o.loc !== c.loc) play('drive', 0.05)
+				else if (!o.running && c.running) play('engine', 0.05)
+				else if (o.running && !c.running) play('stall', 0.05)
+				if (c.malfunction > o.malfunction) play('rattle', 0.15)
+			}
+			if (a.gear.road.length < 12 && g.gear.cars.length < a.gear.cars.length) {
+				play('skid')
+				play('crash', 0.7)
+				shake(18)
+				flash('dread', 2200)
+			}
+			if (g.gear.fog > a.gear.fog) play('swell', 0.1)
+			if (g.enemies.some((e) => e.code === '07199b') && !a.enemies.some((e) => e.code === '07199b')) {
+				play('terror', 0.1)
+				shake(14)
+				flash('dread', 2200)
+			}
 		}
 
 		// Hemlock House: planks hammered over a room (a seal); a room crashing down; fire spreading

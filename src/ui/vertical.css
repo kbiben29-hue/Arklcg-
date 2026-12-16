@@ -520,3 +520,13 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 		animation: none;
 	}
 }
+
+/* ---------- Horror in High Gear: the moon hangs over the road, the lights in the mirror come from below ---------- */
+.vertical .night-road .moon {
+	right: 5%;
+	top: 190px;
+}
+.vertical .night-road .pursuit-lights {
+	left: 12%;
+	top: 60%;
+}

@@ -23,6 +23,8 @@ const buildOnly = (code: string) => {
  * other recent double-sided cards couldn't be checked. */
 const buildFirst = (code: string) => {
 	const c = ENC[code]
+	// Horror in High Gear: ArkhamDB shows one copy's scan for every Dimly Lit Road, Cliffside Road… (their numbers differ)
+	if (c?.set === 'horror_in_high_gear' && c.type === 'location') return true
 	if (!c || (c.set !== 'traces_to_nowhere' && c.set !== 'dimensional_madness')) return false
 	return ['scenario', 'agenda', 'act', 'location', 'story'].includes(c.type) || /^730(19|20|21|53)/.test(code)
 }

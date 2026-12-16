@@ -503,6 +503,44 @@ export interface ReefState {
 	notes: string[]
 }
 
+/** Horror in High Gear: a car with up to two investigators in it. */
+export interface Car {
+	/** 07211a (Thomas Dawson's) or 07212a (Elina Harper's): its running side; the stopped side is the b */
+	code: string
+	loc: string
+	running: boolean
+	crew: number[]
+	driver: number | null
+	/** copies of Malfunction attached to it */
+	malfunction: number
+	/** Long Way Around: it cannot leave until the end of this round */
+	stuck?: number
+	/** locations whose "when a vehicle leaves" has been resolved for this car (once per game each) */
+	paid: string[]
+}
+/** Horror in High Gear (The Innsmouth Conspiracy, Scenario V): the road, the cars, the chase. */
+export interface GearState {
+	/** the Road deck, top card first */
+	road: string[]
+	/** set-aside copies of Long Way Around */
+	longWay: number
+	cars: Car[]
+	/** the agenda 1 used: v1 (the Terror of Devil Reef is still alive) or v2 */
+	agenda1: 'v1' | 'v2'
+	/** facedown locations whose revealed side has been looked at */
+	peeked: string[]
+	/** copies of Fog over Innsmouth next to the agenda */
+	fog: number
+	/** enemies that moved by hunter this phase (Hit Van cannot attack in the same phase) */
+	chased: number[]
+	/** The Terror of Devil Reef cannot ready for the rest of the round */
+	stalled: number[]
+	/** Massive enemies that attacked this enemy phase */
+	massive: number[]
+	/** limits: 'drive:<car>@round', 'assassin:<uid>@round' */
+	used: string[]
+}
+
 export interface DeepState {
 	/** barriers between two adjacent locations (edgeKey → count) */
 	barriers: Record<string, number>
@@ -578,7 +616,7 @@ export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'traces_to_nowhere'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'traces_to_nowhere'
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
@@ -595,6 +633,8 @@ export interface Game {
 	deep?: DeepState
 	/** Devil Reef (The Innsmouth Conspiracy, Scenario IV) */
 	reef?: ReefState
+	/** Horror in High Gear (The Innsmouth Conspiracy, Scenario V) */
+	gear?: GearState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */

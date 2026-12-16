@@ -257,6 +257,23 @@ export interface TicLog {
 	/** experience made spendable (The Syzygy: "each investigator may now spend…"), spend it in the deck builder */
 	spendable?: number[]
 }
+/** Scenario V (Horror in High Gear) in the campaign log: before or after sunrise, trauma, the decks, and its experience —
+ * free to spend ($upgrade_decks). Recording the same game twice changes nothing. */
+export function gearApply(log: TicLog, g: Game, notes: string[], flags: string[], decks: string[][]): TicLog {
+	const mark = `gear:${g.seed}`
+	if (log.flags.includes(mark)) return log
+	const n = log.investigators.length
+	return {
+		...log,
+		decks,
+		spendable: log.investigators.map((_, k) => (log.spendable?.[k] ?? 0) + (log.xp[k] ?? 0) + (g.over?.xp ?? 0)),
+		xp: log.investigators.map(() => 0),
+		trauma: addTrauma({ trauma: log.trauma } as never, n, g.over?.trauma ?? {}),
+		notes: [...log.notes, ...notes],
+		flags: [...new Set([...log.flags, ...flags, 'horror_in_high_gear', mark])],
+		step: 'a_light_in_the_fog',
+	}
+}
 export const loadTicLog = (): TicLog | null => read<TicLog | null>('ark.tic', null)
 export const saveTicLog = (l: TicLog) => write('ark.tic', l)
 

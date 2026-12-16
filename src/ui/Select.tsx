@@ -25,6 +25,7 @@ export function Home({
 	onSyzygy,
 	onDeep,
 	onReef,
+	onGear,
 	onBeneath,
 }: {
 	canContinue: boolean
@@ -58,6 +59,7 @@ export function Home({
 	/** Scenario III, In Too Deep */
 	onDeep?: () => void
 	onReef?: () => void
+	onGear?: () => void
 	/** Interlude III, Beneath the Waves */
 	onBeneath?: () => void
 }) {
@@ -88,6 +90,11 @@ export function Home({
 				{onReef && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onReef}>
 						Innsmouth · Scenario IV: Devil Reef
+					</button>
+				)}
+				{onGear && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onGear}>
+						Innsmouth · Scenario V: Horror in High Gear
 					</button>
 				)}
 				{onBeneath && (
