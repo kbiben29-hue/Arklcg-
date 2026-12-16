@@ -5,6 +5,7 @@ import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
 import type { Difficulty, Game } from './engine/types'
 import { GUIDE, PCARDS } from './data/data'
+import { settleHideouts } from './engine/engine'
 
 export interface Party {
 	members: { code: string; deck: string | null }[]
@@ -47,7 +48,12 @@ export const deckById = (id: string | null) => loadDecks().find((d) => d.id === 
 export const loadParty = (): Party => read<Party>('ark.party', { members: [], lead: 0, difficulty: 'standard' })
 export const saveParty = (p: Party) => write('ark.party', p)
 
-export const loadSaved = (): Saved | null => read<Saved | null>('ark.game', null)
+export function loadSaved(): Saved | null {
+	const s = read<Saved | null>('ark.game', null)
+	// saved on an older map of The Vanishing of Elina Harper: the Hideouts take their new places (undo steps too)
+	for (const g of [s?.game, ...(s?.history ?? [])]) if (g) settleHideouts(g)
+	return s
+}
 export function saveGame(s: Saved) {
 	if (!write('ark.game', s)) write('ark.game', { ...s, history: s.history.slice(-3) })
 }

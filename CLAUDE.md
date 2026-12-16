@@ -180,9 +180,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `eve[A-Z]*` go to `eveStep` (not `evaded`).
   The Vanishing of Elina Harper (Innsmouth Scenario II) is the very last section of engine.ts (`isElina(g)`, `ELINA`
   codes, `g.elina`). `ELINA_AT` lays the town out as the guide's diamond (rows half a card apart); `HIDEOUT_AT` gives
-  each Hideout a fixed dotted space (the guide doesn't say which) and `elinaConnected` links diagonal neighbours plus
-  a Hideout to the town location in its column — the printed connection icons aren't in the data, so this is a guess
-  to check against the cards. Setup hides a random Suspect (`kidnapper`) and Hideout (`hideout`); the other ten are
+  each Hideout a fixed dotted space (the guide doesn't say which), chosen so no line crosses another. `ELINA_LINKS` are
+  the real connections, read off the symbols on the card pictures (24: 10 in the town, 14 to the Hideouts; every one
+  matches from both sides, and the b sides show the same); `elinaConnected` uses only them, never x/y. A game saved with
+  the Hideouts' old places is moved to the new ones by `settleHideouts` (`loadSaved`, undo history too, and `hideoutOut`). Setup hides a random Suspect (`kidnapper`) and Hideout (`hideout`); the other ten are
   `leads` (top first). The act's Parley (`canSearchLeads`/`leadsMax`, tap the act or the `leads` loc ability; group
   limit `leads@round`; Furtive Locals blocks it) → `elinaLeads` → `elinaLeadDrawn` → `drawLead`: `suspectOut` (aloof,
   `Enemy.clues` = 1 per investigator, at `SUSPECT_HOME`) / `hideoutOut` / `revealEnc`. `seen` = Suspects/Hideouts
@@ -411,8 +412,7 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    the Ocean swim cost; the island spots and which side each cave grows on (the guide's diagram leaves it open);
    Salt Marshes uses the errata'd "increase its flood level" (the printed card says fully flooded); the bot drowns or is
    overrun early (tests force keys, claims and the act). Elina Harper's
-   guesses to check against the real cards: the location connections (`elinaConnected`) and which dotted space
-   each Hideout takes (`HIDEOUT_AT`); Suspects count as Victory 0 (the act needs the kidnapper in the victory
+   guesses to check against the real cards: Suspects count as Victory 0 (the act needs the kidnapper in the victory
    display); Priest/Initiate "any empty location" is chosen by the lead investigator.
 2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
    culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,

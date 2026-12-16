@@ -10392,8 +10392,9 @@ export const LEAD_KEY: Record<string, string> = {
 /** Act 2 (Found Her!): the resolution for each kidnapper. */
 const KIDNAPPER_RES: Record<string, string> = { [ELINA.brian]: 'R2', [ELINA.othera]: 'R3', [ELINA.joyce]: 'R4', [ELINA.barnabas]: 'R5', [ELINA.zadok]: 'R6', [ELINA.friendly]: 'R7' }
 /** The guide's Location Placement: a diamond (rows are half a card apart). The Hideouts go in the six dotted spaces
- * above and below; which Hideout takes which space isn't printed, so each has a fixed one. */
-const ELINA_AT: [string, number, number][] = [
+ * above and below; the guide leaves open which Hideout takes which space, so each has a fixed one, chosen so that no two
+ * connections cross. */
+export const ELINA_AT: [string, number, number][] = [
 	[ELINA.grocery, 1, 1],
 	[ELINA.refinery, 3, 1],
 	[ELINA.bookshop, 0, 2],
@@ -10403,13 +10404,25 @@ const ELINA_AT: [string, number, number][] = [
 	[ELINA.bridge, 3, 3],
 ]
 export const HIDEOUT_AT: Record<string, [number, number]> = {
-	[ELINA.green]: [0, 0],
-	[ELINA.order]: [2, 0],
-	[ELINA.jail]: [4, 0],
+	[ELINA.order]: [0, 0],
+	[ELINA.green]: [2, 0],
+	[ELINA.water]: [4, 0],
 	[ELINA.sawbone]: [0, 4],
-	[ELINA.slums]: [2, 4],
-	[ELINA.water]: [4, 4],
+	[ELINA.jail]: [2, 4],
+	[ELINA.slums]: [4, 4],
 }
+/** Connections, read off the symbols on the cards (07063–07075; the town's unrevealed sides show the same ones). */
+export const ELINA_LINKS: [string, string][] = [
+	[ELINA.square, ELINA.refinery], [ELINA.square, ELINA.gilman], [ELINA.square, ELINA.grocery], [ELINA.square, ELINA.bridge],
+	[ELINA.refinery, ELINA.bridge], [ELINA.refinery, ELINA.harbour], [ELINA.harbour, ELINA.bridge],
+	[ELINA.gilman, ELINA.bookshop], [ELINA.gilman, ELINA.grocery], [ELINA.grocery, ELINA.bookshop],
+	[ELINA.order, ELINA.bookshop], [ELINA.order, ELINA.grocery],
+	[ELINA.sawbone, ELINA.bookshop], [ELINA.sawbone, ELINA.gilman],
+	[ELINA.slums, ELINA.bridge], [ELINA.slums, ELINA.harbour],
+	[ELINA.water, ELINA.refinery], [ELINA.water, ELINA.harbour],
+	[ELINA.jail, ELINA.gilman], [ELINA.jail, ELINA.square], [ELINA.jail, ELINA.bridge],
+	[ELINA.green, ELINA.refinery], [ELINA.green, ELINA.square], [ELINA.green, ELINA.grocery],
+]
 export const isElina = (g: Game) => g.scenario === 'the_vanishing_of_elina_harper'
 export const isSuspect = (code: string) => SUSPECTS.includes(code)
 export const isHideout = (code: string) => HIDEOUTS.includes(code)
@@ -10420,17 +10433,15 @@ export function ruledOut(g: Game, code: string) {
 	return e.seen.includes(code) || g.victory.includes(code) || g.enemies.some((x) => x.code === code) || g.locs.some((l) => l.code === code)
 }
 
-/** Diagonal neighbours touch; a Hideout also touches the town location in its column. */
 function elinaConnected(g: Game, l: Location): string[] {
-	return g.locs
-		.filter((o) => {
-			if (o.id === l.id) return false
-			const dx = Math.abs(o.x - l.x)
-			const dy = Math.abs(o.y - l.y)
-			if (dx === 1 && dy === 1) return true
-			return dx === 0 && dy === 2 && (isHideout(o.code) || isHideout(l.code)) && !(isHideout(o.code) && isHideout(l.code))
-		})
-		.map((o) => o.id)
+	return g.locs.filter((o) => ELINA_LINKS.some(([a, b]) => (a === l.code && b === o.code) || (b === l.code && a === o.code))).map((o) => o.id)
+}
+/** A game saved before the connections were read off the cards has its Hideouts in other dotted spaces: move them to
+ * their places (only the picture changes: ids, clues and whoever stands there stay), so later ones don't land on them.
+ * Called when a saved game is loaded, and before a Hideout comes into play. */
+export function settleHideouts<T extends Game>(g: T): T {
+	if (g.elina) for (const l of g.locs) if (HIDEOUT_AT[l.code]) [l.x, l.y] = HIDEOUT_AT[l.code]
+	return g
 }
 function elinaShroud(g: Game, l: Location, s: number) {
 	const e = g.elina!
@@ -10568,6 +10579,7 @@ function suspectOut(g: Game, code: string) {
 }
 /** A Hideout's Revelation: put it into play (revealed) in its space. */
 function hideoutOut(g: Game, code: string, extraClues = 0) {
+	settleHideouts(g)
 	const [x, y] = HIDEOUT_AT[code]
 	const l = addLoc(g, code, x, y)
 	l.revealed = true

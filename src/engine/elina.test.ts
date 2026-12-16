@@ -13,16 +13,20 @@ import {
 	canSearchLeads,
 	connected,
 	ELINA,
+	ELINA_AT,
+	ELINA_LINKS,
 	enemyHp,
 	enemyStat,
 	engagedWith,
 	fightTargets,
+	HIDEOUT_AT,
 	HIDEOUTS,
 	isAloof,
 	locAbilities,
 	newGame,
 	parleyOptions,
 	ruledOut,
+	settleHideouts,
 	shroud,
 	skillValue,
 	SUSPECTS,
@@ -85,14 +89,140 @@ function settle(g: Game, pass = true): Game {
 	return g
 }
 
+/** What each card prints at its bottom edge, card by card (not derived from ELINA_LINKS). */
+const PRINTED: Record<string, string[]> = {
+	[ELINA.refinery]: [ELINA.square, ELINA.bridge, ELINA.harbour, ELINA.green, ELINA.water],
+	[ELINA.gilman]: [ELINA.square, ELINA.bookshop, ELINA.grocery, ELINA.sawbone, ELINA.jail],
+	[ELINA.square]: [ELINA.refinery, ELINA.gilman, ELINA.grocery, ELINA.bridge, ELINA.green, ELINA.jail],
+	[ELINA.harbour]: [ELINA.refinery, ELINA.bridge, ELINA.slums, ELINA.water],
+	[ELINA.grocery]: [ELINA.square, ELINA.gilman, ELINA.bookshop, ELINA.green, ELINA.order],
+	[ELINA.bridge]: [ELINA.square, ELINA.refinery, ELINA.harbour, ELINA.slums, ELINA.jail],
+	[ELINA.bookshop]: [ELINA.gilman, ELINA.grocery, ELINA.sawbone, ELINA.order],
+	[ELINA.order]: [ELINA.bookshop, ELINA.grocery],
+	[ELINA.sawbone]: [ELINA.bookshop, ELINA.gilman],
+	[ELINA.slums]: [ELINA.bridge, ELINA.harbour],
+	[ELINA.water]: [ELINA.refinery, ELINA.harbour],
+	[ELINA.jail]: [ELINA.gilman, ELINA.square, ELINA.bridge],
+	[ELINA.green]: [ELINA.refinery, ELINA.square, ELINA.grocery],
+}
+/** Where the Hideouts sat while the connections were still a guess. */
+const OLD_AT: Record<string, [number, number]> = {
+	[ELINA.green]: [0, 0], [ELINA.order]: [2, 0], [ELINA.jail]: [4, 0],
+	[ELINA.sawbone]: [0, 4], [ELINA.slums]: [2, 4], [ELINA.water]: [4, 4],
+}
+const links = (g: Game, code: string) => connected(g, at(g, code).id).map((id) => g.locs.find((l) => l.id === id)!.code).sort()
+const addHideout = (g: Game, code: string, [x, y] = HIDEOUT_AT[code]) => {
+	g.locs.push({ id: 'H' + code, code, revealed: true, clues: 0, doom: 0, flood: 0, keys: [], hiddenKeys: [], x, y })
+	g.elina!.leads = g.elina!.leads.filter((c) => c !== code)
+}
+/** All thirteen locations out (the Hideouts in their places, or in the old ones). */
+function wholeTown(o: Parameters<typeof fresh>[0] = {}, places = HIDEOUT_AT): Game {
+	const g = structuredClone(mk(o))
+	for (const c of HIDEOUTS) addHideout(g, c, places[c])
+	return g
+}
+
+test('connections: all thirteen locations link by the symbols printed on the cards, the same from both sides', () => {
+	const g = wholeTown()
+	assert.equal(g.locs.length, 13)
+	for (const [code, to] of Object.entries(PRINTED)) {
+		assert.deepEqual(links(g, code), [...to].sort(), code)
+		for (const o of to) assert.ok(PRINTED[o].includes(code), `${o} shows ${code} too`)
+	}
+	assert.equal(ELINA_LINKS.length, 24)
+	assert.equal(new Set(ELINA_LINKS.map((e) => [...e].sort().join())).size, 24)
+})
+
+test('the map: no two locations share a space and no two connections cross or run over another location', () => {
+	const spot: Record<string, number[]> = { ...HIDEOUT_AT, ...Object.fromEntries(ELINA_AT.map(([c, x, y]) => [c, [x, y]])) }
+	assert.equal(new Set(Object.values(spot).map(String)).size, 13)
+	const side = (a: number[], b: number[], p: number[]) => Math.sign((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]))
+	for (const [a, b] of ELINA_LINKS) {
+		const [A, B] = [spot[a], spot[b]]
+		for (const [c, P] of Object.entries(spot)) if (c !== a && c !== b) assert.ok(side(A, B, P) !== 0 || (P[0] - A[0]) * (P[0] - B[0]) + (P[1] - A[1]) * (P[1] - B[1]) > 0, `${c} on ${a}–${b}`)
+		for (const [c, d] of ELINA_LINKS) {
+			if (new Set([a, b, c, d]).size < 4) continue
+			assert.ok(!(side(A, B, spot[c]) !== side(A, B, spot[d]) && side(spot[c], spot[d], A) !== side(spot[c], spot[d], B)), `${a}–${b} crosses ${c}–${d}`)
+		}
+	}
+})
+
+test('moving: to and from a Hideout only by its symbols, and Innsmouth Square’s paid move offers the same places', () => {
+	let g = wholeTown()
+	g.enemies = []
+	g.invs[0].actions = 3
+	g.invs[0].resources = 5
+	// the Esoteric Order isn't next to the Square (the old guess said it was)
+	const stay = apply(g, { t: 'move', loc: at(g, ELINA.order).id })
+	assert.equal(stay.invs[0].loc, at(g, ELINA.square).id)
+	assert.equal(stay.invs[0].actions, 3)
+	const paid = apply(g, { t: 'loc', loc: at(g, ELINA.square).id, what: 'squareMove' })
+	assert.ok(paid.prompt?.kind === 'choose')
+	assert.deepEqual(paid.prompt.options.map((o) => paid.locs.find((l) => l.id === o.id)!.code).sort(), [...PRINTED[ELINA.square]].sort())
+	for (const c of [ELINA.jail, ELINA.bridge, ELINA.slums]) {
+		g = settle(apply(g, { t: 'move', loc: at(g, c).id }))
+		assert.equal(g.invs[0].loc, at(g, c).id, c)
+	}
+	assert.equal(g.invs[0].actions, 0)
+})
+
+test('hunters follow the printed connections, through the Hideouts too', () => {
+	let g = wholeTown()
+	g.enemies = [{ uid: 980, code: ELINA.nightgaunt, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at(g, ELINA.slums).id, keys: [] }]
+	g.invs[0].loc = at(g, ELINA.sawbone).id
+	const seen: string[] = []
+	for (let k = 0; k < 4; k++) {
+		g = settle(step(g, { k: 'enemyMoves' }))
+		seen.push(g.locs.find((l) => l.id === g.enemies.find((e) => e.uid === 980)!.loc)!.code)
+	}
+	// Slums → Bridge → Jail (or the Square) → Gilman House → Sawbone Alley
+	assert.equal(seen[0], ELINA.bridge)
+	assert.ok([ELINA.jail, ELINA.square].includes(seen[1]), seen[1])
+	assert.deepEqual(seen.slice(2), [ELINA.gilman, ELINA.sawbone])
+})
+
+test('a game saved with the Hideouts’ old places: no tile lands on another, nobody moves, and it plays on', () => {
+	// every Hideout out on the old map: loading moves the tiles and nothing else
+	const old = JSON.parse(JSON.stringify(wholeTown({ players: 2 }, OLD_AT))) as Game
+	old.invs[0].loc = at(old, ELINA.jail).id
+	const g = settleHideouts(structuredClone(old))
+	for (const c of HIDEOUTS) assert.deepEqual([at(g, c).x, at(g, c).y], HIDEOUT_AT[c])
+	assert.equal(new Set(g.locs.map((l) => `${l.x},${l.y}`)).size, 13)
+	assert.equal(g.invs[0].loc, at(g, ELINA.jail).id)
+	assert.deepEqual({ ...g, locs: g.locs.map((l) => ({ ...l, x: 0, y: 0 })) }, { ...old, locs: old.locs.map((l) => ({ ...l, x: 0, y: 0 })) })
+	// one Hideout out on the old map; the one that now takes its space is found later
+	for (const first of HIDEOUTS)
+		for (const next of HIDEOUTS) {
+			if (first === next) continue
+			let h = structuredClone(mk())
+			addHideout(h, first, OLD_AT[first])
+			h.elina!.hideout = HIDEOUTS.find((c) => c !== first && c !== next)!
+			if (!h.elina!.leads.includes(next)) h.elina!.leads.push(next)
+			h = settle(step(h, { k: 'elinaLeadDrawn', inv: 0, codes: [next], choice: next }))
+			assert.ok(h.locs.some((l) => l.code === next), `${next} is out`)
+			assert.equal(new Set(h.locs.map((l) => `${l.x},${l.y}`)).size, h.locs.length, `${next} after ${first}`)
+		}
+	// and the bot finishes such games (the real Hideout isn't on the map before the accusation)
+	for (const start of [g, old]) {
+		let x = structuredClone(start)
+		const secret = at(x, x.elina!.hideout).id
+		x.locs = x.locs.filter((l) => l.id !== secret)
+		for (const i of x.invs) if (i.loc === secret) i.loc = at(x, ELINA.square).id
+		const r = rand(77)
+		let n = 0
+		while (!x.over && n++ < 8000) x = apply(x, botMove(x, r))
+		assert.ok(x.over)
+	}
+})
+
 test('setup: the town, Innsmouth Square, the Leads deck and the encounter deck', () => {
 	const g = mk({ players: 2 })
 	assert.equal(g.locs.length, 7)
 	const sq = at(g, ELINA.square)
 	assert.ok(sq.revealed)
 	assert.ok(g.invs.every((i) => i.loc === sq.id))
-	// Innsmouth Square touches the four diagonal locations
-	assert.deepEqual(connected(g, sq.id).map((id) => g.locs.find((l) => l.id === id)!.code).sort(), [ELINA.refinery, ELINA.gilman, ELINA.grocery, ELINA.bridge].sort())
+	// Innsmouth Square's symbols (its two Hideouts aren't in play yet)
+	assert.deepEqual(links(g, ELINA.square), [ELINA.refinery, ELINA.gilman, ELINA.grocery, ELINA.bridge].sort())
 	const e = g.elina!
 	assert.ok(SUSPECTS.includes(e.kidnapper) && HIDEOUTS.includes(e.hideout))
 	assert.equal(e.leads.length, 10)
@@ -112,7 +242,7 @@ test('the encounter deck holds 25 cards', () => {
 	assert.equal(total, 25)
 })
 
-test('a Hideout connects to the town location in its column and to its diagonal neighbours', () => {
+test('a Hideout found in the Leads deck comes into play connected by its symbols', () => {
 	let g = mk()
 	g = structuredClone(g)
 	g.elina!.leads = [ELINA.order, ...g.elina!.leads.filter((c) => c !== ELINA.order)]
@@ -125,8 +255,7 @@ test('a Hideout connects to the town location in its column and to its diagonal 
 	g = settle(g)
 	const o = at(g, ELINA.order)
 	assert.ok(o.revealed && o.clues === 1)
-	const near = connected(g, o.id).map((id) => g.locs.find((l) => l.id === id)!.code).sort()
-	assert.deepEqual(near, [ELINA.square, ELINA.refinery, ELINA.grocery].sort())
+	assert.deepEqual(links(g, ELINA.order), [ELINA.bookshop, ELINA.grocery].sort())
 	assert.ok(ruledOut(g, ELINA.order))
 })
 
@@ -393,6 +522,15 @@ test('Innsmouth Troublemaker: parley from a connecting location to exhaust it un
 	assert.ok(g.enemies.find((e) => e.uid === 962)!.exhausted)
 	assert.equal(at(g, ELINA.square).clues, 1 + 1)
 	assert.ok(g.elina!.stalled.includes(962))
+	// at every location of the whole town: in reach exactly from itself and the locations its symbols show
+	const t = wholeTown()
+	t.invs[0].clues = 1
+	for (const here of Object.keys(PRINTED))
+		for (const there of Object.keys(PRINTED)) {
+			t.invs[0].loc = at(t, here).id
+			t.enemies = [{ uid: 963, code: ELINA.troublemaker, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at(t, there).id, keys: [] }]
+			assert.equal(parleyOptions(t, t.invs[0]).some((o) => o.code === 'e963' && o.ok), here === there || PRINTED[here].includes(there), `${here} → ${there}`)
+		}
 	void fightTargets
 })
 
