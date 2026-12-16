@@ -17,8 +17,12 @@ import {
 	newGame,
 	PIT,
 	REEF,
+	REEF_AT,
 	REEF_CHURNING,
+	REEF_GROW,
+	REEF_GROW_OLD,
 	reefMoveCost,
+	settleReef,
 	skillValue,
 	tokenValue,
 	weaknessPool,
@@ -151,13 +155,115 @@ test('islands connect by their icons (Churning Waters, then a ring once revealed
 	assert.equal(g.tidal!.length, 0)
 	assert.equal(g.reef!.depthsAside.length, 0)
 	assert.equal(at(g, REEF.ruinsA)?.flood ?? at(g, REEF.ruinsB)?.flood ?? 2, 0, 'unrevealed depths are not flooded yet')
-	for (const l of g.locs.filter((x) => !x.code.startsWith('0716') && !x.code.startsWith('07170') && !['07171', '07172', '07173'].includes(x.code))) {
-		const isl = g.locs.filter((x) => ['07169', '07170', '07171', '07172', '07173'].includes(x.code))
-		const mine = [...isl].sort((a, b) => Math.abs(a.x - l.x) + Math.abs(a.y - l.y) - (Math.abs(b.x - l.x) + Math.abs(b.y - l.y)))[0]
-		for (const n of connected(g, l.id)) {
-			const o = g.locs.find((x) => x.id === n)!
-			if (['07169', '07170', '07171', '07172', '07173', '07168'].includes(o.code) && ['07169', '07170', '07171', '07172', '07173'].includes(l.code)) continue
-			assert.ok(Math.abs(o.x - mine.x) <= 1.01 && o.y - mine.y <= 1.01 && o.y >= mine.y - 0.01, `${o.code} near ${mine.code}`)
+	const islands = g.locs.filter((x) => ['07169', '07170', '07171', '07172', '07173'].includes(x.code))
+	const size = islands.map((isl) => {
+		const cluster = new Set([isl.id])
+		for (const id of cluster) for (const n of connected(g, id)) if (n !== at(g, REEF.churning).id && !islands.some((x) => x.id === n)) cluster.add(n)
+		return [isl.code, cluster.size]
+	})
+	assert.deepEqual(Object.fromEntries(size), { '07169': 3, '07170': 3, '07171': 4, '07172': 2, '07173': 4 })
+})
+
+/** What each revealed island prints at its bottom edge besides Churning Waters, card by card (not derived from ISLAND_LINKS). */
+const PRINTED: Record<string, string[]> = {
+	[REEF.lonely]: [REEF.black, REEF.salt],
+	[REEF.cove]: [REEF.salt, REEF.waveworn],
+	[REEF.waveworn]: [REEF.black, REEF.cove],
+	[REEF.salt]: [REEF.cove, REEF.lonely],
+	[REEF.black]: [REEF.lonely, REEF.waveworn],
+}
+const ISLES = Object.keys(PRINTED)
+const permutations = (a: string[]): string[][] => (a.length < 2 ? [a] : a.flatMap((x, k) => permutations([...a.slice(0, k), ...a.slice(k + 1)]).map((r) => [x, ...r])))
+/** No two tiles share room, no connection crosses another or runs over a third tile (a tile fills about 0.8 × 0.9 of its space). */
+function clean(g: Game, what: string) {
+	const ls = g.locs
+	const edges = ls.flatMap((a) => connected(g, a.id).filter((id) => id > a.id).map((id) => [a, ls.find((l) => l.id === id)!] as const))
+	type P = { x: number; y: number }
+	const side = (a: P, b: P, c: P) => Math.sign(Math.round(((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 1e6))
+	for (const a of ls) for (const b of ls) if (a !== b) assert.ok(Math.abs(a.x - b.x) > 0.95 || Math.abs(a.y - b.y) > 0.95, `${what}: ${a.code} on ${b.code}`)
+	for (const [a, b] of edges) {
+		for (const c of ls) {
+			if (c === a || c === b) continue
+			for (let t = 0; t <= 1; t += 0.01) assert.ok(Math.abs(a.x + (b.x - a.x) * t - c.x) > 0.4 || Math.abs(a.y + (b.y - a.y) * t - c.y) > 0.45, `${what}: ${a.code}–${b.code} runs over ${c.code}`)
+		}
+		for (const [c, d] of edges) {
+			if (new Set([a, b, c, d]).size < 4) continue
+			assert.ok(!(side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b)), `${what}: ${a.code}–${b.code} crosses ${c.code}–${d.code}`)
+		}
+	}
+}
+
+test('the islands link by the symbols printed on the cards, the same from both sides', () => {
+	let g = mk()
+	for (const c of ISLES) g = land(g, c)
+	for (const [c, to] of Object.entries(PRINTED)) {
+		assert.deepEqual(neighbourCodes(g, c).filter((x) => ISLES.includes(x)).sort(), [...to].sort(), c)
+		assert.ok(neighbourCodes(g, c).includes(REEF.churning))
+		for (const o of to) assert.ok(PRINTED[o].includes(c))
+	}
+})
+
+test('the map stays clean after every reveal, in any order: no line crosses another or runs over a location', () => {
+	permutations(ISLES).forEach((order, k) => {
+		let g = mk({ seed: 1 + k })
+		clean(g, 'setup')
+		for (const c of order) {
+			g = land(g, c)
+			assert.deepEqual([at(g, c).x, at(g, c).y], REEF_AT[c])
+			clean(g, order.join())
+		}
+		assert.equal(g.locs.length, 17)
+	})
+})
+
+test('the facedown islands are dealt into the places at random: a place doesn’t tell which island it is', () => {
+	const seen = new Set<string>()
+	for (let seed = 1; seed <= 40; seed++) {
+		const g = mk({ seed })
+		const l = at(g, REEF.lonely)
+		seen.add(`${l.x},${l.y}`)
+	}
+	assert.equal(seen.size, 5)
+})
+
+test('a game saved on the old Devil Reef map: the tiles move, nothing else changes, and it plays on', () => {
+	const SPOTS: [number, number][] = [[1, 0], [4.4, 0], [7.8, 0], [1, 2.6], [7.8, 2.6]]
+	const r1 = (v: number) => Math.round(v * 10) / 10
+	const bare = (g: Game) => ({ ...g, locs: g.locs.map((l) => ({ ...l, x: 0, y: 0 })) })
+	for (let shown = 0; shown <= 5; shown++) {
+		for (const order of permutations(ISLES).filter((_, k) => k % 11 === 0)) {
+			// the same game on the new map, then put back as the old one drew it
+			let now = mk({ players: 2, seed: 7 })
+			for (const c of order.slice(0, shown)) now = land(now, c)
+			const old = structuredClone(now)
+			const place: Record<string, [number, number]> = Object.fromEntries(order.map((c, k) => [c, SPOTS[(k * 2 + shown) % 5]]))
+			const links = (g: Game) => g.locs.map((l) => [...connected(g, l.id)].sort())
+			for (const l of old.locs) if (l.code === REEF.churning) [l.x, l.y] = [4.4, 2.3]
+			for (const c of ISLES) {
+				const isl = at(old, c)
+				const [x, y] = place[c]
+				if (isl.revealed) {
+					const caves = now.locs.filter((l) => l !== at(now, c) && !ISLES.includes(l.code) && l.code !== REEF.churning)
+					const nt = [...REEF_GROW[c].t, ...REEF_GROW[c].d]
+					;[...REEF_GROW_OLD[c].t, ...REEF_GROW_OLD[c].d].forEach(([dx, dy], k) => {
+						const cave = caves.find((l) => r1(l.x) === r1(REEF_AT[c][0] + nt[k][0]) && r1(l.y) === r1(REEF_AT[c][1] + nt[k][1]))!
+						const o = old.locs.find((l) => l.id === cave.id)!
+						;[o.x, o.y] = [r1(x + dx), r1(y + dy)]
+					})
+				}
+				;[isl.x, isl.y] = [x, y]
+			}
+			assert.deepEqual(links(old), links(now), 'the same places touched on the old map')
+			const g = settleReef(structuredClone(old))
+			assert.deepEqual(bare(g), bare(old))
+			assert.deepEqual(links(g), links(old))
+			clean(g, `old map, ${shown} revealed`)
+			assert.deepEqual(settleReef(structuredClone(g)), g, 'loading it again changes nothing')
+			const r = rand(5)
+			let h = g
+			let n = 0
+			while (!h.over && n++ < 8000) h = apply(h, botMove(h, r))
+			assert.ok(h.over)
 		}
 	}
 })

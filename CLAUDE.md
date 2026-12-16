@@ -224,8 +224,11 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `#made_it_safely_to_their_vehicles` (+2 XP), else no_resolution_defeated → R1. The struggle for air (`gasping`) is
   the Pit's rule only. Steps named `deep*` go to `deepStep`.
   Devil Reef (Innsmouth Scenario IV) is the very last section of engine.ts (`isReef(g)`, `REEF` codes, `g.reef`).
-  Churning Waters at `REEF_CHURNING`, the five islands shuffled into `REEF_SPOTS` (clusters 3 wide × 2 tall, apart so
-  caves of different islands never touch). `reefConnected`: Churning Waters ↔ every island; revealed islands link in
+  Churning Waters at `REEF_CHURNING`; each island has its own place (`REEF_AT`), chosen with the cave sides in `REEF_GROW`
+  so that no line crosses another or runs over a tile and caves of different islands never touch (a test tries all 120
+  reveal orders: change places and sides together). Facedown islands are dealt into the five places at random and
+  `settleReef` swaps an island into its own place when it is revealed (so the map leaks nothing); it also moves a game
+  saved on the older map (`loadSaved`, caves found by `REEF_GROW_OLD`). `reefConnected`: Churning Waters ↔ every island; revealed islands link in
   a ring by their icons (`ISLAND_LINKS`, read off the card pictures: Lonely–Black–Waveworn–Cove–Salt–Lonely); caves
   connect to orthogonal neighbours (adjacency, never Ocean–Ocean). `reefRevealed` grows each island's caves from
   `REEF_GROW` (Tidal Tunnels from `g.tidal`, Unfathomable Depths from `reef.depthsAside` — one of each a/b removed at
@@ -364,6 +367,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `swarm` — a hundred beating wings —, the nursery's subsonic `hum`, crystals). the_silent_heath's non-enemy cards use
   arkham.build only.
 
+- The Pit of Despair's table has what the later scenarios have: compact tiles, `PitMarker` (keys, flashbacks, the
+  Amalgam), `SeaCave` + `FloodTide`. On every compact tile the flood level is a small line at the top (`.flood-status.slim`)
+  and the name is drawn again above the water (`.rail-name.wet`).
+
 ## Hard rules
 
 - Engine determinism: no `Math.random`/`Date.now` in `src/engine/**`; use the seeded rng.
@@ -409,7 +416,7 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
    the Waveworn Idol's extra action outside your own turn; Thomas Dawson takes no ally slot; card moves (events) don't pay
-   the Ocean swim cost; the island spots and which side each cave grows on (the guide's diagram leaves it open);
+   the Ocean swim cost;
    Salt Marshes uses the errata'd "increase its flood level" (the printed card says fully flooded); the bot drowns or is
    overrun early (tests force keys, claims and the act). Elina Harper's
    guesses to check against the real cards: Suspects count as Victory 0 (the act needs the kidnapper in the victory

@@ -146,7 +146,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   the Order, the +1 token, the jailbreak), the Innsmouth Shoggoth, the rising tide with every agenda, every encounter
   card, the chaos tokens, and the escape at the Railroad Station.
 - **Scenario IV: Devil Reef**, fully automated: three weeks earlier, out to sea in Mr. Moore's Fishing Vessel. Sail
-  it between Churning Waters and the five islands (they link by their connection icons), climb in and out of it, or
+  it between Churning Waters and the five islands (they link by their connection icons, laid out so no lines cross), climb in and out of it, or
   swim for 3 actions — fully flooded water outside the boat means a struggle for air. Each island grows its caves as
   it is revealed: Tidal Tunnels with the red, yellow, green and blue keys, and the Unfathomable Depths of Y'ha-nthlei,
   where two of those keys and a pile of clues claim the purple, white and black keys, Flashbacks IX–XI and their

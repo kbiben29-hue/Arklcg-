@@ -14928,12 +14928,28 @@ export const REEF = {
 export const isReef = (g: Game) => g.scenario === 'devil_reef'
 const ISLANDS = [REEF.lonely, REEF.cove, REEF.waveworn, REEF.salt, REEF.black]
 const TUNNELS = [PIT.underwaterCavern, PIT.underwaterCavern, PIT.tidalPool, PIT.tidalPool, PIT.undergroundRiver, PIT.undergroundRiver, REEF.bootA, REEF.bootB]
-/** The five island spots around Churning Waters (x, y on the table): each has room for its caves below, left and right
- * (the clusters sit apart, so caves of different islands are never adjacent). */
-export const REEF_SPOTS: [number, number][] = [[1, 0], [4.4, 0], [7.8, 0], [1, 2.6], [7.8, 2.6]]
-export const REEF_CHURNING: [number, number] = [4.4, 2.3]
+/** Each island's own place around Churning Waters (x, y on the table), in the order of the ring its icons make. Together
+ * with REEF_GROW they are chosen so that no two connections cross or run over another location, and so that caves of
+ * different islands are never adjacent. Unrevealed islands are dealt into the five places at random; an island takes its
+ * own place when it is revealed (`settleReef`), so the map never hints at what is still facedown. */
+export const REEF_AT: Record<string, [number, number]> = {
+	[REEF.lonely]: [2.2, 0],
+	[REEF.black]: [1, 1.4],
+	[REEF.waveworn]: [3.1, 3.2],
+	[REEF.cove]: [5.2, 1.3],
+	[REEF.salt]: [3.7, 0],
+}
+export const REEF_CHURNING: [number, number] = [3.7, 1.7]
 /** Where each island's revealed text puts its caves: Tidal Tunnels (t) and Unfathomable Depths (d), relative to it. */
-const REEF_GROW: Record<string, { t: [number, number][]; d: [number, number][] }> = {
+export const REEF_GROW: Record<string, { t: [number, number][]; d: [number, number][] }> = {
+	[REEF.lonely]: { t: [[-1, 0], [0, 1]], d: [] },
+	[REEF.cove]: { t: [[0, 1]], d: [[0, 2]] },
+	[REEF.waveworn]: { t: [[-1, 0], [0, 1]], d: [[1, 0]] },
+	[REEF.salt]: { t: [[1, 0]], d: [] },
+	[REEF.black]: { t: [[-1, 0], [0, 1]], d: [[-1, 1]] },
+}
+/** Where the caves grew before the islands had their own places (games saved then), in REEF_GROW's order. */
+export const REEF_GROW_OLD: typeof REEF_GROW = {
 	[REEF.lonely]: { t: [[-1, 0], [1, 0]], d: [] },
 	[REEF.cove]: { t: [[0, 1]], d: [[-1, 1]] },
 	[REEF.waveworn]: { t: [[-1, 0], [1, 0]], d: [[0, 1]] },
@@ -14985,7 +15001,7 @@ export const holdsRelic = (g: Game, i: Investigator, k: Key) => !!g.reef?.relics
  * side; an unrevealed island (circle) only to Churning Waters; revealed, they link in a ring — Lonely Isle (square) to
  * Black Reef (plus) and Salt Marshes (diamond), Hidden Cove (heart) to Salt Marshes and Waveworn Island (star),
  * Waveworn Island to Black Reef. */
-const ISLAND_LINKS: [string, string][] = [
+export const ISLAND_LINKS: [string, string][] = [
 	[REEF.lonely, REEF.black],
 	[REEF.lonely, REEF.salt],
 	[REEF.cove, REEF.salt],
@@ -15063,7 +15079,7 @@ function setupReef(g: Game, s: Setup) {
 	r.aboard = g.invs.map((i) => i.idx)
 	// the five Devil Reef islands, shuffled into their spots, unrevealed
 	const isl = shuffle([...ISLANDS], rng(g))
-	isl.forEach((code, k) => addLoc(g, code, REEF_SPOTS[k][0], REEF_SPOTS[k][1]))
+	isl.forEach((code, k) => addLoc(g, code, ...REEF_AT[ISLANDS[k]]))
 	// the Unfathomable Depths: one of each name removed without looking; the other 3 set aside
 	r.depthsAside = shuffle([[REEF.grottoA, REEF.grottoB], [REEF.ruinsA, REEF.ruinsB], [REEF.templeA, REEF.templeB]].map((p) => p[pick(2, rng(g))]), rng(g))
 	g.tidal = shuffle([...TUNNELS], rng(g))
@@ -15103,8 +15119,42 @@ function reefPlace(g: Game, from: Location, code: string, dx: number, dy: number
 	if (g.locs.some((l) => r10(l.x) === x && r10(l.y) === y)) return
 	addLoc(g, code, x, y)
 }
+/** Put every revealed island in its own place, its caves along with it, and the unrevealed ones in the places left over.
+ * Only the picture changes: ids, clues, floods and whoever is there stay, and the same locations touch. Called when an
+ * island is revealed, and when a game saved on the older map is loaded. */
+export function settleReef<T extends Game>(g: T): T {
+	if (!g.reef) return g
+	const same = (l: Location, [x, y]: [number, number]) => r10(l.x) === x && r10(l.y) === y
+	const moves: [Location, number, number][] = []
+	const free = { ...REEF_AT }
+	for (const l of g.locs) {
+		if (l.code === REEF.churning) moves.push([l, ...REEF_CHURNING])
+		if (!isIsland(l) || !l.revealed) continue
+		const [x, y] = REEF_AT[l.code]
+		delete free[l.code]
+		if (same(l, [x, y])) continue
+		moves.push([l, x, y])
+		const old = REEF_GROW_OLD[l.code]
+		const now = REEF_GROW[l.code]
+		;[...old.t, ...old.d].forEach(([dx, dy], k) => {
+			const cave = g.locs.find((c) => isCave(c) && same(c, [r10(l.x + dx), r10(l.y + dy)]))
+			const [nx, ny] = [...now.t, ...now.d][k]
+			if (cave) moves.push([cave, r10(x + nx), r10(y + ny)])
+		})
+	}
+	const hidden = g.locs.filter((l) => isIsland(l) && !l.revealed)
+	const homeless = hidden.filter((l) => {
+		const k = Object.keys(free).find((c) => same(l, free[c]))
+		if (k) delete free[k]
+		return !k
+	})
+	Object.values(free).forEach(([x, y], k) => homeless[k] && moves.push([homeless[k], x, y]))
+	for (const [l, x, y] of moves) [l.x, l.y] = [x, y]
+	return g
+}
 function reefRevealed(g: Game, l: Location) {
 	const r = g.reef!
+	if (isIsland(l)) settleReef(g)
 	const grow = REEF_GROW[l.code]
 	if (grow) {
 		for (const [dx, dy] of grow.t) {

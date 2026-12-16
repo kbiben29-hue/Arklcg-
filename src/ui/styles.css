@@ -2186,3 +2186,101 @@ input.search:focus {
 		animation: none;
 	}
 }
+
+/* Devil Reef: an island drifts to its own place when it is revealed */
+.loc.drifts {
+	transition:
+		left 0.7s ease-in-out,
+		top 0.7s ease-in-out,
+		box-shadow 0.2s,
+		transform 0.2s;
+}
+/* flood on a compact tile: one small line at the top, so the location's name stays readable */
+.flood-status.slim {
+	top: 3px;
+	bottom: auto;
+	left: 2px;
+	right: 2px;
+	flex-direction: row;
+	justify-content: center;
+	gap: 2px;
+}
+.flood-status.slim span {
+	padding: 1px 4px;
+	font-size: 11px;
+	background: #102633cc;
+}
+/* ---------------------------------------------------------------- The Pit of Despair: a sea cave */
+.sea-cave {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+	background: radial-gradient(75% 70% at 50% 42%, transparent 40%, #02070ae6 100%);
+}
+.sea-cave .glimmer {
+	position: absolute;
+	inset: -20%;
+	background:
+		radial-gradient(22% 9% at 32% 30%, #6fc6d41c, transparent 70%),
+		radial-gradient(18% 7% at 62% 55%, #6fc6d418, transparent 70%),
+		radial-gradient(26% 8% at 48% 78%, #6fc6d41f, transparent 70%);
+	animation: glimmer 13s ease-in-out infinite alternate;
+}
+.sea-cave .glimmer.g2 {
+	animation-duration: 19s;
+	animation-direction: alternate-reverse;
+	opacity: 0.7;
+}
+@keyframes glimmer {
+	0% {
+		transform: translate(-3%, -1%) scaleY(0.8);
+	}
+	100% {
+		transform: translate(3%, 2%) scaleY(1.25);
+	}
+}
+.sea-cave .drop {
+	position: absolute;
+	top: 0;
+	width: 2px;
+	height: 12px;
+	border-radius: 2px;
+	background: linear-gradient(transparent, #a9dbe699);
+	opacity: 0;
+	animation: cavedrop 6s ease-in infinite;
+}
+@keyframes cavedrop {
+	0%,
+	78% {
+		top: -2%;
+		opacity: 0;
+	}
+	80% {
+		opacity: 0.8;
+	}
+	98% {
+		opacity: 0.6;
+	}
+	100% {
+		top: 92%;
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.sea-cave .glimmer,
+	.sea-cave .drop {
+		animation: none;
+	}
+	.loc.drifts {
+		transition: none;
+	}
+}
+/* the name again, above the water */
+.rail-name.wet {
+	left: 2px;
+	right: 2px;
+	bottom: 2px;
+	pointer-events: none;
+	background: linear-gradient(transparent, #041019b3 40%);
+}

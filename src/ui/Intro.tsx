@@ -183,7 +183,7 @@ const glow = evening ? '#ffb070' : traces ? '#e6c27a' : reef ? '#8fd0c8' : town 
 											</div>
 										)
 									})}
-									{!vale && <div>
+									{game.scenario === 'the_pit_of_despair' && <div>
 										<b className="title" style={{ fontSize: 18 }}>
 											Struggle for air
 										</b>

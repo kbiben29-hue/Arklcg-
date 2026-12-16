@@ -24,6 +24,7 @@ import {
 	emptySpaces,
 	facing,
 	isRock,
+	PIT,
 	isVale,
 	railsOf,
 	rockCantMove,
@@ -194,8 +195,10 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.deep && <TownFog thick={0} />}
 			{g.deep && <FloodTide stage={g.agenda.stage} />}
 			{g.reef && <SeaSwell stage={g.agenda.stage} />}
+			{isPit(g) && <SeaCave />}
+			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -399,14 +402,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.deep && <DeepMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.reef && <ReefMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
-			{g.depths && (
-				<div className="frame" style={{ left: center + 226, top: 6, width: 120, height: 50, padding: '6px 8px', fontSize: 13, lineHeight: 1.15 }} title="The Amalgam is in the depths">
-					<div className="title" style={{ color: '#8cc' }}>
-						The Depths
-					</div>
-					<div className="muted">The Amalgam lurks {g.depths.keys.map((k) => <KeyDot key={k} k={k} size={12} />)}</div>
-				</div>
-			)}
+			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
 			</div>
 			<SoundButton style={{ right: 146, top: 12 }} />
 			<button className="btn sq" style={{ position: 'absolute', right: 98, top: 12 }} onClick={onLog} title="Log">
@@ -614,7 +610,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces
+	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
 	const W = vertical ? Math.max(fitW, V_MIN_TILE) : fitW
@@ -870,7 +866,7 @@ function LocTile({
 	const vessel = g.reef?.vessel === l.id
 	return (
 		<div
-			className={'loc ' + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '')}
+			className={'loc ' + (g.reef ? 'drifts ' : '') + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '')}
 			style={{ left: at.left, top: at.top, width: W, height: H, borderRadius: 6 }}
 		>
 			<div {...press}>
@@ -891,9 +887,12 @@ function LocTile({
 			{(l.revealed || !!g.deep) && l.flood > 0 && (
 				<>
 					<div className="flood" style={{ height: l.flood === 2 ? '72%' : '36%' }} />
-					<div className="flood-status" title={l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}>
-						<FloodToken full={l.flood === 2} size={Math.min(30, W * 0.36)} />
-						<span>{l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}</span>
+					{compact && (
+						<div className="rail-name wet">{l.revealed ? card(l.code).name : ((card(l.code) as { backName?: string }).backName ?? card(l.code).name)}</div>
+					)}
+					<div className={'flood-status' + (compact ? ' slim' : '')} title={l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}>
+						<FloodToken full={l.flood === 2} size={compact ? Math.min(22, W * 0.24) : Math.min(30, W * 0.36)} />
+						<span>{compact ? (l.flood === 2 ? 'Full' : 'Partial') : l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}</span>
 					</div>
 				</>
 			)}
@@ -3655,6 +3654,37 @@ export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => vo
 					)}
 				</div>
 			</Parch>
+		</div>
+	)
+}
+
+const isPit = (g: Game) => g.scenario === 'the_pit_of_despair'
+/** The Pit of Despair: the dark closing in, water light moving on the rock, drips falling from the roof of the cave. */
+function SeaCave() {
+	return (
+		<div className="sea-cave" aria-hidden>
+			<div className="glimmer" />
+			<div className="glimmer g2" />
+			{[14, 31, 47, 66, 83].map((x, k) => (
+				<span key={x} className="drop" style={{ left: `${x}%`, animationDuration: `${5.5 + ((k * 7) % 5) * 1.3}s`, animationDelay: `${-k * 2.3}s` }} />
+			))}
+		</div>
+	)
+}
+
+/** The Pit of Despair: keys held, flashbacks read, the Amalgam in the depths (tap / hold: the scenario reference card). */
+function PitMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const keys = g.invs.reduce((n, i) => n + i.keys.length, 0)
+	return (
+		<div className="frame harper-marker" style={{ left, top: 6, width: 176, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Keys held · flashbacks I–IV read · whether The Amalgam is in the depths, and the keys it took. Tap: the scenario reference card">
+			<div className="title" style={{ color: '#9fd0d8', fontSize: 15, whiteSpace: 'nowrap' }}>
+				≈ The Depths
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+				⚷{keys} · ✦{g.flashbacks.length}/4
+				{g.depths ? <span style={{ color: '#e0a070' }}> · Amalgam lurks {g.depths.keys.map((k) => <KeyDot key={k} k={k} size={12} />)}</span> : null}
+			</div>
 		</div>
 	)
 }
