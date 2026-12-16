@@ -388,6 +388,42 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - `Art` borrows the revealed side's picture when a location's back was never scanned (Traces' 73008–73012, 73050–73052).
 - Every rules change gets a test; run `npm test` before committing.
 
+## Checklist for a new scenario (and for bringing an old one up to date)
+
+What Traces to Nowhere, Elina Harper, Devil Reef and the Pit were brought up to in December 2026. Every new scenario
+starts here.
+
+Map
+- Connections come from the cards: adjacency only where the guide says so (the Pit, In Too Deep, caves), else the symbols
+  printed at the bottom of each location. Look at the pictures (`img()` / `imgBuild()`), don't guess. Check that every link
+  shows on both cards, and write them as a `*_LINKS` list; the `*Connected` function uses that, never x/y.
+- Lay the places out so that no line crosses another or runs over a third tile. A tile fills about 0.8 × 0.9 of its
+  space; keep groups that must not touch at least 1.1 apart (adjacency is exactly 1). About 6 columns × 5 rows or less
+  keeps tiles big on a phone in both modes. With many tiles, search for the layout with a throwaway script.
+- The layout must not give away what is facedown. If locations are shuffled, deal them into the places at random and move
+  each to its own place when it is revealed (`settleReef`).
+- Changing a layout: games already saved must still work. Either move the tiles on load (`settleHideouts`, `settleReef`
+  in `loadSaved`, undo history too; running it twice changes nothing) or keep the old places for that game
+  (`tracesSpot`). Only x/y may change: never ids, clues or who stands where.
+- Tests: the printed links written out card by card (`PRINTED`, not derived from the links list), no crossings (`clean`
+  in reef.test.ts), every reveal order if places appear during play, and an old save that loads and plays to the end.
+
+Table
+- Compact tiles: add the scenario to `tiles` in `Map` (Table.tsx). Flood tags and names above the water then come free.
+- A marker next to the act (`*Marker`, in `.v-marker`), tap → the scenario reference card or its own window (`onPursuit`);
+  the act's line in `TopBar` says what to do now.
+- An atmosphere layer behind the table (`SeaCave`, `TownFog`, `SeaSwell`…), off under `prefers-reduced-motion`.
+- An ambience in App.tsx's `setAmbience`: it plays in the intro too. Without one, Innsmouth falls back to `caves` and the
+  Vale to `vale`. The intro's picture, face and glow are in Intro.tsx.
+
+Words
+- `scenarioRules` in data.ts must say how locations connect, in line with the map. Rules that belong to one scenario stay
+  there (Intro.tsx shows "Struggle for air" only for the Pit; Devil Reef has its own text).
+
+Before publishing
+- Look at it at 932×430 and 430×932, early and with the whole map out (put a game in `ark.game` in localStorage, then
+  Continue); `npx tsc --noEmit -p .`, `npm test`, `npm run build`; update this file and README.md; a push to main publishes.
+
 Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScenario.tsx`, `ManualTable.tsx`, saved in
 `ark.fhv.fateTable`); the old Final Evening viewer (`finaleveningguide.ts`) is no longer reachable from the home screen.
 
@@ -411,7 +447,8 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-1. Innsmouth: Scenario V, Horror in High Gear (reads `*_brought_to_the_lighthouse` later in the campaign), and the rest of the campaign, reading `ark.tic` (memories, flags such as
+1. Innsmouth: replacement investigators for the killed or insane (Hemlock Vale has them: `needsReinforcements`/`reinforce` in
+   store.ts, `ui/Reinforce.tsx`; `ark.tic` doesn't track it yet). Next up: Scenario V, Horror in High Gear (reads `*_brought_to_the_lighthouse` later in the campaign), and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
