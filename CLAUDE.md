@@ -371,7 +371,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); Written in Rock's and The Twisted Hollow's
   locations use arkham.build only (ArkhamDB has their sides swapped), as do 10607b, 10610b and 10611b. In the woods
   Dark tiles are dimmed (`.loc.dark`), the lantern casts `.lantern-glow`, fireflies drift, and the `forest` ambience
-  plays (crickets, owl, twigs, rustles, wolves, the bear's `wheeze`). Day Two rains (`.rain` streaks, the `rain`
+  plays (crickets, owl, twigs, rustles, wolves, the bear's `wheeze`). The four Vale preludes (`isVale`) draw their
+  locations as art tiles too: `Map` spaces them wider (`vale`: 1.6 × W) instead of changing `VALE_LAYOUT` (saved games
+  keep their x/y), residents and enemies hang in the gap to the right (`right: -0.52 W`), and investigators stand on the
+  top of the picture so the name stays clear. Day Two rains (`.rain` streaks, the `rain`
   ambience: hiss and roof drumming, `patter`, `drip`, far `thunder`, the children's `lilt`, the effigy's `mirrors`);
   flipping the act thunders. The rail maze is drawn as compact art tiles with SVG track stubs. Hemlock House is drawn as
   art tiles in its fixed 3×4 shape with floor labels; Living rooms breathe with a red glow and a health badge (tap your
