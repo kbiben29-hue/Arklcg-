@@ -475,6 +475,8 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
+Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards): **`ARKHAM-TODO.md` is the list**, same rules
+   as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth: replacement investigators for the killed or insane (Hemlock Vale has them: `needsReinforcements`/`reinforce` in
    store.ts, `ui/Reinforce.tsx`; `ark.tic` doesn't track it yet). Next up: Scenario VI, A Light in the Fog (reads `*_brought_to_the_lighthouse`, `reached_falcon_point_before_sunrise` / `_after_sunrise`), and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
