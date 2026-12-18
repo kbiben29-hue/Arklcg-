@@ -13,6 +13,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   came (it adds a token to the bag), walk the Vale on Day One, read the codex at each location, meet the residents
   and parley with them (each has their own cost or test), raise Relationship Levels, and choose where to survey first.
   No damage, no encounter deck; the agenda ends the day. The Vale has its own daytime sounds (breeze, birds, bell).
+  In all four Vale preludes the locations are art tiles (name underneath, residents beside them; hold one to read it).
 - **The Feast of Hemlock Vale — Day One: Written in Rock**, fully automated: start it from the prelude's end screen
   with the hand, asset, resources and clues you kept. Gather scraps in the caves of North Point Mine and reach the
   Control Station before the cave-in; then ride the Mine Cart through a maze of Rail Tunnels — slide and swap tunnels

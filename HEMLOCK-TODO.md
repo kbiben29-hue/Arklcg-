@@ -15,7 +15,7 @@ Goal: Hemlock Vale looks, feels and plays like *The Innsmouth Conspiracy* and *T
 
 ## Part 1: Make the locations and table match
 
-- [ ] **1. The Vale's locations as art tiles.** The biggest difference. The four Vale preludes (Welcome to Hemlock
+- [x] (2026-12-17) **1. The Vale's locations as art tiles.** The biggest difference. The four Vale preludes (Welcome to Hemlock
   Vale!, Dawn of the Second Day, Dawn of the Final Day, The Final Evening) still show shrunken full cards; Innsmouth and
   Traces show art tiles with the name underneath. Turn on `tiles` for them in `Map` (Table.tsx), and spread
   `VALE_LAYOUT` out to suit the new shape. Check that residents, clues, investigators and enemies don't cover the names,

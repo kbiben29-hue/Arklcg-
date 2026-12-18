@@ -640,12 +640,14 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	// the rail maze is drawn as compact art tiles (hold one to read the card), so the tunnels stay big enough to tap
 	const rails = !!g.rock && g.act.stage === 2
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
-	const tiles = rails || (!!g.hollow && rows > 3) || house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || gear || isPit(g)
+	// the Vale (its four preludes) is drawn as art tiles too, spaced wider so the residents stand beside each tile
+	const vale = isVale(g)
+	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || gear || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
-	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * 0.78, (area.h / rows) / ratio * 0.86)
+	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * (vale ? 0.62 : 0.78), (area.h / rows) / ratio * 0.86)
 	const W = vertical || gear ? Math.max(fitW, V_MIN_TILE) : fitW
 	const H = W * ratio
-	const spread = W * (house ? 1.5 : tiles ? 1.25 : 1.32)
+	const spread = W * (house ? 1.5 : vale ? 1.6 : tiles ? 1.25 : 1.32)
 	const cw = vertical || gear ? Math.max(W * 1.25, Math.min(spread, area.w / cols)) : Math.min(spread, area.w / cols)
 	const ch = gear ? Math.max(H * 1.3, Math.min(H * 1.6, area.h / rows)) : vertical ? Math.max(H * 1.15, Math.min(H * 1.4, area.h / rows)) : Math.min(H * 1.1, area.h / rows)
 	const ox = area.x + Math.max(0, area.w - cw * cols) / 2
@@ -1011,7 +1013,8 @@ function LocTile({
 					))}
 				</div>
 			)}
-			<div style={{ position: 'absolute', left: 0, right: 0, bottom: small ? -8 : -12, display: 'flex', justifyContent: 'center', gap: 2 }}>
+			{/* the Vale's tiles keep their name clear: investigators stand on the top of the picture */}
+			<div style={{ position: 'absolute', left: 0, right: 0, ...(isVale(g) && compact ? { top: 3 } : { bottom: small ? -8 : -12 }), display: 'flex', justifyContent: 'center', gap: 2 }}>
 				{invs.filter((i) => !aboard(g, i) && !carOf(g, i)).map((i) => (
 					<Art
 						key={i.idx}
@@ -1021,7 +1024,7 @@ function LocTile({
 					/>
 				))}
 			</div>
-			<div style={{ position: 'absolute', right: -W * 0.24, top: g.gear?.cars.some((c) => c.loc === l.id) ? H * 0.36 : 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+			<div style={{ position: 'absolute', right: isVale(g) && compact ? -W * 0.52 : -W * 0.24, top: g.gear?.cars.some((c) => c.loc === l.id) ? H * 0.36 : 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
 				{residentsAt(g, l.id).map((r) => (
 					<ResidentChip key={r.code} g={g} code={r.code} w={W * 0.46} onTap={() => setPop({ kind: 'resident', code: r.code })} hot={myTurn && here && parleyOptions(g, me).some((o) => o.code === r.code && o.ok)} />
 				))}
