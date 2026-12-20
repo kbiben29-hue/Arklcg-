@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CAMPAIGNS, CLASSES, GUIDE, INVESTIGATORS, PCARDS, type CampaignId, type Cls } from '../data/data'
 import type { Difficulty } from '../engine/types'
-import { deckById, deleteDeck, type Party } from '../store'
+import { deckById, deleteDeck, needsReinforcements, type Party, type TdcLog } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 import { DrownedGuide } from './Drowned'
@@ -28,6 +28,7 @@ export function Home({
 	onReef,
 	onGear,
 	onBeneath,
+	drowned,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -63,8 +64,13 @@ export function Home({
 	onGear?: () => void
 	/** Interlude III, Beneath the Waves */
 	onBeneath?: () => void
+	/** The Drowned City campaign in progress: carry on (Prologue, reinforcements, the log) or read the log */
+	drowned?: { log: TdcLog; onContinue: () => void; onLog: () => void }
 }) {
 	const [guide, setGuide] = useState(false)
+	const [restart, setRestart] = useState(false)
+	const tdcLog = drowned?.log
+	const tdcLabel = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : 'Campaign log'
 	return (
 		<div className="v-home" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
@@ -169,17 +175,34 @@ export function Home({
 						const c = CAMPAIGNS[id]
 						const first = GUIDE[c.first]
 						return (
-							<div key={id} className="campaign-pick" onClick={() => (c.soon ? setGuide(true) : onNew(id))} style={{ cursor: 'pointer', width: 270 }}>
+							<div key={id} className="campaign-pick" onClick={() => (c.soon ? setGuide(true) : id === 'tdc' && drowned ? drowned.onContinue() : onNew(id))} style={{ cursor: 'pointer', width: 270 }}>
 								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 270, height: 127, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
 								<div className="title gold" style={{ fontSize: 22, marginTop: 6, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
 									{c.name}
 								</div>
 								<div className="muted" style={{ fontSize: 15, margin: '2px 0 8px' }}>
-									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : `${first.header}: ${first.name}`}
+									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : id === 'tdc' && tdcLog ? `Next: ${GUIDE[tdcLog.step]?.name ?? first.name}` : first.header ? `${first.header}: ${first.name}` : first.name}
 								</div>
-								<button className="btn" style={{ width: 240, fontSize: 18 }}>
-									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : 'Begin this campaign'}
+								<button className={'btn' + (id === 'tdc' && tdcLog ? ' glow' : '')} style={{ width: 240, fontSize: 18 }}>
+									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : id === 'tdc' && tdcLog ? tdcLabel : 'Begin this campaign'}
 								</button>
+								{id === 'tdc' && (
+									<div className="v-links" style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 6, fontSize: 14 }} onClick={(e) => e.stopPropagation()}>
+										<span role="button" className="link" onClick={() => setGuide(true)}>
+											Campaign guide
+										</span>
+										{tdcLog && tdcLabel !== 'Campaign log' && (
+											<span role="button" className="link" onClick={drowned!.onLog}>
+												Log
+											</span>
+										)}
+										{tdcLog && (
+											<span role="button" className="link" onClick={() => (restart ? (setRestart(false), onNew('tdc')) : setRestart(true))}>
+												{restart ? 'Tap again: a new campaign' : 'New campaign'}
+											</span>
+										)}
+									</div>
+								)}
 							</div>
 						)
 					})}

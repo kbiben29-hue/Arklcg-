@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, isOtherworld, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
-import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTicLog, loadValeLog, needsReinforcements, saveGame, saveParty, type Party } from './store'
+import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTdcLog, loadTicLog, loadValeLog, needsReinforcements, newTdcLog, saveGame, saveParty, saveTdcLog, saveTdcPage, type Party, type TdcLog } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
@@ -13,10 +13,11 @@ import { Evening } from './ui/Evening'
 import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
 import { Reinforce } from './ui/Reinforce'
+import { DrownedLog, DrownedPrologue } from './ui/Drowned'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'prologue' | 'tdcReinforce'
 
 export default function App() {
 	const saved = loadSaved()
@@ -27,6 +28,7 @@ export default function App() {
 	const [deleteError, setDeleteError] = useState(false)
 	const [game, setGame] = useState<Game | null>(saved?.game ?? null)
 	const [history, setHistory] = useState<Game[]>(saved?.history ?? [])
+	const [tdcLogOpen, setTdcLogOpen] = useState(false)
 
 	useEffect(() => {
 		const tap = (e: Event) => {
@@ -61,7 +63,7 @@ export default function App() {
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'prologue' || screen === 'tdcReinforce' ? 'arkham' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, road, traces, beyond],
 	)
 
@@ -107,6 +109,13 @@ export default function App() {
 			return deck ? [{ code: m.code, deck: deck.cards }] : []
 		})
 		if (!investigators.length || investigators.length !== ordered.length) return
+		// The Drowned City starts with a new campaign log and the Prologue (no table yet)
+		if (party.campaign === 'tdc') {
+			saveTdcLog(newTdcLog(investigators.map((i) => i.code), investigators.map((i) => i.deck), party.difficulty, Date.now()))
+			saveTdcPage(null)
+			setScreen('prologue')
+			return
+		}
 		const g = newGame({
 			investigators,
 			difficulty: party.difficulty,
@@ -377,6 +386,9 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** The Drowned City: the campaign log, what comes next from the title screen. */
+	const tdc = loadTdcLog()
+	const tdcNext = (l: TdcLog) => (needsReinforcements(l).length ? setScreen('tdcReinforce') : l.step === 'tdc_prologue' ? setScreen('prologue') : setTdcLogOpen(true))
 	const act = (it: Intent) => {
 		if (!game) return
 		try {
@@ -419,6 +431,7 @@ export default function App() {
 				onGear={gearReady && !(game?.scenario === 'horror_in_high_gear' && !game.over) ? startGear : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
+				drowned={tdc ? { log: tdc, onContinue: () => tdcNext(tdc), onLog: () => setTdcLogOpen(true) } : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
 					setScreen('select')
@@ -480,6 +493,17 @@ export default function App() {
 	else if (screen === 'finalEvening' || screen === 'fate')
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
+	else if (screen === 'prologue' && tdc) body = <DrownedPrologue log={tdc} onHome={() => setScreen('home')} onLog={() => setTdcLogOpen(true)} />
+	else if (screen === 'tdcReinforce' && tdc)
+		body = (
+			<Reinforce
+				log={tdc}
+				save={saveTdcLog}
+				onBack={() => setScreen('home')}
+				onStart={() => tdcNext(loadTdcLog() ?? tdc)}
+				words={{ story: () => 'A member of the crew is gone: killed or driven insane. Another investigator takes their place, their Task and its progress, and builds a new deck.', lost: 'killed', done: 'The crew is whole again.', join: 'Join the crew ›', start: 'Back to the campaign ›' }}
+			/>
+		)
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
 	else if (screen === 'beneath') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #13283a, #04080c)' }}><Beneath onHome={() => setScreen('home')} onGear={startGear} /></div>
 	else if (screen === 'syzygy') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #17302c, #050b0a)' }}><Syzygy g={null} onHome={() => setScreen('home')} onDeep={startDeep} /></div>
@@ -496,9 +520,10 @@ export default function App() {
 		)
 
 	return (
-		<Stage className={screen === 'play' || screen === 'home' || screen === 'evening' || screen === 'second' || screen === 'finalEvening' || screen === 'fate' ? 'sky' : 'tentacles'}>
+		<Stage className={screen === 'play' || screen === 'home' || screen === 'prologue' || screen === 'evening' || screen === 'second' || screen === 'finalEvening' || screen === 'fate' ? 'sky' : 'tentacles'}>
 			{body}
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
+			{tdcLogOpen && tdc && <DrownedLog log={tdc} onClose={() => setTdcLogOpen(false)} />}
 			<ZoomLayer />
 			{pendingDelete && (
 				<div className="overlay" style={{ zIndex: 100 }} onClick={() => setPendingDelete(null)}>

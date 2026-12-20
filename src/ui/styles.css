@@ -2466,3 +2466,11 @@ input.search:focus {
 		animation: none !important;
 	}
 }
+
+/* small text links under a home-screen card (The Drowned City: guide, log, new campaign) */
+.link {
+	color: var(--gold);
+	text-decoration: underline dotted;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}

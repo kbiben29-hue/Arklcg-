@@ -25,7 +25,7 @@ Goal: *The Drowned City* plays from start to finish, and looks, feels and sounds
 
 ## Part 1: The start of the campaign
 
-- [ ] **1. The campaign log and the Prologue.** `ark.tdc` (`TdcLog` in store.ts, like `ark.tic`): investigators,
+- [x] (2026-12-20) **1. The campaign log and the Prologue.** `ark.tdc` (`TdcLog` in store.ts, like `ark.tic`): investigators,
   decks, experience, trauma, notes, `flags`, `step`, and this campaign's own sections — Tasks with their progress,
   Artifacts earned, Alien Glyphs, the Locations of R'lyeh (crossed out as you go), Flooded Neighborhoods. The Prologue
   as parchment pages. Drop `soon` so the home card says "Begin this campaign" and starts the campaign (the guide window

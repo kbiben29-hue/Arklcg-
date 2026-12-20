@@ -2,8 +2,8 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data and a campaign guide on the home
-screen, not a table yet (`DROWNED-TODO.md`). The home screen
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log and the
+Prologue, not a table yet (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -480,10 +480,20 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far only the data and `ui/Drowned.tsx` (the home
-   card's guide window, shown while `CAMPAIGNS.tdc.soon`). Campaign log sections to track: Tasks (progress marks),
-   Artifacts, Alien Glyphs, Locations of R'lyeh, Flooded Neighborhoods; rules: flood tokens, Seal, Relentless, Patrol,
-   Alert (`TDC.rules`). After Interlude II the guide branches west/east and through the R'lyeh map.
+The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far: the data, the campaign log and the Prologue.
+   `ark.tdc` is `TdcLog` in store.ts (`newTdcLog`, `settleTdc` fills in older logs, `loadTdcLog`/`saveTdcLog`): decks,
+   xp/spendable, trauma, notes, flags, step, removed/added, story, `tasks` (`TDC_TASKS` keys, null before Interlude I) with
+   `progress` (`tdcProgress`), `artifacts`/`artifactsLost` (`tdcArtifact`), `glyphs` (letter → translation, `GLYPHS`,
+   `tdcGlyph`), `rlyeh` (crossed-out `RLYEH` keys, `tdcCrossOut`), `flooded`. Picking the campaign → investigators → the
+   builder's "Begin the Prologue" (`start` in App.tsx) writes a new log and opens screen 'prologue' (`DrownedPrologue` in
+   ui/Drowned.tsx: epigraph, April 15, the log's sections, One Last Job; the last page runs `tdcPrologueDone` → step
+   `one_last_job`; the page is saved as `ark.tdcpage`). The home card then reads "Continue the Prologue" /
+   "Reinforcements" / "Campaign log" (`tdcNext`), with links to the guide (`DrownedGuide`), the log (`DrownedLog`) and a
+   two-tap "New campaign". Reinforcements are shared with Hemlock Vale (`RosterLog`, `lostIn`: `killed:`/`insane:` flags,
+   `Reinforce` takes `save` and `words`; screen 'tdcReinforce'); the new investigator keeps the slot's Task and progress
+   and gets half the old earned XP (both guesses: the guide says nothing). Campaign log sections still to fill in as the
+   scenarios come: Tasks (Interlude I), Artifacts, Alien Glyphs, R'lyeh map, Flooded Neighborhoods; rules: flood tokens,
+   Seal, Relentless, Patrol, Alert (`TDC.rules`). After Interlude II the guide branches west/east and through the R'lyeh map.
 Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards): **`ARKHAM-TODO.md` is the list**, same rules
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth: replacement investigators for the killed or insane (Hemlock Vale has them: `needsReinforcements`/`reinforce` in

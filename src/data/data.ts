@@ -181,7 +181,7 @@ export const PROLOGUE = T.prologue
 export const FHV = { bags: F.bags, rules: F.rules, prologue: F.prologue }
 /** Traces to Nowhere: the chaos bag for each difficulty (the guide's choose_difficulty step) and the intro. */
 export const TTN_GUIDE = { bags: TT.bags, intro: TT.prologue }
-/** The Drowned City: chaos bags, the campaign guide's `$` rules and the prologue. Not playable yet (DROWNED-TODO.md). */
+/** The Drowned City: chaos bags, the campaign guide's `$` rules and the prologue's epigraph (DROWNED-TODO.md). */
 export const TDC = { bags: TD.bags, rules: TD.rules, prologue: TD.prologue }
 /** The Drowned City's chapters in the guide's order (the scenarios after Interlude I are branches the guide picks). */
 export const TDC_CHAPTERS = Object.keys(TD.scenarios)
@@ -356,8 +356,8 @@ export const CAMPAIGNS: Record<CampaignId, { name: string; first: string; art: s
 	tic: { name: 'The Innsmouth Conspiracy', first: 'the_pit_of_despair', art: '07042' },
 	fhv: { name: 'The Feast of Hemlock Vale', first: 'fhv_prologue', art: '10706a' },
 	ttn: { name: 'Traces to Nowhere', first: 'traces_to_nowhere', art: '73008', standalone: true },
-	/** soon: the home screen opens the campaign guide (`DrownedGuide`) instead of starting a game */
-	tdc: { name: 'The Drowned City', first: 'one_last_job', art: '11509', soon: true },
+	/** soon: the home screen opens the campaign guide instead of starting a game (no campaign uses it now) */
+	tdc: { name: 'The Drowned City', first: 'tdc_prologue', art: '11509' },
 }
 
 export const INVESTIGATORS = PLAYER.filter((c) => c.type === 'investigator' && !c.hidden)

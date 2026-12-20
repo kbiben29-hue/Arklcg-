@@ -199,28 +199,44 @@ export const saveSecond = (e: unknown) => write('ark.sec', e)
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
-// ---------------------------------------------------------------- Dawn of the Final Day: reinforcements
+// ---------------------------------------------------------------- Reinforcements (Hemlock Vale, The Drowned City)
+/** What reinforcements read and write: the slots of any campaign log. */
+export interface RosterLog {
+	investigators: string[]
+	decks?: string[][]
+	trauma?: { physical: number; mental: number }[]
+	xp?: number[]
+	xpLocked?: number[]
+	spendable?: number[]
+	notes?: string[]
+	flags?: string[]
+	updated: number
+}
+/** Investigators taken out of the campaign: `killed:<code>` or `insane:<code>` in the log's flags. */
+export const lostIn = (flags: string[]) => flags.filter((f) => f.startsWith('killed:') || f.startsWith('insane:')).map((f) => f.slice(f.indexOf(':') + 1))
 /** Which slots of the campaign log need a new investigator. */
-export function needsReinforcements(log: ValeLog | null) {
+export function needsReinforcements(log: RosterLog | null) {
 	if (!log) return []
-	const dead = (log.flags ?? []).filter((f) => f.startsWith('killed:')).map((f) => f.slice(7))
-	return log.investigators.flatMap((code, k) => (dead.includes(code) ? [k] : []))
+	const lost = lostIn(log.flags ?? [])
+	return log.investigators.flatMap((code, k) => (lost.includes(code) ? [k] : []))
 }
 /** Half the old investigator's earned experience, rounded up. */
-export const reinforcementXp = (log: ValeLog, k: number) => Math.ceil(((log.xp?.[k] ?? 0) + (log.xpLocked?.[k] ?? 0)) / 2)
+export const reinforcementXp = (log: RosterLog, k: number) => Math.ceil(((log.xp?.[k] ?? 0) + (log.xpLocked?.[k] ?? 0) + (log.spendable?.[k] ?? 0)) / 2)
 
-/** The campaign log with the killed investigator in slot k replaced (deck, no trauma, half the experience). */
-export function reinforce(log: ValeLog, k: number, code: string, deck: string[]): ValeLog {
+/** The campaign log with the lost investigator in slot k replaced (deck, no trauma, half the experience). */
+export function reinforce<L extends RosterLog>(log: L, k: number, code: string, deck: string[]): L {
 	const n = log.investigators.length
 	const xp = reinforcementXp(log, k)
 	const old = log.investigators[k]
+	const at = <T,>(a: T[] | undefined, v: T, d: T) => Array.from({ length: n }, (_, m) => (m === k ? v : (a?.[m] ?? d)))
 	return {
 		...log,
 		investigators: log.investigators.map((c, m) => (m === k ? code : c)),
 		decks: (log.decks ?? []).map((d, m) => (m === k ? deck : d)),
-		trauma: Array.from({ length: n }, (_, m) => (m === k ? { physical: 0, mental: 0 } : (log.trauma?.[m] ?? { physical: 0, mental: 0 }))),
-		xp: Array.from({ length: n }, (_, m) => (m === k ? xp : (log.xp?.[m] ?? 0))),
-		xpLocked: Array.from({ length: n }, (_, m) => (m === k ? 0 : (log.xpLocked?.[m] ?? 0))),
+		trauma: at(log.trauma, { physical: 0, mental: 0 }, { physical: 0, mental: 0 }),
+		xp: at(log.xp, xp, 0),
+		...(log.xpLocked ? { xpLocked: at(log.xpLocked, 0, 0) } : {}),
+		...(log.spendable ? { spendable: at(log.spendable, 0, 0) } : {}),
 		notes: [...(log.notes ?? []), `Reinforcements: ${PCARDS[code]?.name} replaces ${PCARDS[old]?.name} (${xp} experience to upgrade their deck).`],
 		flags: [...new Set([...(log.flags ?? []), `reinforced:${code}`])],
 		updated: Date.now(),
@@ -286,3 +302,130 @@ export function saveTtnPlay(p: TtnPlay, reward?: string) {
 	if (l.plays.some((x) => x.seed === p.seed)) return write('ark.ttn', { ...l, plays: l.plays.map((x) => (x.seed === p.seed ? p : x)), rewards: [...new Set([...l.rewards, ...(reward ? [reward] : [])])] })
 	return write('ark.ttn', { plays: [p, ...l.plays].slice(0, 30), rewards: [...new Set([...l.rewards, ...(reward ? [reward] : [])])] })
 }
+
+// ---------------------------------------------------------------- The Drowned City: the campaign log
+/** The eight Tasks (Interlude I: each investigator picks a different one; progress is marked and erased under it). */
+export const TDC_TASKS = [
+	{ key: 'no_place_like_home', name: 'No Place Like Home' },
+	{ key: 'walk_in_faith', name: 'Walk in Faith' },
+	{ key: 'toe_the_line', name: 'Toe the Line' },
+	{ key: 'good_money', name: 'Good Money' },
+	{ key: 'prove_your_worth', name: 'Prove Your Worth' },
+	{ key: 'do_no_harm', name: 'Do No Harm' },
+	{ key: 'dreams_of_destruction', name: 'Dreams of Destruction' },
+	{ key: 'plumb_the_depths', name: 'Plumb the Depths' },
+] as const
+export type TdcTask = (typeof TDC_TASKS)[number]['key']
+/** The R'lyeh map in the Campaign Log: each place is crossed out once it has been explored. */
+export const RLYEH = ['the_western_wall', 'the_drowned_quarter', 'the_apiary', 'the_grand_vault', 'court_of_the_ancients', 'obsidian_canyons', 'sepulchre_of_the_sleeper'] as const
+/** The Alien Glyphs on the Campaign Log's second page (the guide's $record_rune_a … z). */
+export const GLYPHS = 'abcdefghijklmnopqrstuvwxyz'.split('')
+
+/** The Drowned City campaign log so far, carried from scenario to scenario (`ark.tdc`). */
+export interface TdcLog {
+	updated: number
+	investigators: string[]
+	difficulty?: Difficulty
+	/** each investigator's whole deck (card codes) */
+	decks: string[][]
+	/** Unspent Experience by investigator (recorded, not spent yet: the guide says when) */
+	xp: number[]
+	/** experience the guide has made spendable: spend it in the deck builder */
+	spendable?: number[]
+	/** each investigator's trauma so far */
+	trauma: { physical: number; mental: number }[]
+	/** Campaign Notes, in words */
+	notes: string[]
+	/** campaign log keys the guide's branches check (tdc_prologue, killed:<code>, insane:<code>, reinforced:<code>…) */
+	flags: string[]
+	/** the next step of the campaign (tdc_prologue, one_last_job, an_offer_you_cant_refuse, …) */
+	step: string
+	/** chaos tokens removed from / added to the bag for the rest of the campaign */
+	removed: string[]
+	added: string[]
+	/** story assets each investigator has added to their deck (their Task's permanent asset, Ruby or Andy…) */
+	story: string[][]
+	/** each investigator's Task (null until Interlude I) and the progress marked under it */
+	tasks: (TdcTask | null)[]
+	progress: number[]
+	/** Artifacts earned (card codes) and the ones crossed out again */
+	artifacts: string[]
+	artifactsLost: string[]
+	/** Alien Glyphs translated: glyph letter → the translation written beneath it */
+	glyphs: Record<string, string>
+	/** the Locations of R'lyeh crossed out on the map (`RLYEH` keys) */
+	rlyeh: string[]
+	/** Flooded Neighborhoods (Arkham location names, The Doom of Arkham reads them) */
+	flooded: string[]
+}
+
+/** A new Drowned City campaign: the party picked, at the Prologue. */
+export function newTdcLog(investigators: string[], decks: string[][], difficulty: Difficulty, updated: number): TdcLog {
+	const each = <T,>(v: () => T) => investigators.map(v)
+	return {
+		updated,
+		investigators,
+		difficulty,
+		decks,
+		xp: each(() => 0),
+		spendable: each(() => 0),
+		trauma: each(() => ({ physical: 0, mental: 0 })),
+		notes: [],
+		flags: [],
+		step: 'tdc_prologue',
+		removed: [],
+		added: [],
+		story: each(() => []),
+		tasks: each(() => null),
+		progress: each(() => 0),
+		artifacts: [],
+		artifactsLost: [],
+		glyphs: {},
+		rlyeh: [],
+		flooded: [],
+	}
+}
+/** Fill in anything missing (a log saved before a section existed) so every list is as long as the party. */
+export function settleTdc(l: Partial<TdcLog> & { investigators: string[] }): TdcLog {
+	const fresh = newTdcLog(l.investigators, l.investigators.map(() => []), l.difficulty ?? 'standard', l.updated ?? 0)
+	const n = l.investigators.length
+	const fit = <T,>(a: T[] | undefined, d: T[]) => Array.from({ length: n }, (_, k) => a?.[k] ?? d[k])
+	return {
+		...fresh,
+		...l,
+		decks: fit(l.decks, fresh.decks),
+		xp: fit(l.xp, fresh.xp),
+		spendable: fit(l.spendable, fresh.spendable!),
+		trauma: fit(l.trauma, fresh.trauma),
+		story: fit(l.story, fresh.story),
+		tasks: fit(l.tasks, fresh.tasks),
+		progress: fit(l.progress, fresh.progress),
+	} as TdcLog
+}
+/** The Prologue has been read: on to Scenario I. Reading it again changes nothing. */
+export function tdcPrologueDone(l: TdcLog, updated: number): TdcLog {
+	if (l.flags.includes('tdc_prologue')) return l
+	return { ...l, flags: [...l.flags, 'tdc_prologue'], step: l.step === 'tdc_prologue' ? 'one_last_job' : l.step, updated }
+}
+/** Mark (n > 0) or erase (n < 0) progress under investigator k's Task. Never below 0; without a Task nothing changes. */
+export function tdcProgress(l: TdcLog, k: number, n: number): TdcLog {
+	if (!l.tasks[k]) return l
+	return { ...l, progress: l.progress.map((p, m) => (m === k ? Math.max(0, p + n) : p)) }
+}
+/** Cross out a place on the R'lyeh map. */
+export const tdcCrossOut = (l: TdcLog, place: string): TdcLog => (l.rlyeh.includes(place) ? l : { ...l, rlyeh: [...l.rlyeh, place] })
+/** Earn an Artifact, or cross one out (lost when no investigator controlled it at the end). */
+export const tdcArtifact = (l: TdcLog, code: string, lost = false): TdcLog =>
+	lost ? (l.artifactsLost.includes(code) ? l : { ...l, artifactsLost: [...l.artifactsLost, code] }) : l.artifacts.includes(code) ? l : { ...l, artifacts: [...l.artifacts, code] }
+/** Write a translation beneath an Alien Glyph. */
+export const tdcGlyph = (l: TdcLog, glyph: string, text: string): TdcLog => ({ ...l, glyphs: { ...l.glyphs, [glyph]: text } })
+
+export const loadTdcLog = (): TdcLog | null => {
+	const l = read<(Partial<TdcLog> & { investigators: string[] }) | null>('ark.tdc', null)
+	return l?.investigators ? settleTdc(l) : null
+}
+export const saveTdcLog = (l: TdcLog) => write('ark.tdc', l)
+export const clearTdcLog = () => write('ark.tdc', null)
+/** The page of the Prologue being read (a reload opens it again). */
+export const loadTdcPage = (): { key: number; page: number } | null => read('ark.tdcpage', null)
+export const saveTdcPage = (v: { key: number; page: number } | null) => write('ark.tdcpage', v)

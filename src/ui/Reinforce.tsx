@@ -1,14 +1,36 @@
-// Dawn of the Final Day, Reinforcements: a player whose investigator was killed in The Longest Night picks a new
-// investigator and deck. The new deck may be upgraded with half the old investigator's earned experience (rounded up).
+// Reinforcements: a player whose investigator was killed or driven insane picks a new investigator and deck (Hemlock
+// Vale before Dawn of the Final Day, The Drowned City before any scenario). The new deck may be upgraded with half the
+// old investigator's earned experience (rounded up).
 import { useState } from 'react'
 import { GUIDE, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
-import { killedIn, weaknessPool } from '../engine/engine'
-import { loadDecks, needsReinforcements, reinforce, reinforcementXp, saveValeLog, type ValeLog } from '../store'
+import { weaknessPool } from '../engine/engine'
+import { loadDecks, lostIn, needsReinforcements, reinforce, reinforcementXp, saveValeLog, type RosterLog } from '../store'
 import { Art, CROP, strip } from './Card'
 import { Portrait, useInvestigators } from './Select'
 
-export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () => void; onStart: () => void }) {
+const VALE_WORDS = {
+	story: () => GUIDE.dawn_of_the_final_day?.story.reinforcements?.text,
+	lost: 'killed in The Longest Night',
+	done: 'The survey team is ready for the last day.',
+	join: 'Join the survey ›',
+	start: 'Dawn of the Final Day ›',
+}
+export type ReinforceWords = typeof VALE_WORDS
+
+export function Reinforce<L extends RosterLog>({
+	log,
+	onBack,
+	onStart,
+	save = saveValeLog as unknown as (l: L) => void,
+	words = VALE_WORDS,
+}: {
+	log: L
+	onBack: () => void
+	onStart: () => void
+	save?: (l: L) => void
+	words?: ReinforceWords
+}) {
 	const all = useInvestigators()
 	const slots = needsReinforcements(log)
 	const [cur, setCur] = useState(log)
@@ -16,7 +38,7 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 	const [deckId, setDeckId] = useState<string>('starter')
 	const k = needsReinforcements(cur)[0]
 	const done = k == null
-	const taken = new Set([...cur.investigators, ...killedIn(cur.flags ?? [])])
+	const taken = new Set([...cur.investigators, ...lostIn(cur.flags ?? [])])
 	const list = all.filter((c) => !taken.has(c.code) && !c.parallelOf)
 	const decks = pick ? loadDecks().filter((d) => d.inv === pick) : []
 	const confirm = () => {
@@ -24,12 +46,12 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 		const inv = PCARDS[pick]
 		const deck = deckId === 'starter' ? starterDeck(inv, weaknessPool()[Math.floor(Math.random() * weaknessPool().length)]) : (decks.find((d) => d.id === deckId)?.cards ?? starterDeck(inv, weaknessPool()[0]))
 		const next = reinforce(cur, k, pick, deck)
-		saveValeLog(next)
+		save(next)
 		setCur(next)
 		setPick(null)
 		setDeckId('starter')
 	}
-	const story = GUIDE.dawn_of_the_final_day?.story.reinforcements?.text
+	const story = words.story()
 	return (
 		<div className="v-select" style={{ position: 'absolute', inset: 0 }}>
 			<div className="frame v-head" style={{ left: 8, top: 8, right: 8, height: 64, display: 'flex', alignItems: 'center', padding: '0 18px', gap: 16 }}>
@@ -41,7 +63,7 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 			<div className="frame scroll v-pool" style={{ left: 8, top: 80, right: 330, bottom: 8, padding: 16 }}>
 				{done ? (
 					<div className="title gold" style={{ textAlign: 'center', marginTop: 60, fontSize: 22 }}>
-						The survey team is ready for the last day.
+						{words.done}
 					</div>
 				) : (
 					<div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 12 }}>
@@ -63,7 +85,7 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 								{now !== old ? (
 									<div className="gold">→ {PCARDS[now]?.name}</div>
 								) : (
-									<div className="muted">killed in The Longest Night</div>
+									<div className="muted">{(cur.flags ?? []).includes(`insane:${old}`) ? 'driven insane' : words.lost}</div>
 								)}
 								<div className="muted" style={{ fontSize: 12 }}>
 									{reinforcementXp(log, s)} experience to upgrade the new deck
@@ -81,7 +103,7 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 								<div style={{ fontSize: 17 }}>{PCARDS[pick].name}</div>
 							</div>
 						) : (
-							<div className="muted">Tap an investigator to join the survey. Hold to read their card.</div>
+							<div className="muted">Tap an investigator to take their place. Hold to read their card.</div>
 						)}
 						{pick && (
 							<>
@@ -110,11 +132,11 @@ export function Reinforce({ log, onBack, onStart }: { log: ValeLog; onBack: () =
 					</button>
 					{done ? (
 						<button className="btn glow" style={{ flex: 1 }} onClick={onStart}>
-							Dawn of the Final Day ›
+							{words.start}
 						</button>
 					) : (
 						<button className="btn glow" style={{ flex: 1 }} disabled={!pick} onClick={confirm}>
-							Join the survey ›
+							{words.join}
 						</button>
 					)}
 				</div>

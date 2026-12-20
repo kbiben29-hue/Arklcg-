@@ -173,8 +173,9 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   resolutions with bonus experience you hand out by tapping investigators, and Aziza Steer (Hardboiled) as a reward
   in the deck builder. Its own sounds: rain on the streets, a streetcar, a jazz record through a wall — and beyond the
   portal, the Otherworld's hum.
-- **The Drowned City** (coming): pick it on the title screen to read its campaign guide — the prologue and every
-  chapter. Its investigators are already in the deck builder; the scenarios are being built (`DROWNED-TODO.md`).
+- **The Drowned City** (being built): pick it on the title screen, choose your crew and decks, and read the Prologue
+  over Arkham by night. The campaign log (Tasks, Artifacts, Alien Glyphs, the R'lyeh map, Flooded Neighborhoods) is
+  kept for you; the card's links open the log and the whole campaign guide. The scenarios come next (`DROWNED-TODO.md`).
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final
