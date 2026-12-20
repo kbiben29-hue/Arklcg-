@@ -59,12 +59,13 @@ export default function App() {
 	const reef = game?.scenario === 'devil_reef'
 	const road = game?.scenario === 'horror_in_high_gear'
 	const traces = game?.scenario === 'traces_to_nowhere'
+	const job = game?.scenario === 'one_last_job'
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'prologue' || screen === 'tdcReinforce' ? 'arkham' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, road, traces, beyond],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'prologue' || screen === 'tdcReinforce' ? 'arkham' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, road, traces, beyond, job],
 	)
 
 	const setParty = (p: Party) => {
@@ -388,7 +389,32 @@ export default function App() {
 	}
 	/** The Drowned City: the campaign log, what comes next from the title screen. */
 	const tdc = loadTdcLog()
-	const tdcNext = (l: TdcLog) => (needsReinforcements(l).length ? setScreen('tdcReinforce') : l.step === 'tdc_prologue' ? setScreen('prologue') : setTdcLogOpen(true))
+	/** Scenario I, One Last Job: the decks saved in the deck builder (else the log's) with their story assets, trauma, the
+	 * bag. A game of it still going is continued instead. */
+	const startJob = () => {
+		const l = loadTdcLog()
+		if (!l) return
+		if (needsReinforcements(l).length) return setScreen('tdcReinforce')
+		if (game?.scenario === 'one_last_job' && !game.over) return setScreen('play')
+		const decks = l.investigators.map((code, k) => {
+			const m = party.members.find((x) => x.code === code)
+			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
+			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
+		})
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'one_last_job',
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			tdc: { flags: l.flags, added: l.added },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
+	const tdcNext = (l: TdcLog) => (needsReinforcements(l).length ? setScreen('tdcReinforce') : l.step === 'tdc_prologue' ? setScreen('prologue') : l.step === 'one_last_job' ? startJob() : setTdcLogOpen(true))
 	const act = (it: Intent) => {
 		if (!game) return
 		try {
@@ -493,7 +519,7 @@ export default function App() {
 	else if (screen === 'finalEvening' || screen === 'fate')
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
-	else if (screen === 'prologue' && tdc) body = <DrownedPrologue log={tdc} onHome={() => setScreen('home')} onLog={() => setTdcLogOpen(true)} />
+	else if (screen === 'prologue' && tdc) body = <DrownedPrologue log={tdc} onHome={() => setScreen('home')} onLog={() => setTdcLogOpen(true)} onJob={startJob} />
 	else if (screen === 'tdcReinforce' && tdc)
 		body = (
 			<Reinforce

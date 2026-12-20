@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | 'gangland' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -983,6 +983,34 @@ const SFX = {
 		tone(c, o, { f: 980, to: 700, type: 'sawtooth', t, a: 0.04, hold: 0.45, rel: 0.3, peak: 0.16, lp: 2400, vib: 40, vibRate: 31, glide: 0.7 })
 		noise(c, o, { t, a: 0.04, hold: 0.5, rel: 0.4, peak: 0.4, f: 1300, to: 800, q: 4 })
 	},
+	/** pistol shots a few blocks off: dull cracks bouncing between brick walls (One Last Job) */
+	gunfire(c: AudioContext, t: number, vol = 1) {
+		const pan = rnd(-0.9, 0.9)
+		const n = 1 + Math.floor(Math.random() * 4)
+		let s = t
+		for (let i = 0; i < n; i++) {
+			const o = out(c, 0.28 * vol, 0.85, pan)
+			noise(c, o, { t: s, a: 0.001, rel: 0.09, peak: 0.9, f: rnd(700, 1100), q: 0.7 })
+			noise(c, o, { t: s, a: 0.002, rel: 0.5, peak: 0.25, brown: true, type: 'lowpass', f: 420 })
+			s += rnd(0.18, 0.9)
+		}
+	},
+	/** a Thompson gun rattling off a burst, far away, then a second answering it */
+	tommy(c: AudioContext, t: number, vol = 1) {
+		for (const [d, pan] of [[0, rnd(-0.9, -0.2)], [rnd(0.9, 2.2), rnd(0.2, 0.9)]] as const) {
+			const n = 6 + Math.floor(Math.random() * 8)
+			for (let i = 0; i < n; i++) {
+				const o = out(c, 0.16 * vol, 0.9, pan)
+				noise(c, o, { t: t + d + i * 0.075, a: 0.001, rel: 0.06, peak: 0.8, f: 900, q: 0.8 })
+				noise(c, o, { t: t + d + i * 0.075, a: 0.002, rel: 0.25, peak: 0.12, brown: true, type: 'lowpass', f: 380 })
+			}
+		}
+	},
+	/** a beat cop's whistle, two shrill blasts down a side street */
+	whistle(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.07 * vol, 0.8, rnd(-0.8, 0.8))
+		for (const [d, len] of [[0, 0.35], [0.5, 0.9]] as const) tone(c, o, { f: 2650, type: 'sine', t: t + d, a: 0.02, hold: len, rel: 0.1, peak: 0.5, vib: 90, vibRate: 31 })
+	},
 	/** a car horn somewhere behind you on the dark road: two flat reeds, a little out of tune */
 	horn(c: AudioContext, t: number, vol = 1) {
 		const o = out(c, 0.3 * vol, 0.6, rnd(-0.5, 0.1))
@@ -1077,7 +1105,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : a === 'arkham' ? [[55, 0.04], [55.4, 0.04], [82.4, 0.015], [110, 0.006]] : a === 'otherworld' ? [[36.7, 0.09], [37.3, 0.09], [51.9, 0.03], [1244, 0.002], [1251, 0.002]] : a === 'road' ? [[48, 0.085], [48.7, 0.08], [96.5, 0.022], [73, 0.012]] : a === 'reef' ? [[41.2, 0.07], [41.7, 0.07], [61.7, 0.02], [82.4, 0.006]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : a === 'arkham' || a === 'gangland' ? [[55, 0.04], [55.4, 0.04], [82.4, 0.015], [110, 0.006]] : a === 'otherworld' ? [[36.7, 0.09], [37.3, 0.09], [51.9, 0.03], [1244, 0.002], [1251, 0.002]] : a === 'road' ? [[48, 0.085], [48.7, 0.08], [96.5, 0.022], [73, 0.012]] : a === 'reef' ? [[41.2, 0.07], [41.7, 0.07], [61.7, 0.02], [82.4, 0.006]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -1277,9 +1305,9 @@ function startBed(a: Ambience) {
 		m.connect(mb).connect(mg).connect(g)
 		m.start(t)
 		nodes.push(m)
-	} else if (a === 'arkham' || a === 'otherworld') {
+	} else if (a === 'arkham' || a === 'otherworld' || a === 'gangland') {
 		// Arkham at night: steady rain on the cobbles and the gutters; beyond the Black Door: a low wind with no air in it
-		const ark = a === 'arkham'
+		const ark = a !== 'otherworld'
 		const s = c.createBufferSource()
 		s.buffer = ark ? white : brown
 		s.loop = true
@@ -1601,6 +1629,21 @@ function startBed(a: Ambience) {
 				else if (r < 0.9) quiet(ctx, () => SFX.thunder(ctx!, t), 0.3)
 				else if (r < 0.94) quiet(ctx, () => SFX.clicks(ctx!, t, 0.5), 0.3)
 				// else: only the rain
+			} else if (a === 'gangland') {
+				// One Last Job: rain on the cobbles, a streetcar, a speakeasy door, and the gang war a few blocks off —
+				// gunfire, a Thompson gun, a cop's whistle, a car tearing away; the clock tower
+				const r = Math.random()
+				if (r < 0.14) quiet(ctx, () => SFX.gunfire(ctx!, t, 0.9), 0.5)
+				else if (r < 0.22) quiet(ctx, () => SFX.tommy(ctx!, t, 0.9), 0.4)
+				else if (r < 0.34) quiet(ctx, () => SFX.streetcar(ctx!, t, 0.8), 0.6)
+				else if (r < 0.48) quiet(ctx, () => SFX.jazz(ctx!, t, 0.9), 0.45)
+				else if (r < 0.56) quiet(ctx, () => SFX.whistle(ctx!, t, 0.8), 0.5)
+				else if (r < 0.62) quiet(ctx, () => SFX.drive(ctx!, t, 0.6), 0.35)
+				else if (r < 0.7) quiet(ctx, () => SFX.horn(ctx!, t, 0.6), 0.4)
+				else if (r < 0.78) quiet(ctx, () => SFX.steps(ctx!, t, 0.6), 0.4)
+				else if (r < 0.86) SFX.patter(ctx, t, 0.7)
+				else if (r < 0.91) SFX.bell(ctx, t, 130.8, 3, 0.18)
+				// else: only the rain
 			} else if (a === 'otherworld') {
 				// the Otherworld: wet clicks from every side, whispers, bones shifting in the pit, and the Shambler's screech
 				const r = Math.random()
@@ -1690,7 +1733,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'innsmouth' || a === 'arkham' || a === 'reef' || a === 'road' ? rnd(2500, 8000) : a === 'otherworld' ? rnd(2000, 6000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
+		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'innsmouth' || a === 'arkham' || a === 'gangland' || a === 'reef' || a === 'road' ? rnd(2500, 8000) : a === 'otherworld' ? rnd(2000, 6000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
 	}
 	next()
 }

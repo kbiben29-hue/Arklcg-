@@ -31,10 +31,15 @@ Goal: *The Drowned City* plays from start to finish, and looks, feels and sounds
   as parchment pages. Drop `soon` so the home card says "Begin this campaign" and starts the campaign (the guide window
   stays reachable from the card). Replacement investigators for the killed or insane (as `reinforce` does for Hemlock
   Vale).
-- [ ] **2. One Last Job, rules.** Setup, Arkham's locations and how they connect (read off the cards), every encounter
+- [x] (2026-12-20) **2. One Last Job, rules.** Setup, Arkham's locations and how they connect (read off the cards), every encounter
   card (the scenario's set plus Arkham, Chilling Cold, Dreams, Locked Doors, Rats, Striking Fear), acts, agendas, both
-  resolutions written to `ark.tdc`.
-- [ ] **3. One Last Job, look and sound.** Intro picture, a 1920s Arkham-at-night ambience (gang gunfire far off, a
+  resolutions written to `ark.tdc`. Done with step 3 in one go (Kris asked to carry on to the end of the scenario).
+  Guesses to check against the real game: the hideouts' places (Hibb's Roadhouse below Easttown, La Bella Luna above
+  Downtown — the guide's diagram doesn't show them); "nearest empty location" ties and End of Negotiations' nearest
+  Criminal are picked automatically; act 2's back moves the boss's clues to the Enforcers first, automatically; the
+  Gang Enforcer's reaction attacks after the attack's test instead of before it; Easttown's Ally discount is in, the
+  other Arkham location abilities too. The bot reaches act 2 but not act 3 (tests force the rest).
+- [x] (2026-12-20) **3. One Last Job, look and sound.** Intro picture, a 1920s Arkham-at-night ambience (gang gunfire far off, a
   streetcar, rain on cobbles), atmosphere layer, marker, effects. Both modes.
 - [ ] **4. Interlude I: An Offer You Can't Refuse.** Tillinghast's offer (refusing loses the campaign), the detective
   branch, each investigator choosing a different Task, its permanent story asset added to their deck. Story pages and

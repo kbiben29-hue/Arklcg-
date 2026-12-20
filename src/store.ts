@@ -407,6 +407,34 @@ export function tdcPrologueDone(l: TdcLog, updated: number): TdcLog {
 	if (l.flags.includes('tdc_prologue')) return l
 	return { ...l, flags: [...l.flags, 'tdc_prologue'], step: l.step === 'tdc_prologue' ? 'one_last_job' : l.step, updated }
 }
+/** One Last Job is over: experience (spendable at once: the guide upgrades decks next), trauma (and anyone killed or driven
+ * insane by it), the bet, the alien language (glyph a: "Depths"), and on to Interlude I. Saved once per game. */
+export function tdcJobApply(l: TdcLog, g: Game, notes: string[], flags: string[], decks: string[][], updated: number): TdcLog {
+	const mark = `job:${g.seed}`
+	if (l.flags.includes(mark)) return l
+	const n = l.investigators.length
+	const xp = g.over?.xp ?? 0
+	const trauma = addTrauma(l as never, n, g.over?.trauma ?? {})
+	const lost: string[] = []
+	l.investigators.forEach((code, k) => {
+		const c = PCARDS[code]
+		if (trauma[k].physical >= (c?.hp ?? 99)) lost.push(`killed:${code}`)
+		else if (trauma[k].mental >= (c?.san ?? 99)) lost.push(`insane:${code}`)
+	})
+	const alien = flags.includes('discovered_an_alien_language') || l.flags.includes('discovered_an_alien_language')
+	return {
+		...l,
+		decks,
+		spendable: l.investigators.map((_, k) => (l.spendable?.[k] ?? 0) + (l.xp[k] ?? 0) + xp),
+		xp: l.investigators.map(() => 0),
+		trauma,
+		notes: [...l.notes, ...notes],
+		flags: [...new Set([...l.flags, ...flags, ...lost, 'one_last_job', mark])],
+		glyphs: alien ? { ...l.glyphs, a: 'Depths' } : l.glyphs,
+		step: l.step === 'one_last_job' ? 'an_offer_you_cant_refuse' : l.step,
+		updated,
+	}
+}
 /** Mark (n > 0) or erase (n < 0) progress under investigator k's Task. Never below 0; without a Task nothing changes. */
 export function tdcProgress(l: TdcLog, k: number, n: number): TdcLog {
 	if (!l.tasks[k]) return l

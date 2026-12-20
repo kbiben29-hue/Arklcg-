@@ -123,7 +123,7 @@ type Page = { title: string; sub: string; body: React.ReactNode }
 /** The Prologue, as parchment pages over Arkham by night: the epigraph, April 15, the campaign log, then on to Scenario
  * I. Its last page writes `tdc_prologue` into the log (step `one_last_job`). The page is saved, so a reload opens it
  * again. */
-export function DrownedPrologue({ log, onHome, onLog }: { log: TdcLog; onHome: () => void; onLog: () => void }) {
+export function DrownedPrologue({ log, onHome, onLog, onJob }: { log: TdcLog; onHome: () => void; onLog: () => void; onJob?: () => void }) {
 	const key = log.updated
 	const [page, setPage] = useState(() => {
 		const s = loadTdcPage()
@@ -175,7 +175,7 @@ export function DrownedPrologue({ log, onHome, onLog }: { log: TdcLog; onHome: (
 			body: (
 				<div style={{ fontSize: 16 }}>
 					<div className="story" style={{ whiteSpace: 'pre-line' }}>{strip(first.story.intro?.text).split('\n')[0]}</div>
-					<div style={{ marginTop: 12, color: '#5c4a2c' }}>Your campaign log is saved. One Last Job is the next part of this campaign being built; until it reaches the table, read on in the campaign guide.</div>
+					<div style={{ marginTop: 12, color: '#5c4a2c' }}>Your campaign log is saved. Spend a moment in the deck builder if you like, then take the job.</div>
 				</div>
 			),
 		},
@@ -226,9 +226,15 @@ export function DrownedPrologue({ log, onHome, onLog }: { log: TdcLog; onHome: (
 									<button className="btn" style={{ fontSize: 18 }} onClick={onLog}>
 										Campaign log
 									</button>
-									<button className="btn glow" style={{ fontSize: 18 }} onClick={onHome}>
-										Title screen
-									</button>
+									{onJob ? (
+										<button className="btn glow" style={{ fontSize: 18 }} onClick={onJob}>
+											One Last Job →
+										</button>
+									) : (
+										<button className="btn glow" style={{ fontSize: 18 }} onClick={onHome}>
+											Title screen
+										</button>
+									)}
 								</>
 							) : (
 								<button className="btn glow" style={{ fontSize: 20, width: 170 }} onClick={() => setPage(page + 1)}>

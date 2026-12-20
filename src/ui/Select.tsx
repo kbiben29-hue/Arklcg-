@@ -70,7 +70,7 @@ export function Home({
 	const [guide, setGuide] = useState(false)
 	const [restart, setRestart] = useState(false)
 	const tdcLog = drowned?.log
-	const tdcLabel = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : 'Campaign log'
+	const tdcLabel = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : tdcLog.step === 'one_last_job' ? 'One Last Job' : 'Campaign log'
 	return (
 		<div className="v-home" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />

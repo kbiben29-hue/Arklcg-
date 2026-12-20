@@ -102,6 +102,12 @@ import {
 	tracesLocked,
 	TRACES_WITNESSES,
 	EVE,
+	JOB,
+	GANG,
+	isElite,
+	jobThreshold,
+	negotiationsOn,
+	criminalsInPlay,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
@@ -110,7 +116,7 @@ import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './ico
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
-import { addTrauma, gearApply, loadTicLog, loadValeLog, saveTicLog, saveTtnPlay, saveValeLog, type TicLog } from '../store'
+import { addTrauma, gearApply, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | null
@@ -206,8 +212,9 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.gear && g.gear.fog > 0 && <TownFog thick={g.gear.fog} />}
 			{isPit(g) && <SeaCave />}
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
+			{g.job && <Gangland g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -342,6 +349,25 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 							<span style={{ fontSize: 13 }} title="Objective: get to the Railroad Station (far west) and resign there">
 								<span style={{ color: '#8c8' }}>◉</span> {have} · ⇠ Railroad Station{g.invs.some((i) => i.resigned) ? ` · ${g.invs.filter((i) => i.resigned).length} escaped` : ''}
 							</span>
+						) : g.job ? (
+							<span style={{ fontSize: 13 }}>
+								{g.act.stage === 1 ? (
+									<span title="Parley with engaged Criminal enemies (spend clues equal to their remaining health): each puts 1 clue on the act. At the end of the round, with enough clues, the act advances">
+										<span style={{ color: '#8c8' }}>◉</span> {g.act.clues} / {jobThreshold(g)} <span className="muted">on the act · you {have}</span>
+									</span>
+								) : g.act.stage === 2 ? (
+									<span title="Damage her (→ advance), or parley and give her 3 of your clues (→ advance, and her gang sides with you)">
+										{(() => {
+											const b = g.enemies.find((e) => e.code === GANG[g.job!.gang].boss)
+											return b ? `${card(b.code).name.split(' ')[0]}: ${b.clues ?? 0}/3 clues · or hurt her` : 'Deal with the boss'
+										})()}
+									</span>
+								) : (
+									<span title="At the end of the round, if an Elite enemy is in the victory display: Resolution 1">
+										{g.victory.some(isElite) ? '✓ A boss is down' : 'Take down a boss'}
+									</span>
+								)}
+							</span>
 						) : g.traces ? (
 							<span style={{ fontSize: 13 }}>
 								{g.act.stage <= 2 ? (
@@ -420,6 +446,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.reef && <ReefMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.gear && <GearMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.job && <JobMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
 			</div>
 			<SoundButton style={{ right: 146, top: 12 }} />
@@ -642,7 +669,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
 	// the Vale (its four preludes) is drawn as art tiles too, spaced wider so the residents stand beside each tile
 	const vale = isVale(g)
-	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || gear || isPit(g)
+	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || gear || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * (vale ? 0.62 : 0.78), (area.h / rows) / ratio * 0.86)
 	const W = vertical || gear ? Math.max(fitW, V_MIN_TILE) : fitW
@@ -884,7 +911,7 @@ function LocTile({
 	const enemies = g.enemies.filter((e) => e.loc === l.id && !e.site)
 	const small = W < 70 || compact
 	const tok = small ? 18 : 24
-	const attached = (g.rock?.attached ?? g.hollow?.attached ?? g.house?.attached ?? g.night?.attached ?? g.elina?.attached ?? []).filter((a) => a.loc === l.id)
+	const attached = (g.rock?.attached ?? g.hollow?.attached ?? g.house?.attached ?? g.night?.attached ?? g.elina?.attached ?? g.job?.attached ?? []).filter((a) => a.loc === l.id)
 	const burning = (!!g.house || !!g.night) && attached.some((a) => a.code === HOUSE.fire)
 	// The Longest Night: a decoy or a trap on the location; The Captives at The Farmhouse
 	const decoy = !!g.night?.decoys.includes(l.id)
@@ -1024,7 +1051,7 @@ function LocTile({
 					/>
 				))}
 			</div>
-			<div style={{ position: 'absolute', right: isVale(g) && compact ? -W * 0.52 : -W * 0.24, top: g.gear?.cars.some((c) => c.loc === l.id) ? H * 0.36 : 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+			<div style={{ position: 'absolute', right: isVale(g) && compact ? -W * 0.52 : -W * 0.24, top: g.gear?.cars.some((c) => c.loc === l.id) ? H * 0.36 : 4, display: 'flex', flexDirection: 'column', gap: 3, ...(g.job ? { flexWrap: 'wrap', maxHeight: H + 4, alignContent: 'flex-start', right: 'auto', left: W * 0.78 } : {}) }}>
 				{residentsAt(g, l.id).map((r) => (
 					<ResidentChip key={r.code} g={g} code={r.code} w={W * 0.46} onTap={() => setPop({ kind: 'resident', code: r.code })} hot={myTurn && here && parleyOptions(g, me).some((o) => o.code === r.code && o.ok)} />
 				))}
@@ -1201,13 +1228,13 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 					◉{e.doom}
 				</div>
 			)}
-			{(g.heath || g.elina || g.eve) && isAloof(g, e) && e.engaged == null && (
+			{(g.heath || g.elina || g.eve || g.job) && isAloof(g, e) && e.engaged == null && (
 				<div className="aloof-tag" title="Aloof: it does not engage you; engage it first to fight it">
 					aloof
 				</div>
 			)}
 			{(e.clues ?? 0) > 0 && (
-				<div className="token clue" style={{ position: 'absolute', right: -4, bottom: -4, width: 18, height: 18, fontSize: 12 }} title={`${e.clues} clue${e.clues === 1 ? '' : 's'} on them: parley to take them`}>
+				<div className="token clue" style={{ position: 'absolute', right: -4, bottom: -4, width: 18, height: 18, fontSize: 12 }} title={g.job ? `${e.clues} clue${e.clues === 1 ? '' : 's'} on them: on your side (aloof)` : `${e.clues} clue${e.clues === 1 ? '' : 's'} on them: parley to take them`}>
 					{e.clues}
 				</div>
 			)}
@@ -1861,7 +1888,9 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{e.engaged != null ? ` · engaged with ${g.invs[e.engaged].name}` : ''}
 				{e.exhausted ? ' · exhausted' : ''}
 				{e.doom ? ` · ${e.doom} doom` : ''}
-				{(g.heath || g.elina || g.eve) && isAloof(g, e) && e.engaged == null ? ' · aloof (engage it to fight it)' : ''}
+				{(g.heath || g.elina || g.eve || g.job) && isAloof(g, e) && e.engaged == null ? ' · aloof (engage it to fight it)' : ''}
+				{g.job && (e.clues ?? 0) > 0 ? ' · on your side' : ''}
+				{g.job && negotiationsOn(g, e.uid) ? ' · End of Negotiations: parley here and it attacks you' : ''}
 				{g.eve && e.code === EVE.rachel ? ' · defeat her: Resolution 1' : ''}
 				{g.eve && g.eve.lambs && hasTrait(e.code, 'resident') ? ' · evade by 2 or more: to the victory display' : ''}
 				{(e.clues ?? 0) > 0 ? ` · ${e.clues} clue${e.clues === 1 ? '' : 's'} on them` : ''}
@@ -1870,7 +1899,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{g.traces?.culprit && e.code === CULPRITS[g.traces.culprit].enemy ? ' · the culprit: bring them back to Arkham (Parley)' : ''}
 			</div>
 		)
-		for (const o of g.elina || g.traces || g.eve ? parleyOptions(g, me).filter((o) => o.code === `e${e.uid}`) : [])
+		for (const o of g.elina || g.traces || g.eve || g.job ? parleyOptions(g, me).filter((o) => o.code === `e${e.uid}`) : [])
 			buttons.push(
 				<button key="parley" className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || !o.ok} onClick={() => go({ t: 'parley', code: o.code })} title={o.why}>
 					{o.label}
@@ -3289,6 +3318,7 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 
 function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear }: { onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
 	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} onReef={onReef} />
 	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} onGear={onGear} />
@@ -4433,6 +4463,103 @@ function TracesEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: (
 							{i.defeated ? ' · defeated' : ''}
 						</div>
 					))}
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					<button className="btn" onClick={onNew}>
+						Play again
+					</button>
+					<button className="btn glow" onClick={onHome}>
+						Title screen
+					</button>
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+// ---------------------------------------------------------------- One Last Job (The Drowned City, Scenario I)
+/** Next to the act: the two gangs, the Criminals in play (the skull), who is on your side. Tap: the scenario reference
+ * card. */
+function JobMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const j = g.job!
+	const crooks = criminalsInPlay(g)
+	const friends = crooks.filter((e) => (e.clues ?? 0) > 0).length
+	const found = g.act.stage >= 2
+	return (
+		<div className="frame harper-marker job-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="The gang war: Criminal enemies in play (the skull counts them) and those on your side. Tap: the scenario reference card">
+			<div className="title" style={{ color: '#f0d890', fontSize: 15, whiteSpace: 'nowrap' }}>
+				{found ? (j.gang === 'sheldon' ? 'The Sheldons' : 'The O’Bannions') : 'Sheldons ✕ O’Bannions'}
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+				<span style={{ color: crooks.length ? '#e0a070' : undefined }}>✦ {crooks.length} Criminal{crooks.length === 1 ? '' : 's'}</span>
+				{friends ? <span style={{ color: '#9fd88a' }}> · {friends} on your side</span> : null}
+				{j.used.includes('alien@game') ? <span style={{ color: '#c9a3ff' }}> · ᚦ</span> : null}
+			</div>
+		</div>
+	)
+}
+
+/** Arkham by night: rain, a street lamp that will not stop flickering, and now and then a muzzle flash a few blocks off
+ * (more of them while the gangs are out in force). Still under prefers-reduced-motion. */
+function Gangland({ g }: { g: Game }) {
+	const n = Math.min(4, criminalsInPlay(g).length)
+	const flashes = useMemo(() => Array.from({ length: 5 }, (_, k) => ({ k, left: 8 + ((k * 23) % 84), top: 6 + ((k * 17) % 22), delay: -(k * 2.9), d: 9 + (k % 3) * 4 })), [])
+	return (
+		<>
+			<Rain />
+			<div className="gangland" aria-hidden>
+				<div className="lamp" />
+				{flashes.slice(0, 1 + n).map((f) => (
+					<span key={f.k} className="flash" style={{ left: `${f.left}%`, top: `${f.top}%`, animationDelay: `${f.delay}s`, animationDuration: `${f.d}s` }} />
+				))}
+			</div>
+		</>
+	)
+}
+
+/** One Last Job is over: the resolution, the bet, the alien language, experience, trauma — saved to The Drowned City's
+ * campaign log (once per game). Next: Interlude I. */
+function JobEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const guide = GUIDE[g.scenario]
+	const res = guide.resolutions.find((x) => x.id === o.resolution)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	const alien = flags.includes('discovered_an_alien_language')
+	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>('none')
+	useEffect(() => {
+		const log = loadTdcLog()
+		if (!log) return
+		if (log.flags.includes(`job:${g.seed}`)) return void setSaved('yes')
+		if (log.investigators.length !== g.invs.length || !g.invs.every((i, k) => log.investigators[k] === i.code)) return
+		setSaved(saveTdcLog(tdcJobApply(log, g, lines, flags, g.invs.map(deckCodes), Date.now())) === false ? 'no' : 'yes')
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [g])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={res?.title ?? 'The End'} sub={guide.name} w={860}>
+				<div className="story" style={{ whiteSpace: 'pre-line', maxHeight: 280, overflowY: 'auto' }}>{strip(res?.text)}</div>
+				{alien && <div className="story" style={{ whiteSpace: 'pre-line', marginTop: 10 }}>You discover this symbol: ᚦ. In your Campaign Log, “Depths” is written beneath it on the glyph record. This glyph has been translated.</div>}
+				<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+					<b>Campaign log</b>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					<div>
+						Experience: +{o.xp} each (the victory display{g.victory.length ? `: ${[...new Set(g.victory)].map((c) => card(c).name + (g.victory.filter((x) => x === c).length > 1 ? ` ×${g.victory.filter((x) => x === c).length}` : '')).join(', ')}` : ''}). You may spend it in the deck builder now.
+					</div>
+					{g.invs.map((i) => (
+						<div key={i.idx}>
+							{i.name}: {i.defeated ? 'defeated' : 'made it back to the shop'}
+							{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+						</div>
+					))}
+					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+						{saved === 'yes' ? 'Saved to your Drowned City campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
+						Next in the campaign: Interlude I, An Offer You Can’t Refuse — still being built.
+					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
 					<button className="btn" onClick={onNew}>

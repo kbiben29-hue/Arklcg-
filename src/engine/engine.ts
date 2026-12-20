@@ -1,9 +1,9 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
-import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
+import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Abducted, Car, GearState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, Car, GearState, JobState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -94,6 +94,8 @@ export interface Setup {
 	counts?: Record<string, number>
 	/** The Innsmouth Conspiracy: the campaign log so far (Memories Recovered…) */
 	tic?: { memories: string[]; flags?: string[]; added?: string[] }
+	/** The Drowned City: the campaign log so far (flags, tokens added to the bag) */
+	tdc?: { flags: string[]; added?: string[] }
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -127,6 +129,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.traces) return tracesConnected(g, l)
 	if (g.reef) return reefConnected(g, l)
 	if (g.gear) return gearConnected(g, l)
+	if (g.job) return jobConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -158,6 +161,7 @@ export function shroud(g: Game, l: Location): number {
 	if (g.heath) s = heathShroud(g, l, s)
 	if (g.elina) s = elinaShroud(g, l, s)
 	if (g.traces) s = tracesShroud(g, l, s)
+	if (g.job) s = jobShroud(g, l, s)
 	// Fog over Innsmouth: each location gets +1 shroud (each copy)
 	if (g.gear) s += g.gear.fog
 	// Fish Street Bridge: +1 shroud for each barrier between it and any connecting location
@@ -172,6 +176,7 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.elina) return elinaHp(g, e)
 	if (g.deep) return deepHp(g, e)
 	if (g.reef) return reefHp(g, e)
+	if (g.job) return jobHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	// Mother Rachel gets +2 health per investigator
 	if (g.eve && e.code === EVE.rachel) return 2 + 2 * players(g)
@@ -185,6 +190,7 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (g.elina) return elinaStat(g, e, s, v)
 	if (g.deep) return deepStat(g, e, v)
 	if (g.traces) return tracesStat(g, e, s, v)
+	if (g.job) return jobStat(g, e, s, v)
 	// Winged One: its evade is the shroud value of its location
 	if (g.gear && e.code === GEAR.winged && s === 'evade') return loc(g, e.loc) ? shroud(g, loc(g, e.loc)!) : 0
 	// Brood Queen: +1 fight for each other Insect enemy in play
@@ -258,7 +264,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : s.scenario === 'one_last_job' ? 'tdc' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -404,6 +410,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'traces_to_nowhere') {
 		setupTraces(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'one_last_job') {
+		setupJob(g, s)
 		run(g)
 		return g
 	}
@@ -639,8 +650,8 @@ function exec(g: Game, s: Step) {
 		case 'upkeep':
 			return upkeep(g)
 		case 'handSize':
-			if (i && !isOut(i) && i.hand.length > 8)
-				g.prompt = { kind: 'pickHand', inv: i.idx, title: `Discard down to 8 cards (${i.hand.length - 8} to discard)`, count: i.hand.length - 8, then: 'discardPicked' }
+			if (i && !isOut(i) && i.hand.length > maxHand(i))
+				g.prompt = { kind: 'pickHand', inv: i.idx, title: `Discard down to ${maxHand(i)} card${maxHand(i) === 1 ? '' : 's'} (${i.hand.length - maxHand(i)} to discard)`, count: i.hand.length - maxHand(i), then: 'discardPicked' }
 			return
 		case 'discardPicked':
 			if (!i) return
@@ -731,6 +742,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('reef')) return reefStep(g, s)
 			if (s.k.startsWith('gear')) return gearStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
+			if (s.k.startsWith('job')) return jobStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -847,6 +859,8 @@ function endTurn(g: Game, i: Investigator) {
 		// Frozen in Fear: at the end of your turn, test Willpower (3); if you succeed, discard it
 		const fz = i.threat.find((t) => t.code === NIGHT.frozen)
 		if (fz) later(g, testStep(g, i, 'w', 3, 'treachery', 'Frozen in Fear', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: fz.uid }] }))
+		// Drawn to Darkness: when your turn ends, if you have no cards in hand, discard it
+		if (!i.hand.length) for (const t of i.threat.filter((t) => t.code === JOB.drawn)) later(g, { k: 'discardThreat', inv: i.idx, uid: t.uid })
 		// Crystal Nursery: after you end your turn in it, you may take 1 direct horror to draw the card beneath it
 		if (g.heath && l?.code === HEATH.nursery) later(g, { k: 'heathNurseryAsk', inv: i.idx })
 	}
@@ -899,6 +913,7 @@ function upkeep(g: Game) {
 		...(g.reef ? [{ k: 'reefRoundEnds' }] : []),
 		...(g.gear ? [{ k: 'gearRoundEnds' }] : []),
 		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
+		...(g.job ? [{ k: 'jobRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -923,6 +938,7 @@ export function agendaCard(g: Game) {
 	if (isDeep(g)) return ENC[DEEP.agendas[g.agenda.stage - 1]]
 	if (isReef(g)) return ENC[g.agenda.stage === 1 ? (g.reef?.terror === 'v1' ? REEF.agendaV1 : REEF.agendaV2) : REEF.agenda2]
 	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
+	if (isJob(g)) return ENC[JOB.agendas[Math.min(2, g.agenda.stage) - 1]]
 	if (isGear(g)) return ENC[g.agenda.stage === 1 ? (g.gear?.agenda1 === 'v1' ? GEAR.agendaV1 : GEAR.agendaV2) : GEAR.agenda2]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
@@ -937,6 +953,7 @@ export function actCard(g: Game) {
 	if (isDeep(g)) return ENC[DEEP.acts[0]]
 	if (isReef(g)) return ENC[REEF.act]
 	if (isGear(g)) return ENC[GEAR.act]
+	if (isJob(g) && g.job) return ENC[g.act.stage === 1 ? JOB.act1[g.job.gang] : g.act.stage === 2 ? JOB.act2[g.job.gang] : JOB.music]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
@@ -944,11 +961,12 @@ function checkDoom(g: Game) {
 	if (totalDoom(g) >= (agendaCard(g).doom ?? 99)) now(g, { k: 'advanceAgenda' })
 }
 export function actClues(g: Game) {
+	if (isJob(g)) return g.act.stage === 1 ? jobThreshold(g) : 0
 	const a = actCard(g)
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -965,6 +983,7 @@ function advanceAgenda(g: Game) {
 	if (isReef(g)) return reefAgenda(g)
 	if (isGear(g)) return gearAgenda(g)
 	if (isTraces(g)) return tracesAgenda(g)
+	if (isJob(g)) return jobAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -997,6 +1016,7 @@ function advanceAct(g: Game) {
 	if (isNight(g)) return nightAct(g)
 	if (isHeath(g)) return heathAct(g)
 	if (isElina(g)) return elinaCheckAct(g)
+	if (isJob(g)) return jobAct(g)
 	if (isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
@@ -1069,6 +1089,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isReef(g)) return reefRevealed(g, l)
 	if (isGear(g)) return gearRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
+	if (isJob(g)) return
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -1141,6 +1162,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isReef(g)) return reefLocAbilities(g, i, l)
 	if (isGear(g)) return gearLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
+	if (isJob(g)) return jobLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
@@ -1200,7 +1222,7 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
 	// Dissonant Voices: you cannot play assets or events
 	if (i.threat.some((t) => t.code === NIGHT.voices)) return { ok: false, why: 'Dissonant Voices', fast }
-	if ((pc.cost ?? 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
+	if (costOf(g, i, c.code) > i.resources) return { ok: false, why: 'Not enough resources', fast }
 	if (!fast && i.actions < 1) return { ok: false, why: 'No actions left', fast }
 	if (pc.type === 'asset') {
 		const slots = slotsOf(c.code)
@@ -1329,7 +1351,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			const pl = playable(g, i, c)
 			if (!pl.ok) return false
 			g.prompt = null
-			i.resources -= PCARDS[c.code].cost ?? 0
+			i.resources -= costOf(g, i, c.code)
 			// Desiccation: as an additional cost to play a card, take 1 damage (each copy)
 			const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
 			if (desic) later(g, { k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' })
@@ -1619,6 +1641,11 @@ function choice(g: Game, s: Step) {
 					then: 'amalgamEvadeKey', data: e.uid, optional: true }
 			}
 			if (g.reef) predatorLoot(g, i!, e)
+			// Naomi O'Bannion, Forced: the first time she is evaded each round
+			if (g.job && e.code === JOB.naomi && !g.job.used.includes('naomi@round')) {
+				g.job.used.push('naomi@round')
+				now(g, { k: 'jobNaomi', inv: i!.idx, enemy: e.uid })
+			}
 			// Larval Tunnel: after you successfully evade an enemy here, you may draw the card beneath it
 			if (g.heath && loc(g, i!.loc)?.code === HEATH.larval) now(g, { k: 'heathLarvalAsk', inv: i!.idx })
 			return
@@ -1730,6 +1757,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isReef(g)) return reefLocAbility(g, i, l, what)
 	if (isGear(g)) return gearLocAbility(g, i, l, what)
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
+	if (isJob(g)) return jobLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1773,8 +1801,10 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	i.loc = id
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
-	for (const e of g.enemies) if (e.engaged === i.idx && !e.site) e.loc = id
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	for (const e of g.enemies) if (e.engaged === i.idx && !e.site && !(g.job && jobFixed(e))) e.loc = id
+	// One Last Job: Sadie Sheldon and Naomi O'Bannion cannot move — they stay behind
+	if (g.job) for (const e of g.enemies) if (e.engaged === i.idx && e.loc !== id) e.engaged = null
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
@@ -1806,6 +1836,7 @@ function prey(g: Game, e: Enemy, opts: Investigator[]): Investigator {
 	if (opts.length === 1) return opts[0]
 	const t = card(e.code).text ?? ''
 	if (/Prey<\/b> - Fewest cards in hand/.test(t)) return [...opts].sort((a, b) => a.hand.length - b.hand.length)[0]
+	if (/Prey<\/b> - Most clues/.test(t)) return [...opts].sort((a, b) => b.clues - a.clues)[0]
 	if (/Prey<\/b> - Lowest remaining health/.test(t)) return [...opts].sort((a, b) => a.hp - a.damage - (b.hp - b.damage))[0]
 	const m = t.match(/Prey<\/b> - Lowest \[(\w+)\]/)
 	if (m) {
@@ -1854,6 +1885,7 @@ function hunters(g: Game) {
 		return
 	}
 	if (isTraces(g)) return tracesHunters(g)
+	if (isJob(g)) return jobHunters(g)
 	if (isEve(g)) eveBertie(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
@@ -1912,6 +1944,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isTraces(g) && (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code))) return void storyOut(g, i, code)
 	if (isTraces(g) && c.type === 'enemy') return tracesEnemyDrawn(g, i, code)
 	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
+	if (isJob(g) && c.type === 'enemy') return jobEnemyDrawn(g, i, code)
+	if (isJob(g) && jobTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -2252,7 +2286,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2270,6 +2304,7 @@ function endScenario(g: Game, res: string) {
 	if (isReef(g)) res = reefEnding(g, res)
 	if (isGear(g)) res = gearEnding(g, res)
 	if (isTraces(g)) res = tracesEnding(g, res)
+	if (isJob(g)) res = jobEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -2277,7 +2312,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2298,6 +2333,7 @@ function discover(g: Game, i: Investigator, n: number) {
 	if (g.night) nightDiscovered(g, i, l)
 	if (g.heath) heathDiscovered(g, i, l)
 	if (g.elina) elinaDiscovered(g, i, l)
+	if (g.job) jobDiscovered(g, i, l)
 	// Dr. Rosa Marquez: after you discover the last clue at your location (codex Θ)
 	if (g.eve && l.clues === 0 && hasMarquez(g, i) && !eveCodexClosed(g, 'theta')) later(g, { k: 'valeCodex', inv: i.idx, n: 'theta' })
 }
@@ -2570,6 +2606,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = tracesToken(g, tok, i, hard)
 		if (v) return v
 	}
+	if (isJob(g)) {
+		const v = jobToken(g, tok, i, hard)
+		if (v) return v
+	}
 	// a curse token: -2 (it leaves the bag once revealed)
 	if (tok === 'curse') return { v: -2, note: 'Curse: -2. It returns to the token pool.' }
 	const l = loc(g, i.loc)
@@ -2645,6 +2685,7 @@ function revealToken(g: Game) {
 	else if (isReef(g)) t.after.push(...reefTokenAfter(g, tok, t.success!, hard, i))
 	else if (isGear(g)) t.after.push(...gearTokenAfter(g, tok, t.success!, hard, i))
 	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
+	else if (isJob(g)) t.after.push(...jobTokenAfter(g, tok, t.success!, hard, i))
 	else {
 		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
@@ -2692,6 +2733,7 @@ function testDone(g: Game) {
 	if (g.night) steps.push(...nightTestDone(g, t))
 	if (g.elina) steps.push(...elinaTestDone(g, t))
 	if (g.traces) steps.push(...tracesTestDone(g, t))
+	if (g.job) steps.push(...jobTestDone(g, t))
 	if (g.eve) steps.push(...eveTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
@@ -2712,8 +2754,11 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.night && NIGHT.reduced.includes(e.code)) n = Math.min(n, 1)
 	if (g.elina || g.gear) n = wingedSoak(g, e, n, src)
 	if (g.traces && tracesHit(g, i, e, n)) return
+	// Caught in the Crossfire: the damage waits for its test
+	if (g.job && src !== 'xf' && jobCrossfire(g, i, e, n, src)) return
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
+	if (g.job) jobDamaged(g, e)
 	// Mother Rachel, Forced: after you deal damage to her, a different Resident enemy at her location attacks you
 	if (g.eve && e.code === EVE.rachel && src !== 'move' && e.damage < enemyHp(g, e)) now(g, { k: 'eveRachelHits', inv: i.idx })
 	if (e.damage < enemyHp(g, e)) return
@@ -2726,6 +2771,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.reef) predatorLoot(g, i, e)
 	if (g.elina && elinaDefeated(g, i, e)) return
 	if (g.traces && tracesDefeated(g, i, e)) return
+	if (g.job && jobDefeated(g, e)) return
 	if (g.eve && eveDefeated(g, i, e)) return
 	if (e.code === PIT.amalgam) return toDepths(g, e, i)
 	g.enemies = g.enemies.filter((x) => x !== e)
@@ -2972,6 +3018,7 @@ export const residentsAt = residentAt
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
 	if (g.elina) return elinaParleyOptions(g, i)
 	if (g.traces) return tracesParleyOptions(g, i)
+	if (g.job) return jobParleyOptions(g, i)
 	if (g.eve) return eveParleyOptions(g, i)
 	if (!g.vale) return []
 	const day = g.vale.day
@@ -2992,6 +3039,7 @@ export function parleyOptions(g: Game, i: Investigator): { code: string; label: 
 function parley(g: Game, i: Investigator, code: string): boolean | void {
 	if (g.elina) return elinaParley(g, i, code)
 	if (g.traces) return tracesParley(g, i, code)
+	if (g.job) return jobParley(g, i, code)
 	if (g.eve) return eveParley(g, i, code)
 	const opt = parleyOptions(g, i).find((o) => o.code === code)
 	if (!opt?.ok) return false
@@ -6841,7 +6889,7 @@ export const siteEnemy = (g: Game, l: Location) => g.enemies.find((e) => e.site 
 export const houseSeals = (g: Game) => g.locs.reduce((n, l) => n + (l.seal ?? 0), 0)
 /** Can this location be investigated (a Locked Door)? */
 export function canInvestigate(g: Game, l: Location) {
-	return l.revealed && !g.house?.attached.some((a) => a.code === HOUSE.locked && a.loc === l.id) && !g.elina?.attached.some((a) => a.code === ELINA.locked && a.loc === l.id)
+	return l.revealed && !g.house?.attached.some((a) => a.code === HOUSE.locked && a.loc === l.id) && !g.elina?.attached.some((a) => a.code === ELINA.locked && a.loc === l.id) && !g.job?.attached.some((a) => a.code === JOB.locked && a.loc === l.id)
 }
 /** Is Fungal Rot blanking this asset's text box? */
 export function blanked(g: Game, uid: number) {
@@ -9450,6 +9498,8 @@ export function soakOf(code: string): { hp?: number; san?: number; name: string 
 }
 /** Aloof — except Insects once the agenda has turned (Desolation), or while the Brood Queen is at their location. */
 export function isAloof(g: Game, e: Enemy) {
+	// One Last Job: each enemy with clues on it is aloof (it is on your side)
+	if (g.job && (e.clues ?? 0) > 0) return true
 	if (!/\bAloof\b/.test(keyText(g, e.code))) return false
 	// The Rescue: the kidnapper loses aloof
 	if (g.elina && g.act.stage === 2 && e.code === g.elina.kidnapper) return false
@@ -16495,4 +16545,826 @@ function gearStep(g: Game, s: Step) {
 			r.used = r.used.filter((u) => !u.endsWith('@round'))
 			return gearRoadFades(g)
 	}
+}
+
+// ================================================================ One Last Job (The Drowned City, Scenario I)
+// Arkham, one spring night. Randall Tillinghast's shipment from New Orleans went missing in a gang war: question the
+// Sheldons and the O'Bannions (act 1: parley engaged Criminals away for clues on the act), find the gang that has it
+// (act 1's back is their hideout, Hibb's Roadhouse or La Bella Luna), then win its boss over or hurt her (act 2), and
+// let the gangs settle it between them until an Elite enemy is in the victory display (act 3 → R1).
+export const JOB = {
+	scenario: '11501',
+	agendas: ['11502', '11503'],
+	act1: { sheldon: '11504', obannion: '11505' } as Record<'sheldon' | 'obannion', string>,
+	act2: { sheldon: '11506', obannion: '11507' } as Record<'sheldon' | 'obannion', string>,
+	music: '11508',
+	shop: '11509',
+	sadie: '11510',
+	naomi: '11511',
+	soldier: '11512',
+	enforcer: '11513',
+	informant: '11514',
+	crossfire: '11515',
+	negotiations: '11516',
+	hibbs: '11504b',
+	luna: '11505b',
+	northside: '01134',
+	bank: '01130',
+	asylum: '01131',
+	easttown: '01132',
+	university: '01129',
+	rivertown: '01125',
+	tortured: '11749',
+	drawn: '11750',
+	rotting: '01163',
+	frozen: '01164',
+	voices: '01165',
+	cryptChill: '01167',
+	fog: '01168',
+	locked: '01174',
+	rats: '01159',
+}
+/** Each gang's hideout (act 1's back) and boss; the other boss comes calling at act 2's back. */
+export const GANG = {
+	sheldon: { hideout: JOB.hibbs, boss: JOB.sadie, other: JOB.naomi, skills: ['w', 'c'] as Skill[] },
+	obannion: { hideout: JOB.luna, boss: JOB.naomi, other: JOB.sadie, skills: ['i', 'a'] as Skill[] },
+}
+const JOB_SETS = ['one_last_job', 'dreams', 'chilling_cold', 'locked_doors', 'rats', 'striking_fear']
+/** The guide's Location Placement (two rows: Northside, Downtown, Easttown above Tillinghast Esoterica, Miskatonic
+ * University, Rivertown). Hibb's Roadhouse takes the empty space below Easttown, La Bella Luna a space above Downtown, so
+ * that no connection crosses another. Both copies of Downtown share a place (one is removed at setup). */
+export const JOB_AT: Record<string, [number, number]> = {
+	[JOB.northside]: [1, 1], [JOB.bank]: [2, 1], [JOB.asylum]: [2, 1], [JOB.easttown]: [3, 1],
+	[JOB.shop]: [0, 2], [JOB.university]: [1, 2], [JOB.rivertown]: [2, 2], [JOB.hibbs]: [3, 2],
+	[JOB.luna]: [2, 0],
+}
+/** Connections, read off the symbols on the cards (Downtown by the First Bank's code: both copies show the same ones).
+ * Tillinghast Esoterica connects to the location to its right (Miskatonic University); Hibb's Roadhouse to Easttown and
+ * La Bella Luna to Downtown, as their text says. */
+export const JOB_LINKS: [string, string][] = [
+	[JOB.shop, JOB.university],
+	[JOB.university, JOB.northside], [JOB.university, JOB.rivertown],
+	[JOB.northside, JOB.bank],
+	[JOB.bank, JOB.easttown],
+	[JOB.easttown, JOB.rivertown],
+	[JOB.easttown, JOB.hibbs],
+	[JOB.bank, JOB.luna],
+]
+export const isJob = (g: Game) => g.scenario === 'one_last_job'
+const jBase = (code: string) => (code === JOB.asylum ? JOB.bank : code)
+export const isCriminal = (code: string) => hasTrait(code, 'criminal')
+export const isElite = (code: string) => hasTrait(code, 'elite')
+/** Sadie Sheldon and Naomi O'Bannion cannot move. */
+export const jobFixed = (e: Enemy) => e.code === JOB.sadie || e.code === JOB.naomi
+const jobAt = (g: Game, code: string) => g.locs.find((l) => jBase(l.code) === jBase(code))
+/** The act 1 threshold: 2, +1 per investigator. */
+export const jobThreshold = (g: Game) => 2 + players(g)
+export const jobBoss = (g: Game) => g.enemies.find((e) => e.code === GANG[g.job!.gang].boss)
+export const jobHideout = (g: Game) => jobAt(g, GANG[g.job!.gang].hideout)
+export const criminalsInPlay = (g: Game) => g.enemies.filter((e) => isCriminal(e.code) && !!e.loc)
+/** The End of Negotiations attached to an enemy, if any. */
+export const negotiationsOn = (g: Game, uid: number) => g.job?.attached.find((a) => a.code === JOB.negotiations && a.enemy === uid)
+
+function jobConnected(g: Game, l: Location): string[] {
+	const a = jBase(l.code)
+	return g.locs.filter((o) => o.id !== l.id && JOB_LINKS.some(([x, y]) => (x === a && y === jBase(o.code)) || (y === a && x === jBase(o.code)))).map((o) => o.id)
+}
+function jobShroud(g: Game, l: Location, s: number) {
+	// Obscuring Fog: +2 shroud
+	return s + 2 * g.job!.attached.filter((a) => a.code === JOB.fog && a.loc === l.id).length
+}
+function jobHp(g: Game, e: Enemy) {
+	const c = card(e.code) as { hp?: number }
+	// Sadie Sheldon / Naomi O'Bannion: +1 health per investigator
+	return (c.hp ?? 1) + (jobFixed(e) ? players(g) : 0)
+}
+function jobStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
+	// Sadie Sheldon: +1 fight for each damage on her (to a maximum of +3)
+	if (e.code === JOB.sadie && s === 'fight') return v + Math.min(3, e.damage)
+	return v
+}
+/** Easttown: while you are there, each Ally asset you play costs 2 less. */
+export function costOf(g: Game, i: Investigator, code: string) {
+	const c = PCARDS[code]?.cost ?? 0
+	if (g.job && loc(g, i.loc)?.code === JOB.easttown && loc(g, i.loc)?.revealed && hasTrait(code, 'ally')) return Math.max(0, c - 2)
+	return c
+}
+/** Drawn to Darkness: your maximum hand size is 3 less (to a minimum of 1). */
+export function maxHand(i: Investigator) {
+	return i.threat.some((t) => t.code === JOB.drawn) ? Math.max(1, 8 - 3 * i.threat.filter((t) => t.code === JOB.drawn).length) : 8
+}
+
+function jobSpawnAt(g: Game, code: string, at: string): Enemy {
+	const e: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] }
+	g.enemies.push(e)
+	say(g, `${nameOf(code)} spawns at ${nameOf(loc(g, at)!.code)}.`)
+	return e
+}
+
+function setupJob(g: Game, s: Setup) {
+	g.bag = [...(TDC.bags[s.difficulty] ?? TDC.bags.standard)]
+	for (const t of g.removedTokens) take(g.bag, t)
+	for (const t of s.tdc?.added ?? []) g.bag.push(t)
+	const gang: JobState['gang'] = pick(2, rng(g)) === 0 ? 'sheldon' : 'obannion'
+	g.job = { gang, attached: [], used: [], notes: [] }
+	g.keysAside = { up: [], down: [] }
+	// St. Mary's Hospital, Southside, Graveyard, Your House and one copy of Downtown (at random) are removed
+	const downtown = pick(2, rng(g)) === 0 ? JOB.bank : JOB.asylum
+	for (const code of [JOB.northside, downtown, JOB.easttown, JOB.shop, JOB.university, JOB.rivertown]) addLoc(g, code, ...JOB_AT[code])
+	const shop = jobAt(g, JOB.shop)!
+	shop.revealed = true
+	shop.clues = clueValue(g, shop.code)
+	for (const i of g.invs) i.loc = shop.id
+	g.setAside = [JOB.sadie, JOB.naomi, JOB.enforcer, JOB.enforcer]
+	// the encounter deck: The Midnight Masks gives only its locations
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!JOB_SETS.includes(c.set) || !['enemy', 'treachery'].includes(c.type)) continue
+		if ([JOB.sadie, JOB.naomi, JOB.enforcer].includes(c.code)) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		i.damage = s.trauma?.[k]?.physical ?? 0
+		i.horror = s.trauma?.[k]?.mental ?? 0
+		drawOpening(g, i)
+	})
+	say(g, 'A flickering street lamp outside Tillinghast Esoterica. The last job of the night.')
+	g.steps = []
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- parley
+/** Parley abilities against the enemies at your location: act 1's (fast: discard an engaged Criminal for its remaining
+ * health in clues), act 2's (the boss: resources and a test), act 3's (an enemy with clues hits another one). */
+export function jobParleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	const j = g.job!
+	const out: { code: string; label: string; ok: boolean; why?: string }[] = []
+	const here = g.enemies.filter((e) => e.loc && e.loc === i.loc)
+	for (const e of here) {
+		let label = ''
+		let why = ''
+		if (g.act.stage === 1 && isCriminal(e.code) && e.engaged != null) {
+			const x = Math.max(0, enemyHp(g, e) - e.damage)
+			label = `⚡ Parley: spend ${x} clue${x === 1 ? '' : 's'} — discard ${nameOf(e.code)} and place 1 clue on the act`
+			if (i.clues < x) why = 'Not enough clues'
+		} else if (g.act.stage === 2 && e.code === GANG[j.gang].boss) {
+			const sk = GANG[j.gang].skills.map((x) => SKILL_NAME[x]).join(' or ')
+			label = `➤ Parley: spend up to 4 resources, test ${sk} (5, −1 per resource) — 1 of your clues on her for each point you succeed by`
+			if (i.actions < 1) why = 'No actions left'
+			else if (i.clues < 1) why = 'You have no clues to give her'
+		} else if (g.act.stage === 3 && isCriminal(e.code) && (e.clues ?? 0) > 0) {
+			label = `➤ Parley: remove 1 clue from ${nameOf(e.code)} — it deals its ${enemyDmg(g, e)} damage to another enemy here`
+			if (i.actions < 1) why = 'No actions left'
+			else if (!here.some((o) => o !== e)) why = 'No other enemy here'
+		} else continue
+		out.push({ code: `e${e.uid}`, label, ok: !why, why })
+	}
+	return out
+}
+function jobParley(g: Game, i: Investigator, code: string): boolean | void {
+	const opt = jobParleyOptions(g, i).find((o) => o.code === code)
+	if (!opt?.ok) return false
+	const e = enemy(g, Number(code.slice(1)))
+	if (!e) return false
+	g.prompt = null
+	const neg: Step = { k: 'jobNegotiations', inv: i.idx, loc: i.loc }
+	if (g.act.stage === 1) {
+		const x = Math.max(0, enemyHp(g, e) - e.damage)
+		i.clues -= x
+		jobDiscardEnemy(g, e)
+		g.act.clues++
+		say(g, `${i.name} parleys with ${nameOf(e.code)} (${x} clue${x === 1 ? '' : 's'}): they talk, and leave. 1 clue on Questioning the Gangs (${g.act.clues} of ${jobThreshold(g)}).`)
+		return void now(g, neg)
+	}
+	spendAction(g, i)
+	if (g.act.stage === 2) {
+		say(g, `${i.name} parleys with ${nameOf(e.code)}.`)
+		const most = Math.min(4, i.resources)
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: `Parley with ${nameOf(e.code)}: spend how many resources?`, text: 'Each resource spent makes the test 1 easier (difficulty 5).',
+			options: Array.from({ length: most + 1 }, (_, n) => ({ id: String(n), label: `${n} resource${n === 1 ? '' : 's'} — difficulty ${5 - n}` })),
+			then: 'jobBossPay', data: e.uid,
+		}
+		return
+	}
+	// act 3: that enemy deals its damage to another enemy at your location
+	e.clues = (e.clues ?? 1) - 1
+	say(g, `${i.name} calls in a favour from ${nameOf(e.code)} (1 clue removed${e.clues ? `, ${e.clues} left` : ''}).`)
+	const targets = g.enemies.filter((o) => o !== e && o.loc === e.loc)
+	if (targets.length === 1) return void now(g, { k: 'jobAllyHit', inv: i.idx, enemy: e.uid, choice: String(targets[0].uid) }, neg)
+	now(g, neg)
+	g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(e.code)} deals ${enemyDmg(g, e)} damage to which enemy?`, options: targets.map((o) => ({ id: String(o.uid), label: nameOf(o.code), code: o.code })), then: 'jobAllyHit', data: e.uid }
+}
+/** An enemy leaves play without being defeated (act 1's Parley): its attachments go too. */
+function jobDiscardEnemy(g: Game, e: Enemy) {
+	g.enemies = g.enemies.filter((x) => x !== e)
+	g.encDiscard.push(e.code)
+	jobDropAttached(g, e)
+}
+function jobDropAttached(g: Game, e: Enemy) {
+	const j = g.job!
+	for (const a of j.attached.filter((a) => a.enemy === e.uid)) {
+		j.attached = j.attached.filter((x) => x !== a)
+		g.encDiscard.push(a.code)
+	}
+	// clues on an enemy that leaves play are placed on its location
+	const l = loc(g, e.loc)
+	if (e.clues && l) {
+		l.clues += e.clues
+		say(g, `${e.clues} clue${e.clues > 1 ? 's' : ''} from ${nameOf(e.code)} ${e.clues > 1 ? 'are' : 'is'} placed on ${nameOf(l.code)}.`)
+	}
+	e.clues = 0
+}
+
+// ---------------------------------------------------------------- locations
+export function jobLocAbilities(g: Game, i: Investigator, l: Location) {
+	const j = g.job!
+	const out: { what: string; label: string; action: boolean; code?: string; cost?: number }[] = []
+	const here = active(g).filter((x) => x.loc === l.id)
+	if (l.code === JOB.shop && !j.used.includes('alien@game')) {
+		const n = players(g)
+		const have = here.reduce((k, x) => k + x.clues, 0)
+		if (have >= n) out.push({ what: 'alien', label: `Spend ${n} clue${n > 1 ? 's' : ''} as a group: the investigators discovered an alien language (once per game)`, action: true, code: JOB.shop })
+	}
+	if (l.code === JOB.bank && !i.used.includes('bank@game')) out.push({ what: 'bank', label: 'First Bank of Arkham: gain 3 resources (once per game)', action: true, code: JOB.bank })
+	if (l.code === JOB.asylum && !i.used.includes('asylum@game') && i.horror > 0) out.push({ what: 'asylum', label: 'Arkham Asylum: heal 3 horror (once per game)', action: true, code: JOB.asylum })
+	if (l.code === JOB.university && i.deck.length) out.push({ what: 'library', label: 'Miskatonic University: search the top 6 cards of your deck for a Tome or Spell', action: true, code: JOB.university })
+	if (l.code === JOB.northside && !j.used.includes('northside@game') && i.resources >= 5) out.push({ what: 'northside', label: 'Northside: spend 5 resources to gain 2 clues (group limit once per game)', action: true, code: JOB.northside })
+	for (const a of j.attached.filter((a) => a.code === JOB.locked && a.loc === l.id)) out.push({ what: `locked:${a.uid}`, label: 'Locked Door: test Combat or Agility (4)', action: true, code: JOB.locked })
+	for (const a of j.attached.filter((a) => a.code === JOB.negotiations && enemy(g, a.enemy!)?.loc === l.id))
+		out.push({ what: `neg:${a.uid}`, label: `End of Negotiations (on ${nameOf(enemy(g, a.enemy!)!.code)}): test Willpower (3) to discard it`, action: true, code: JOB.negotiations })
+	return out
+}
+function jobLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const j = g.job!
+	if (what === 'alien') {
+		let need = players(g)
+		for (const x of [i, ...active(g).filter((x) => x.loc === l.id && x !== i)]) {
+			const k = Math.min(need, x.clues)
+			x.clues -= k
+			need -= k
+		}
+		j.used.push('alien@game')
+		j.notes.push('The investigators discovered an alien language.', '#discovered_an_alien_language')
+		say(g, 'Among Tillinghast’s curios, a scrap of writing in no human alphabet: the investigators discovered an alien language.')
+		return notice(g, { kind: 'notice', style: 'card', title: 'An alien language', code: JOB.shop, text: 'In your Campaign Log, record: the investigators discovered an alien language.' })
+	}
+	if (what === 'bank') {
+		i.used.push('bank@game')
+		i.resources += 3
+		return say(g, `${i.name} draws 3 resources from the First Bank of Arkham.`)
+	}
+	if (what === 'asylum') {
+		i.used.push('asylum@game')
+		const n = Math.min(3, i.horror)
+		i.horror -= n
+		return say(g, `${i.name} heals ${n} horror at Arkham Asylum.`)
+	}
+	if (what === 'northside') {
+		j.used.push('northside@game')
+		i.resources -= 5
+		i.clues += 2
+		return say(g, `${i.name} pays off a Northside informant: 5 resources for 2 clues.`)
+	}
+	if (what === 'library') {
+		const top = i.deck.slice(0, 6)
+		const hits = top.filter((c) => hasTrait(c.code, 'tome') || hasTrait(c.code, 'spell'))
+		if (!hits.length) {
+			i.deck = shuffle(i.deck, rng(g))
+			return say(g, `${i.name} searches the stacks: no Tome or Spell among the top 6 cards. The deck is shuffled.`)
+		}
+		g.prompt = { kind: 'choose', inv: i.idx, title: 'Miskatonic University: add a Tome or Spell to your hand', options: hits.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'jobLibrary' }
+		return
+	}
+	if (what.startsWith('locked:')) {
+		const uid = Number(what.slice(7))
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: 'Locked Door: break it down (Combat) or pick the locks (Agility)? (4)',
+			options: (['c', 'a'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, i, s)})` })),
+			then: 'jobLockTest', data: uid,
+		}
+		return
+	}
+	if (what.startsWith('neg:')) {
+		const uid = Number(what.slice(4))
+		return now(g, testStep(g, i, 'w', 3, 'treachery', 'End of Negotiations', { onWin: [{ k: 'jobUnattach', uid }] }))
+	}
+}
+
+// ---------------------------------------------------------------- enemies
+function jobHunters(g: Game) {
+	for (const e of g.enemies) {
+		if (e.engaged != null || e.exhausted || !e.loc || jobFixed(e)) continue
+		if (!/Hunter\./.test(card(e.code).text ?? '')) continue
+		const d = distances(g, e.loc)
+		const targets = active(g).filter((i) => i.loc && d[i.loc] != null)
+		if (!targets.length) continue
+		const near = Math.min(...targets.map((i) => d[i.loc!]))
+		if (near === 0) continue
+		// Prey — Most clues (Gang Enforcer): among the nearest
+		const goalInv = prey(g, e, targets.filter((i) => d[i.loc!] === near))
+		const back = distances(g, goalInv.loc!)
+		const step = connected(g, e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (step) {
+			e.loc = step
+			say(g, `${nameOf(e.code)} hunts toward ${goalInv.name}.`)
+		}
+	}
+	engageAll(g)
+}
+function jobEnemyDrawn(g: Game, i: Investigator, code: string) {
+	// Gang Informant — Spawn: the nearest Arkham location with clues
+	if (code === JOB.informant) {
+		const opts = g.locs.filter((l) => isArkham(l.code) && l.revealed && l.clues > 0).map((l) => l.id)
+		if (!opts.length) {
+			g.encDiscard.push(code)
+			return say(g, 'The Gang Informant has nowhere to listen in: it is discarded.')
+		}
+		return void jobSpawnAt(g, code, heathNearest(g, i.loc, opts))
+	}
+	spawnEngaged(g, code, i)
+}
+/** The nearest empty location (no investigators, no enemies) to a location; else the nearest without investigators. */
+function nearestEmpty(g: Game, from: string | null): string | null {
+	const empty = g.locs.filter((l) => !active(g).some((x) => x.loc === l.id) && !g.enemies.some((e) => e.loc === l.id)).map((l) => l.id)
+	const pool = empty.length ? empty : g.locs.filter((l) => !active(g).some((x) => x.loc === l.id)).map((l) => l.id)
+	return pool.length ? heathNearest(g, from, pool) : null
+}
+/** Arkham Nightlife / Long Night, and the elder thing: take the top cards of the encounter deck into the discard pile. */
+function jobMill(g: Game, n: number): string[] {
+	const out: string[] = []
+	for (let k = 0; k < n; k++) {
+		if (!g.encDeck.length) {
+			g.encDeck = shuffle(g.encDiscard, rng(g))
+			g.encDiscard = []
+		}
+		const c = g.encDeck.shift()
+		if (!c) break
+		out.push(c)
+		g.encDiscard.push(c)
+	}
+	if (out.length) say(g, `Discarded from the encounter deck: ${out.map(nameOf).join(', ')}.`)
+	return out
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function jobToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string } | null {
+	const n = criminalsInPlay(g).length
+	switch (tok) {
+		case 'skull':
+			return hard ? { v: -(1 + n), note: `1 more than the Criminal enemies in play (${n}).` } : { v: -Math.min(4, n), note: `Criminal enemies in play: ${n} (max 4).` }
+		case 'tablet': {
+			const here = g.enemies.some((e) => e.loc && e.loc === i.loc && isCriminal(e.code))
+			return { v: (hard ? -3 : -2) - (here ? 2 : 0), note: here ? 'A Criminal enemy is at your location.' : 'No Criminal enemy at your location.' }
+		}
+		case 'elder_thing':
+			return { v: hard ? -4 : -3, note: `If you fail, discard the top ${hard ? 6 : 3} cards of the encounter deck and spawn a Criminal enemy among them engaged with you${hard ? '; it makes an immediate attack' : ''}.` }
+	}
+	return null
+}
+function jobTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'elder_thing' && !success) return [{ k: 'jobElder', inv: i.idx, n: hard ? 6 : 3, hard }]
+	return []
+}
+
+// ---------------------------------------------------------------- tests, damage
+function jobTestDone(g: Game, t: SkillTest): Step[] {
+	const j = g.job!
+	const i = g.invs[t.inv]
+	const out: Step[] = []
+	const l = typeof t.target === 'string' ? loc(g, t.target) : undefined
+	// Obscuring Fog: after the attached location is successfully investigated, discard it
+	if (t.kind === 'investigate' && l && t.success)
+		for (const a of j.attached.filter((a) => a.code === JOB.fog && a.loc === l.id)) {
+			j.attached = j.attached.filter((x) => x !== a)
+			g.encDiscard.push(a.code)
+			say(g, `The fog over ${nameOf(l.code)} lifts.`)
+		}
+	const en = typeof t.target === 'number' ? enemy(g, t.target) : undefined
+	if (!en) return out
+	// Retaliate (Sadie Sheldon): a failed attack against her while she is ready
+	if (t.kind === 'fight' && !t.success && !en.exhausted && /\bRetaliate\b/.test(card(en.code).text ?? '')) {
+		say(g, `${nameOf(en.code)} retaliates!`)
+		out.push({ k: 'attack', enemy: en.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	// Alert (Naomi O'Bannion): a failed attempt to evade her
+	if (t.kind === 'evade' && !t.success && /\bAlert\b/.test(card(en.code).text ?? '')) {
+		say(g, `${nameOf(en.code)} is alert: she attacks!`)
+		out.push({ k: 'attack', enemy: en.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	// Gang Enforcer: the first time each round an investigator at its location attacks another Criminal enemy
+	if (t.kind === 'fight' && isCriminal(en.code))
+		for (const f of g.enemies.filter((f) => f.code === JOB.enforcer && f !== en && f.loc && f.loc === i.loc && !j.used.includes(`enforcer:${f.uid}@round`))) {
+			j.used.push(`enforcer:${f.uid}@round`)
+			out.push({ k: 'jobEnforcer', inv: i.idx, enemy: f.uid })
+		}
+	return out
+}
+/** Caught in the Crossfire: when damage is dealt to a Criminal enemy at your location, test (3); fail → 1 less damage to
+ * it and 1 direct damage to you. Then it is discarded. Returns true if the damage waits for that test. */
+function jobCrossfire(g: Game, i: Investigator, e: Enemy, n: number, src?: string): boolean {
+	if (!isCriminal(e.code) || !e.loc || n < 1) return false
+	const who = active(g).find((x) => x.loc === e.loc && x.threat.some((t) => t.code === JOB.crossfire))
+	if (!who) return false
+	const t = who.threat.find((x) => x.code === JOB.crossfire)!
+	who.threat = who.threat.filter((x) => x !== t)
+	g.encDiscard.push(t.code)
+	say(g, `${who.name} is caught in the crossfire!`)
+	const hit = (k: number): Step => ({ k: 'jobHit', inv: i.idx, enemy: e.uid, n: k, src })
+	g.prompt = {
+		kind: 'choose', inv: who.idx, title: 'Caught in the Crossfire: test Intellect or Agility (3)', text: `If you fail, ${nameOf(e.code)} takes 1 less damage and you take 1 direct damage.`,
+		options: (['i', 'a'] as Skill[]).map((s) => ({ id: s, label: `${SKILL_NAME[s]} (${skillValue(g, who, s)})` })),
+		then: 'jobCrossTest', data: { win: [hit(n)], fail: [{ k: 'damage', inv: who.idx, dmg: 1, hor: 0, direct: true, src: 'Caught in the Crossfire' }, hit(n - 1)] },
+	}
+	return true
+}
+/** Act 2's first objective: when damage is placed on the boss, advance. */
+function jobDamaged(g: Game, e: Enemy) {
+	if (g.act.stage === 2 && e.code === GANG[g.job!.gang].boss && !g.steps.some((s) => s.k === 'jobAct')) now(g, { k: 'jobAct' })
+}
+function jobDefeated(g: Game, e: Enemy) {
+	jobDropAttached(g, e)
+	return false
+}
+/** Gang Informant: after an investigator at its location discovers clues while it is ready. Arkham Nightlife / Long
+ * Night: after the last clue is discovered from an Arkham location (a reaction: the investigator may use it). */
+function jobDiscovered(g: Game, i: Investigator, l: Location) {
+	const steps: Step[] = []
+	for (const e of g.enemies.filter((e) => e.code === JOB.informant && e.loc === l.id && !e.exhausted)) steps.push({ k: 'jobInformant', inv: i.idx, enemy: e.uid })
+	if (l.clues === 0 && isArkham(l.code) && g.agenda.stage <= 2) steps.push({ k: 'jobNightAsk', inv: i.idx, loc: l.id })
+	if (steps.length) now(g, ...steps)
+}
+
+// ---------------------------------------------------------------- encounter cards
+function jobTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const j = g.job!
+	const l = loc(g, i.loc)
+	const name = nameOf(code)
+	switch (code) {
+		case JOB.crossfire:
+		case JOB.frozen:
+		case JOB.voices:
+			i.threat.push(threatCard(g, code, i.idx))
+			return true
+		case JOB.drawn:
+			// Limit 1 per investigator
+			if (i.threat.some((t) => t.code === code)) {
+				g.encDiscard.push(code)
+				say(g, `${i.name} already has Drawn to Darkness: this one is discarded.`)
+				return true
+			}
+			i.threat.push(threatCard(g, code, i.idx))
+			say(g, `${i.name}'s maximum hand size is now ${maxHand(i)}.`)
+			return true
+		case JOB.negotiations: {
+			const free = criminalsInPlay(g).filter((e) => !negotiationsOn(g, e.uid))
+			if (!free.length) {
+				g.encDiscard.push(code)
+				surge()
+				return true
+			}
+			const at = heathNearest(g, i.loc, [...new Set(free.map((e) => e.loc!))])
+			const e = free.find((x) => x.loc === at)!
+			j.attached.push({ uid: g.uid++, code, enemy: e.uid })
+			say(g, `End of Negotiations: ${nameOf(e.code)} is done talking. Anyone who parleys at its location will be attacked.`)
+			return true
+		}
+		case JOB.tortured: {
+			g.encDiscard.push(code)
+			const few = i.hand.length <= 3
+			now(g, testStep(g, i, 'w', few ? 5 : 3, 'treachery', name + (few ? ' (+2: 3 or fewer cards in hand)' : ''), { onFail: [{ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: name }, { k: 'jobRandomDiscard', inv: i.idx }] }))
+			return true
+		}
+		case JOB.rotting:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'nightByHorror', inv: i.idx, src: name }] }))
+			return true
+		case JOB.cryptChill:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 4, 'treachery', name, { onFail: [{ k: 'rockCryptChill', inv: i.idx }] }))
+			return true
+		case JOB.fog:
+			if (!l || j.attached.some((a) => a.code === code && a.loc === l.id)) {
+				g.encDiscard.push(code)
+				return true
+			}
+			j.attached.push({ uid: g.uid++, code, loc: l.id })
+			say(g, `Obscuring Fog settles over ${nameOf(l.code)} (+2 shroud).`)
+			return true
+		case JOB.locked: {
+			const free = g.locs.filter((x) => !j.attached.some((a) => a.code === code && a.loc === x.id))
+			if (!free.length) {
+				g.encDiscard.push(code)
+				return true
+			}
+			const most = Math.max(...free.map((x) => x.clues))
+			const at = heathNearest(g, i.loc, free.filter((x) => x.clues === most).map((x) => x.id))
+			j.attached.push({ uid: g.uid++, code, loc: at })
+			say(g, `A door slams shut and locks: ${nameOf(loc(g, at)!.code)} cannot be investigated.`)
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- agenda, act, ending
+function jobAgenda(g: Game) {
+	const a = agendaCard(g)
+	g.agenda.doom = 0
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) for (const c of [...i.play, ...i.threat]) c.doom = 0
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	if (g.agenda.stage === 1) {
+		g.agenda.stage = 2
+		// Wrong Neighborhood: a set-aside Gang Enforcer, engaged with the investigator with the most clues
+		if (g.setAside.includes(JOB.enforcer) && active(g).length) {
+			take(g.setAside, JOB.enforcer)
+			const most = Math.max(...active(g).map((i) => i.clues))
+			const who = active(g).find((i) => i.idx === g.lead && i.clues === most) ?? active(g).find((i) => i.clues === most)!
+			spawnEngaged(g, JOB.enforcer, who)
+		}
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard], rng(g))
+		g.encDiscard = []
+		return
+	}
+	// Curiosity Killed the Cat: each surviving investigator is defeated and suffers 1 physical trauma
+	for (const i of active(g)) {
+		i.defeated = true
+		i.physical++
+		say(g, `${i.name} is defeated and suffers 1 physical trauma.`)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: 'no_resolution' })
+}
+function jobAct(g: Game) {
+	const j = g.job!
+	const gang = GANG[j.gang]
+	if (g.over) return
+	if (g.act.stage === 1) {
+		// the back of Questioning the Gangs is the gang's hideout: it comes into play, the boss with it
+		const code = gang.hideout
+		const [x, y] = JOB_AT[code]
+		const l = addLoc(g, code, x, y)
+		l.revealed = true
+		l.clues = clueValue(g, code)
+		say(g, `The act advances: ${nameOf(code)}. The shipment is with the ${j.gang === 'sheldon' ? 'Sheldons' : 'O’Bannions'}.`)
+		notice(g, { kind: 'notice', style: 'location', title: nameOf(code), code, text: card(code).text })
+		g.act.stage = 2
+		g.act.clues = 0
+		take(g.setAside, gang.boss)
+		const boss = jobSpawnAt(g, gang.boss, l.id)
+		notice(g, { kind: 'notice', style: 'card', title: nameOf(boss.code), code: boss.code, text: card(boss.code).text })
+		engageAll(g)
+		return
+	}
+	if (g.act.stage === 2) {
+		const a = actCard(g)
+		const hideout = jobHideout(g)!
+		say(g, `The act advances: ${a.backName}.`)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+		g.act.stage = 3
+		const boss = jobBoss(g)
+		// the other boss and the set-aside Gang Enforcers come calling, and a Gang Soldier
+		take(g.setAside, gang.other)
+		const other = jobSpawnAt(g, gang.other, hideout.id)
+		while (g.setAside.includes(JOB.enforcer)) {
+			take(g.setAside, JOB.enforcer)
+			jobSpawnAt(g, JOB.enforcer, hideout.id)
+		}
+		if (g.encDeck.includes(JOB.soldier)) {
+			take(g.encDeck, JOB.soldier)
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			jobSpawnAt(g, JOB.soldier, hideout.id)
+		} else if (g.encDiscard.includes(JOB.soldier)) {
+			take(g.encDiscard, JOB.soldier)
+			jobSpawnAt(g, JOB.soldier, hideout.id)
+		}
+		if (boss && (boss.clues ?? 0) > 0) {
+			other.damage += 2
+			say(g, `${nameOf(boss.code)}’s people were ready: 2 damage on ${nameOf(other.code)}.`)
+			// up to 2 of her clues go to the non-Elite Criminals at the hideout (Enforcers first: they hit harder)
+			const helpers = g.enemies.filter((e) => e.loc === hideout.id && isCriminal(e.code) && !isElite(e.code)).sort((p, q) => enemyDmg(g, q) - enemyDmg(g, p))
+			let moved = 0
+			for (const h of helpers) {
+				if (moved >= 2 || !(boss.clues ?? 0)) break
+				boss.clues!--
+				h.clues = (h.clues ?? 0) + 1
+				moved++
+				say(g, `1 clue moves from ${nameOf(boss.code)} to ${nameOf(h.code)}: they are on your side.`)
+			}
+		}
+		// each enemy with clues on it disengages and gains aloof
+		for (const e of g.enemies) if ((e.clues ?? 0) > 0) e.engaged = null
+		engageAll(g)
+		return
+	}
+	if (g.act.stage === 3) {
+		const a = actCard(g)
+		g.act.stage = 4
+		say(g, `The act advances: ${a.backName}.`)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: 'The gang war is over, and the shipment is yours.' })
+		g.steps = []
+		g.test = null
+		later(g, { k: 'end', res: 'R1' })
+	}
+}
+/** The end of the round: act 1 (clues on it) and act 3 (an Elite in the victory display) check their objectives. */
+function jobRoundEnds(g: Game) {
+	const j = g.job!
+	j.used = j.used.filter((u) => !u.endsWith('@round'))
+	// Dissonant Voices: discard at the end of the round
+	for (const i of g.invs)
+		for (const t of i.threat.filter((t) => t.code === JOB.voices)) {
+			i.threat = i.threat.filter((x) => x !== t)
+			g.encDiscard.push(t.code)
+			say(g, `The dissonant voices fade from ${i.name}'s mind.`)
+		}
+	if (g.act.stage === 1 && g.act.clues >= jobThreshold(g)) return jobAct(g)
+	if (g.act.stage === 3 && g.victory.some(isElite)) return jobAct(g)
+}
+function jobEnding(g: Game, res: string) {
+	const j = g.job!
+	const ok = res === 'R1'
+	g.over = {
+		resolution: ok ? 'R1' : 'no_resolution', xp: 0, trauma: {}, bonusXp: 0, chain: [ok ? 'R1' : 'no_resolution'],
+		log: [ok ? 'Ruby lost the bet.' : 'Ruby won the bet.', ok ? '#ruby_lost_the_bet' : '#ruby_won_the_bet', ...j.notes],
+	}
+	return g.over.resolution
+}
+
+// ---------------------------------------------------------------- steps
+function jobStep(g: Game, s: Step) {
+	const j = g.job!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'jobAct':
+			return jobAct(g)
+		case 'jobRoundEnds':
+			return jobRoundEnds(g)
+		case 'jobBossPay': {
+			const e = enemy(g, s.data)
+			if (!e || !i) return
+			const n = Number(s.choice)
+			i.resources -= n
+			if (n) say(g, `${i.name} spends ${n} resource${n > 1 ? 's' : ''}.`)
+			const skills = GANG[j.gang].skills
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Parley with ${nameOf(e.code)}: test which skill against ${5 - n}?`, options: skills.map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i, x)})` })), then: 'jobBossTest', data: { uid: e.uid, diff: 5 - n } }
+			return
+		}
+		case 'jobBossTest': {
+			const e = enemy(g, s.data.uid)
+			if (!e || !i) return
+			const neg: Step = { k: 'jobNegotiations', inv: i.idx, loc: i.loc }
+			return now(g, testStep(g, i, s.choice as Skill, s.data.diff, 'other', `Parley with ${nameOf(e.code)}`, { parley: true, onWin: [{ k: 'jobGive', inv: i.idx, enemy: e.uid }, neg], onFail: [neg] }))
+		}
+		case 'jobGive': {
+			const e = enemy(g, s.enemy)
+			if (!e || !i) return
+			const k = Math.min(g.test?.by ?? 0, i.clues)
+			if (!k) return say(g, `${nameOf(e.code)} hears you out, but you give her nothing she wants.`)
+			i.clues -= k
+			e.clues = (e.clues ?? 0) + k
+			say(g, `${i.name} places ${k} clue${k > 1 ? 's' : ''} on ${nameOf(e.code)} (${e.clues} of 3).`)
+			if (e.clues >= 3 && g.act.stage === 2) now(g, { k: 'jobAct' })
+			return
+		}
+		case 'jobAllyHit': {
+			const src = enemy(g, s.data ?? s.enemy)
+			const target = enemy(g, Number(s.choice))
+			if (!src || !target || !i) return
+			say(g, `${nameOf(src.code)} turns on ${nameOf(target.code)}.`)
+			return hitEnemy(g, i, target.uid, enemyDmg(g, src), 'ally')
+		}
+		case 'jobNegotiations': {
+			// End of Negotiations: after an investigator parleys at this location, the attached enemy attacks them
+			if (!i || isOut(i)) return
+			for (const a of j.attached.filter((a) => a.code === JOB.negotiations)) {
+				const e = enemy(g, a.enemy!)
+				if (e && e.loc === s.loc && i.loc === s.loc) {
+					say(g, `End of Negotiations: ${nameOf(e.code)} attacks ${i.name}.`)
+					now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+				}
+			}
+			return
+		}
+		case 'jobUnattach': {
+			const a = j.attached.find((x) => x.uid === s.uid)
+			if (!a) return
+			j.attached = j.attached.filter((x) => x !== a)
+			g.encDiscard.push(a.code)
+			return say(g, a.code === JOB.locked ? 'The Locked Door gives way.' : `${nameOf(a.code)} is discarded.`)
+		}
+		case 'jobLockTest':
+			return now(g, testStep(g, i!, s.choice as Skill, 4, 'other', 'Locked Door', { onWin: [{ k: 'jobUnattach', uid: s.data }] }))
+		case 'jobLibrary': {
+			const c = i!.deck.find((x) => x.uid === Number(s.choice))
+			if (c) {
+				i!.deck = i!.deck.filter((x) => x !== c)
+				i!.hand.push(c)
+				say(g, `${i!.name} finds ${nameOf(c.code)} in the university library.`)
+			}
+			i!.deck = shuffle(i!.deck, rng(g))
+			return
+		}
+		case 'jobRandomDiscard': {
+			if (!i || !i.hand.length) return
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			say(g, `${i.name} discards ${nameOf(c.code)} at random.`)
+			return discardFromHand(g, i, c)
+		}
+		case 'jobCrossTest':
+			return now(g, testStep(g, i!, s.choice as Skill, 3, 'treachery', 'Caught in the Crossfire', { onWin: s.data.win, onFail: s.data.fail }))
+		case 'jobHit':
+			if (!i || s.n < 1) return s.n < 1 ? say(g, 'The shot goes wide: no damage.') : undefined
+			return hitEnemy(g, i, s.enemy, s.n, 'xf')
+		case 'jobEnforcer': {
+			const e = enemy(g, s.enemy)
+			if (!e || !i || isOut(i) || e.loc !== i.loc) return
+			e.exhausted = false
+			say(g, `The Gang Enforcer steps in for its crew: it readies and attacks ${i.name}.`)
+			return now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+		}
+		case 'jobNaomi': {
+			// Naomi O'Bannion, Forced: the first time she is evaded each round, ready her — unless someone there takes 1 damage
+			const e = enemy(g, s.enemy)
+			if (!e || !e.loc) return
+			const here = active(g).filter((x) => x.loc === e.loc)
+			if (!here.length) return jobNaomiReady(g, e)
+			g.prompt = {
+				kind: 'choose', inv: i && !isOut(i) ? i.idx : here[0].idx, title: 'Naomi O’Bannion shrugs it off: she readies — unless an investigator here takes 1 damage',
+				options: [...here.map((x) => ({ id: String(x.idx), label: `${x.name} takes 1 damage`, code: x.code })), { id: 'ready', label: 'Let her ready', code: e.code }],
+				then: 'jobNaomiPick', data: e.uid,
+			}
+			return
+		}
+		case 'jobNaomiPick': {
+			const e = enemy(g, s.data)
+			if (!e) return
+			if (s.choice === 'ready') return jobNaomiReady(g, e)
+			return now(g, { k: 'damage', inv: Number(s.choice), dmg: 1, hor: 0, direct: false, src: 'Naomi O’Bannion' })
+		}
+		case 'jobInformant': {
+			const e = enemy(g, s.enemy)
+			if (!e || !i || isOut(i)) return
+			if (i.resources < 3) return now(g, { k: 'jobInformantPick', inv: i.idx, choice: 'doom' })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The Gang Informant saw you: you must either', options: [{ id: 'pay', label: 'Spend 3 resources' }, { id: 'doom', label: 'Place 1 doom on the agenda', code: agendaCard(g).code }], then: 'jobInformantPick' }
+			return
+		}
+		case 'jobInformantPick':
+			if (s.choice === 'pay') {
+				i!.resources -= 3
+				return say(g, `${i!.name} pays the Gang Informant 3 resources to keep quiet.`)
+			}
+			g.agenda.doom++
+			say(g, 'The Gang Informant talks: 1 doom is placed on the agenda.')
+			return now(g, { k: 'checkDoom' })
+		case 'jobNightAsk': {
+			if (!i || isOut(i) || g.over) return
+			const l = loc(g, s.loc)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: `${agendaCard(g).name}: the last clue at ${l ? nameOf(l.code) : 'this location'} is gone`, text: 'You may discard the top 3 cards of the encounter deck: each Criminal enemy among them spawns at the nearest empty location — someone new to question.',
+				options: [{ id: 'yes', label: 'Discard the top 3 cards', code: agendaCard(g).code }],
+				then: 'jobNightlife', optional: true,
+			}
+			return
+		}
+		case 'jobNightlife': {
+			if (s.choice !== 'yes' || !i) return
+			const crooks = jobMill(g, 3).filter((c) => ENC[c]?.type === 'enemy' && isCriminal(c))
+			if (!crooks.length) return say(g, 'No one turns up.')
+			for (const c of crooks) {
+				const at = nearestEmpty(g, i.loc)
+				if (!at) break
+				take(g.encDiscard, c)
+				const e = jobSpawnAt(g, c, at)
+				if (c === JOB.informant) say(g, `${nameOf(e.code)} keeps out of sight (aloof).`)
+			}
+			return engageAll(g)
+		}
+		case 'jobElder': {
+			if (!i || isOut(i)) return
+			const crooks = jobMill(g, s.n).filter((c) => ENC[c]?.type === 'enemy' && isCriminal(c))
+			if (!crooks.length) return say(g, 'No Criminal among them.')
+			if (crooks.length === 1 || new Set(crooks).size === 1) return now(g, { k: 'jobElderSpawn', inv: i.idx, choice: crooks[0], data: s.hard })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The elder thing: which Criminal spawns engaged with you?', options: [...new Set(crooks)].map((c) => ({ id: c, label: nameOf(c), code: c })), then: 'jobElderSpawn', data: s.hard }
+			return
+		}
+		case 'jobElderSpawn': {
+			if (!i || isOut(i)) return
+			take(g.encDiscard, s.choice)
+			spawnEngaged(g, s.choice, i)
+			const e = g.enemies[g.enemies.length - 1]
+			if (s.data && e) now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+			return
+		}
+	}
+}
+function jobNaomiReady(g: Game, e: Enemy) {
+	e.exhausted = false
+	say(g, 'Naomi O’Bannion readies.')
+	engageAll(g)
 }

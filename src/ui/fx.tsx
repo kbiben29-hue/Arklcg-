@@ -403,6 +403,28 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			}
 		}
 
+		// One Last Job: gunfire when Criminals turn up, a Thompson gun when the hideout is found and the boss's crew comes
+		// calling, the cash register for a parley that puts a clue on the act, a door slamming (Locked Door)
+		if (g.job && a.job) {
+			const crooks = (x: Game) => x.enemies.filter((e) => ['11510', '11511', '11512', '11513', '11514'].includes(e.code)).length
+			if (crooks(g) > crooks(a) && g.act.stage === a.act.stage) play('gunfire', 0.15, 0.8)
+			if (g.act.stage > a.act.stage && g.act.stage <= 3) {
+				play('tommy', 0.2)
+				shake(10)
+				flash('dread', 1600)
+			}
+			if (g.act.clues > a.act.clues) play('coin', 0.1)
+			if (g.job.attached.filter((x) => x.code === '01174').length > a.job.attached.filter((x) => x.code === '01174').length) play('thud', 0.1)
+			if (g.victory.filter((c) => c === '11510' || c === '11511').length > a.victory.filter((c) => c === '11510' || c === '11511').length) {
+				play('gunfire', 0, 1)
+				shake(8)
+			}
+			if (g.job.used.includes('alien@game') && !a.job.used.includes('alien@game')) {
+				play('whispers', 0.1)
+				flash('ink', 1200)
+			}
+		}
+
 		// Hemlock House: planks hammered over a room (a seal); a room crashing down; fire spreading
 		if (g.house && a.house) {
 			const seals = (x: Game) => x.locs.reduce((n, l) => n + (l.seal ?? 0), 0)

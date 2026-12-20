@@ -612,13 +612,27 @@ export interface TracesState {
 	notes: string[]
 }
 
+/** One Last Job (The Drowned City, Scenario I): the gang war over Tillinghast's missing shipment. */
+export interface JobState {
+	/** whose hideout act 1's back reveals: the Sheldons (Hibb's Roadhouse) or the O'Bannions (La Bella Luna) */
+	gang: 'sheldon' | 'obannion'
+	/** encounter cards attached: Obscuring Fog / Locked Door to a location, End of Negotiations to an enemy */
+	attached: { uid: number; code: string; loc?: string; enemy?: number }[]
+	/** limits: 'enforcer:<uid>@round', 'naomi@round', 'alien@game' */
+	used: string[]
+	/** campaign log lines and #flags recorded during the scenario */
+	notes: string[]
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'traces_to_nowhere'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'traces_to_nowhere' | 'one_last_job'
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
+	/** One Last Job (The Drowned City, Scenario I) */
+	job?: JobState
 	/** Dawn of the Final Day (the Day 3 prelude); `dawn` holds its codex XP, notes and flags */
 	final?: FinalState
 	/** The Final Evening (Day 3 prelude) */
@@ -644,7 +658,7 @@ export interface Game {
 	/** The Twisted Hollow */
 	hollow?: HollowState
 	/** missing in games saved before Hemlock Vale: The Innsmouth Conspiracy */
-	campaign?: 'tic' | 'fhv' | 'ttn'
+	campaign?: 'tic' | 'fhv' | 'ttn' | 'tdc'
 	vale?: ValeState
 	difficulty: Difficulty
 	bag: string[]

@@ -2,8 +2,8 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log and the
-Prologue, not a table yet (`DROWNED-TODO.md`). The home screen
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
+Prologue and Scenario I, One Last Job (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -295,6 +295,33 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   (Hardboiled) then joins the builder's pool via `pool(inv, {}, rewards)`). The `arkham` ambience (rain, streetcar,
   a far jazz record, clicks) / `otherworld` when most investigators are there; fx: abduct, rescue, seal, screech.
   Steps named `traces*` go to `tracesStep`.
+  One Last Job (The Drowned City, Scenario I; campaign `'tdc'`, bag `TDC.bags`, Setup `tdc: { flags, added }`) is the very
+  last section of engine.ts (`isJob(g)`, `JOB` codes, `GANG` (hideout, boss, the other boss, the boss parley's skills),
+  `g.job`: `gang` = which copy of act 1 was picked at random (11504 → the Sheldons / Hibb's Roadhouse, 11505 → the
+  O'Bannions / La Bella Luna), `attached` (Obscuring Fog / Locked Door by `loc`, End of Negotiations by `enemy`), `used`,
+  `notes`). `JOB_AT` is the guide's two rows (one random Downtown; both copies share a place, `jBase`), the hideouts
+  below Easttown / above Downtown; `JOB_LINKS` are read off the cards (+ Tillinghast → the location to its right, and the
+  hideouts' text); `jobConnected` uses only them. Act 1's threshold is `jobThreshold` (2 + players; `actClues` returns it).
+  Parleys (`jobParleyOptions`/`jobParley`, codes `e<uid>`): act 1 ⚡ discard an engaged Criminal for its remaining health
+  in clues → `g.act.clues`++; act 2 the boss (`jobBossPay` → `jobBossTest` → `jobGive`: clues per point succeeded by);
+  act 3 an enemy with clues hits another (`jobAllyHit`); each ends with `jobNegotiations`. `jobAct` (1 → hideout + boss,
+  2 → the other boss, the set-aside Enforcers, a Gang Soldier; with clues on the boss: 2 damage on the other one and up to
+  2 clues to her crew, Enforcers first; enemies with clues disengage — `isAloof` is true for any enemy with clues —; 3 →
+  R1). Act 2's objectives: `jobDamaged` (from `hitEnemy`) and 3 clues; acts 1 and 3 check at `jobRoundEnds` (an Elite in
+  the victory display). Sadie / Naomi never move (`jobFixed`: `moveTo` leaves them and disengages), +1 health per
+  investigator (`jobHp`), Sadie +fight per damage (`jobStat`); Retaliate / Alert / the Gang Enforcer's reaction in
+  `jobTestDone`, Naomi's evade reaction `jobNaomi`, Prey — Most clues in `prey()`, `jobHunters`. `jobDiscovered`: the Gang
+  Informant (`jobInformant`) and the agenda's reaction (`jobNightAsk` → `jobNightlife`: `jobMill` 3, Criminals to
+  `nearestEmpty`). `jobCrossfire` holds the damage for its test (`jobHit` with src 'xf'). `jobTreachery` (Tortured
+  Visions, Drawn to Darkness — `maxHand`, used by the generic `handSize` and `endTurn` —, Rotting Remains via
+  `nightByHorror`, Crypt Chill via `rockCryptChill`), `jobToken`/`jobTokenAfter` (`jobElder`), `costOf` (Easttown: Allies
+  −2), `jobLocAbilities` (the alien language, Bank, Asylum, Miskatonic's library, Northside, Locked Door, End of
+  Negotiations), `jobAgenda`, `jobEnding` (`#ruby_won_the_bet` / `#ruby_lost_the_bet`, `#discovered_an_alien_language`).
+  Steps named `job*` go to `jobStep`. The table: compact tiles (crowded enemy chips wrap into columns to the right), the
+  `JobMarker` (the gangs, Criminals in play, on your side), `Gangland` (rain, a flickering street lamp, muzzle flashes),
+  the `gangland` ambience (`gunfire`, `tommy`, `whistle`, streetcar, jazz, horn) and fx; `JobEnd` saves through
+  `tdcJobApply` (store.ts: XP spendable at once, trauma + `killed:`/`insane:`, glyph a "Depths", step
+  `an_offer_you_cant_refuse`).
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -480,7 +507,8 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far: the data, the campaign log and the Prologue.
+The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far: the data, the campaign log, the Prologue and
+   One Last Job (the Prologue's last page and the home card start it: `startJob` in App.tsx, decks from the builder).
    `ark.tdc` is `TdcLog` in store.ts (`newTdcLog`, `settleTdc` fills in older logs, `loadTdcLog`/`saveTdcLog`): decks,
    xp/spendable, trauma, notes, flags, step, removed/added, story, `tasks` (`TDC_TASKS` keys, null before Interlude I) with
    `progress` (`tdcProgress`), `artifacts`/`artifactsLost` (`tdcArtifact`), `glyphs` (letter → translation, `GLYPHS`,
