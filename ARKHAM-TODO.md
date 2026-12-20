@@ -1,6 +1,6 @@
 # Arklcg: to do (everything except Hemlock Vale)
 
-Hemlock Vale has its own list: `HEMLOCK-TODO.md`. This one is for *The Innsmouth Conspiracy*, *Traces to Nowhere*,
+Hemlock Vale has its own list: `HEMLOCK-TODO.md`, and so does The Drowned City: `DROWNED-TODO.md`. This one is for *The Innsmouth Conspiracy*, *Traces to Nowhere*,
 *Children of Blood* and the player cards.
 
 **Kris:** start a new chat and say **"Do the next step in ARKHAM-TODO.md"** (or "the next Hemlock step" for the other

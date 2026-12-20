@@ -3,7 +3,8 @@
 //   https://github.com/zzorba/arkham-cards-data       (campaign guide: setup, story, resolutions)
 // Usage: node scripts/build-data.mjs ../arkhamdb-json-data ../arkham-cards-data
 // Writes src/data/player.json (player cards + investigators), src/data/tic.json (The Innsmouth Conspiracy),
-// src/data/fhv.json (The Feast of Hemlock Vale) and src/data/ttn.json (the side story Traces to Nowhere).
+// src/data/fhv.json (The Feast of Hemlock Vale) and src/data/ttn.json (the side story Traces to Nowhere) and
+// src/data/tdc.json (The Drowned City).
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -178,10 +179,15 @@ const fhv = buildCampaign('fhv', ['fhvc'], { allText: true, extraSets: ['the_fir
 // Traces to Nowhere (side story; the reward Aziza Steer (Hardboiled) is in its Dimensional Madness set)
 const ttn = buildCampaign('side', ['ttn'], { allText: true, side: { file: 'ttn.json', as: 'traces_to_nowhere' } })
 
+// The Drowned City (cards are in the campaign expansion, tdcc). The campaign's scenarios after the first interlude
+// are "hidden" (the guide branches into them), so buildCampaign walks hidden_scenarios too.
+const tdc = buildCampaign('tdc', ['tdcc'], { allText: true })
+
 const out = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'data')
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(path.join(out, 'player.json'), JSON.stringify({ packs: Object.fromEntries(packs.map((p) => [p.code, p.name])), cards: player }))
 fs.writeFileSync(path.join(out, 'tic.json'), JSON.stringify(tic))
 fs.writeFileSync(path.join(out, 'fhv.json'), JSON.stringify(fhv))
 fs.writeFileSync(path.join(out, 'ttn.json'), JSON.stringify(ttn))
-console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}, Hemlock Vale: ${Object.keys(fhv.cards).length}, Traces to Nowhere: ${Object.keys(ttn.cards).length}`)
+fs.writeFileSync(path.join(out, 'tdc.json'), JSON.stringify(tdc))
+console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}, Hemlock Vale: ${Object.keys(fhv.cards).length}, Traces to Nowhere: ${Object.keys(ttn.cards).length}, The Drowned City: ${Object.keys(tdc.cards).length}`)

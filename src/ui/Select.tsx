@@ -4,6 +4,7 @@ import type { Difficulty } from '../engine/types'
 import { deckById, deleteDeck, type Party } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
+import { DrownedGuide } from './Drowned'
 
 export function Home({
 	canContinue,
@@ -63,11 +64,12 @@ export function Home({
 	/** Interlude III, Beneath the Waves */
 	onBeneath?: () => void
 }) {
+	const [guide, setGuide] = useState(false)
 	return (
 		<div className="v-home" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
 			<Art code={CAMPAIGNS.fhv.art} crop={CROP.location} style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
-			<div className="frame fade-in" style={{ position: 'relative', width: 1010, maxWidth: 'calc(100% - 24px)', padding: '28px 34px', textAlign: 'center' }}>
+			<div className="frame fade-in" style={{ position: 'relative', width: 1210, maxWidth: 'calc(100% - 24px)', padding: '28px 34px', textAlign: 'center' }}>
 				<div className="title" style={{ fontSize: 22, color: 'var(--muted)', letterSpacing: 2 }}>
 					Arkham Horror · The Card Game
 				</div>
@@ -163,20 +165,20 @@ export function Home({
 					</button>
 				)}
 				<div className="v-campaigns" style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
-					{(['tic', 'fhv', 'ttn'] as CampaignId[]).map((id) => {
+					{(['tic', 'fhv', 'ttn', 'tdc'] as CampaignId[]).map((id) => {
 						const c = CAMPAIGNS[id]
 						const first = GUIDE[c.first]
 						return (
-							<div key={id} className="campaign-pick" onClick={() => onNew(id)} style={{ cursor: 'pointer', width: 290 }}>
-								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 290, height: 136, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
-								<div className="title gold" style={{ fontSize: 24, marginTop: 6, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
+							<div key={id} className="campaign-pick" onClick={() => (c.soon ? setGuide(true) : onNew(id))} style={{ cursor: 'pointer', width: 270 }}>
+								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 270, height: 127, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
+								<div className="title gold" style={{ fontSize: 22, marginTop: 6, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
 									{c.name}
 								</div>
 								<div className="muted" style={{ fontSize: 15, margin: '2px 0 8px' }}>
-									{c.standalone ? 'Side story · a standalone scenario' : `${first.header}: ${first.name}`}
+									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : `${first.header}: ${first.name}`}
 								</div>
 								<button className="btn" style={{ width: 240, fontSize: 18 }}>
-									{c.standalone ? 'Play this side story' : 'Begin this campaign'}
+									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : 'Begin this campaign'}
 								</button>
 							</div>
 						)
@@ -186,6 +188,7 @@ export function Home({
 					Unofficial fan table. Card pictures load from ArkhamDB and arkham.build.
 				</div>
 			</div>
+			{guide && <DrownedGuide onClose={() => setGuide(false)} />}
 		</div>
 	)
 }

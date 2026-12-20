@@ -173,6 +173,8 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   resolutions with bonus experience you hand out by tapping investigators, and Aziza Steer (Hardboiled) as a reward
   in the deck builder. Its own sounds: rain on the streets, a streetcar, a jazz record through a wall — and beyond the
   portal, the Otherworld's hum.
+- **The Drowned City** (coming): pick it on the title screen to read its campaign guide — the prologue and every
+  chapter. Its investigators are already in the deck builder; the scenarios are being built (`DROWNED-TODO.md`).
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final
@@ -192,7 +194,7 @@ npm run build
 
 ## Card data
 
-`src/data/player.json` and `src/data/tic.json` are built from
+`src/data/player.json`, `tic.json`, `fhv.json`, `ttn.json` and `tdc.json` are built from
 [arkhamdb-json-data](https://github.com/Kamalisk/arkhamdb-json-data) and
 [arkham-cards-data](https://github.com/zzorba/arkham-cards-data) (campaign guide text):
 

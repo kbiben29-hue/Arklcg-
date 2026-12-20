@@ -2,7 +2,8 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. The home screen
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data and a campaign guide on the home
+screen, not a table yet (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -22,7 +23,8 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 
 - `src/data/` — `player.json` (every player card + investigators with ArkhamDB deck_options), `tic.json`
   (Innsmouth encounter cards, campaign guide steps/story/resolutions, chaos bags, flood/key rules), `fhv.json`
-  (Hemlock Vale: every scenario's encounter cards, every guide step with text — codex entries too — bags, `$` rules).
+  (Hemlock Vale: every scenario's encounter cards, every guide step with text — codex entries too — bags, `$` rules),
+  `tdc.json` (The Drowned City, same shape as fhv.json: `TDC`, `TDC_CHAPTERS` in data.ts; hidden scenarios included).
   `data.ts` typed access + `img()`; `decks.ts` deckbuilding rules (`allowedBy`, `check`) and `starterDeck()`.
 - `src/engine/` — DOM-free rules. `engine.ts`: `newGame()` sets up the Pit; `apply(game, intent)` returns the next
   state (structuredClone). Work waits in `g.steps` (plain data); decisions are `g.prompt`; reveal windows queue in
@@ -478,6 +480,10 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
+The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far only the data and `ui/Drowned.tsx` (the home
+   card's guide window, shown while `CAMPAIGNS.tdc.soon`). Campaign log sections to track: Tasks (progress marks),
+   Artifacts, Alien Glyphs, Locations of R'lyeh, Flooded Neighborhoods; rules: flood tokens, Seal, Relentless, Patrol,
+   Alert (`TDC.rules`). After Interlude II the guide branches west/east and through the R'lyeh map.
 Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards): **`ARKHAM-TODO.md` is the list**, same rules
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth: replacement investigators for the killed or insane (Hemlock Vale has them: `needsReinforcements`/`reinforce` in
