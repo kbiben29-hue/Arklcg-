@@ -397,7 +397,8 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   the bell buoy, `croak`, `surf`, steps, chanting) and fx (page, croak, stamp on the accusation, wings at agenda 1b).
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
-- Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); Written in Rock's and The Twisted Hollow's
+- Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); The Drowned City's double-sided locations (all 70, `swappedOnDb`)
+  use arkham.build first, because ArkhamDB has their sides swapped (its acts and agendas are right); Written in Rock's and The Twisted Hollow's
   locations use arkham.build only (ArkhamDB has their sides swapped), as do 10607b, 10610b and 10611b. In the woods
   Dark tiles are dimmed (`.loc.dark`), the lantern casts `.lantern-glow`, fireflies drift, and the `forest` ambience
   plays (crickets, owl, twigs, rustles, wolves, the bear's `wheeze`). The four Vale preludes (`isVale`) draw their

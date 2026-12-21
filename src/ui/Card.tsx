@@ -29,6 +29,14 @@ const buildFirst = (code: string) => {
 	return ['scenario', 'agenda', 'act', 'location', 'story'].includes(c.type) || /^730(19|20|21|53)/.test(code)
 }
 
+/** The Drowned City's double-sided locations: ArkhamDB has the sides of all 70 swapped (its `<code>` is the unrevealed
+ * side), so arkham.build comes first and ArkhamDB's other side is the fallback. Its acts, agendas and scenario cards
+ * are right on both. */
+const swappedOnDb = (code: string) => {
+	const c = ENC[code]
+	return !!c && c.type === 'location' && !!c.double && code.startsWith('11')
+}
+
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */
 export function useImage(code: string, back = false, art = false): string | null {
 	// reprinted investigators' pictures can be stored sideways, so show the oldest printing first
@@ -46,6 +54,8 @@ export function useImage(code: string, back = false, art = false): string | null
 	// bucket has them all, so it is the last resort for each printing
 	const sources = buildOnly(code)
 		? [imgBuild(code, back)]
+		: swappedOnDb(code)
+			? [imgBuild(code, back), img(code, !back).replace('.png', '.jpg'), img(code, !back)]
 		: buildFirst(code)
 			? [imgBuild(code, back), img(code, back).replace('.png', '.jpg'), img(code, back)]
 			: alts.flatMap((c) => [
