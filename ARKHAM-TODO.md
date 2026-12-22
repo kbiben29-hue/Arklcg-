@@ -25,9 +25,8 @@ list). One step per chat.
 - [x] (2026-12-21) **2. A Light in the Fog, rules.** Scenario VI: setup from the log (`*_brought_to_the_lighthouse`,
   `reached_falcon_point_before_sunrise` / `_after_sunrise`), the lighthouse and its locations, floods, keys, every
   encounter card, acts, agendas and resolutions written to `ark.tic`.
-- [ ] **3. A Light in the Fog, look and sound.** Intro picture, ambience (foghorn, waves, the lighthouse beam sweeping
-  over the table), atmosphere layer, marker, effects. Both modes. (Already there from step 2: a plain marker
-  `LightMarker`, a simple intro picture, and Devil Reef's `reef` ambience borrowed in App.tsx: replace them.)
+- [x] (2026-12-21) **3. A Light in the Fog, look and sound.** Intro picture, ambience (foghorn, waves, the lighthouse beam sweeping
+  over the table), atmosphere layer, marker, effects. Both modes.
 - [ ] **4. The Lair of Dagon, rules.** Scenario VII: setup from the log, the lair's locations, the Order's cultists and
   Dagon's servants, every encounter card, acts, agendas and resolutions.
 - [ ] **5. The Lair of Dagon, look and sound.** Chanting, dripping stone, a slow zoom on the big monsters. Both modes.

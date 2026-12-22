@@ -530,3 +530,12 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 	left: 12%;
 	top: 60%;
 }
+
+/* ---------- A Light in the Fog: the lighthouse stands below the map, its beam reaching up over it ---------- */
+.vertical .falcon-point:not(.intro) .tower {
+	right: 5%;
+	bottom: 27%;
+}
+.vertical .falcon-point .flood-tide {
+	bottom: 0;
+}

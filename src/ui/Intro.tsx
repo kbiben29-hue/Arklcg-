@@ -43,6 +43,9 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const road = game.scenario === 'horror_in_high_gear'
 	// A Light in the Fog: the lighthouse on its cliff, and its keeper
 	const light = game.scenario === 'a_light_in_the_fog'
+	// where the lamp is in the cliff's picture, which fills the screen like object-fit: cover (its crop is 300 × 151)
+	const scale = Math.max(width / 300, height / 150.8)
+	const lamp = { left: width / 2 + (0.54 - 0.5) * 300 * scale, top: height / 2 + (0.245 - 0.5) * 150.8 * scale }
 	// Traces to Nowhere: Steer's Office at night, rain on the window, and the Abductor somewhere out there
 	const traces = game.scenario === 'traces_to_nowhere'
 	// One Last Job: Tillinghast Esoterica under a flickering street lamp, and the gangs out in the rain
@@ -56,7 +59,20 @@ const glow = light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#ffe08a' : evening ? 
 		<div style={{ position: 'absolute', inset: 0 }} onClick={() => step === 0 && setStep(1)}>
 			<Art code={bg} back={woods} crop={road ? CROP.act : vale || town || traces || reef || job || light ? CROP.location : CROP.agenda} style={{ position: 'absolute', inset: 0, filter: light ? 'brightness(0.62) saturate(0.9) contrast(1.1)' : job ? 'brightness(0.45) saturate(0.7) sepia(0.4) contrast(1.15)' : road ? 'brightness(0.62) saturate(0.9) contrast(1.1)' : reef ? 'brightness(0.5) saturate(0.7) hue-rotate(-10deg) contrast(1.1)' : evening ? 'brightness(0.52) saturate(1.25) sepia(0.35) hue-rotate(-12deg) contrast(1.08)' : traces ? 'brightness(0.42) saturate(0.55) sepia(0.35) contrast(1.12)' : town ? 'brightness(0.5) saturate(0.55) hue-rotate(40deg) contrast(1.05) blur(1px)' : heath ? 'brightness(0.6) saturate(0.7) contrast(1.1) hue-rotate(-8deg)' : morning ? 'brightness(0.68) saturate(0.85) sepia(0.18) contrast(1.05)' : farm ? 'brightness(0.45) saturate(1.3) sepia(0.45) hue-rotate(-25deg) contrast(1.1)' : house ? 'brightness(0.42) saturate(0.6) hue-rotate(60deg) contrast(1.1)' : woods ? 'brightness(0.38) saturate(1.1) hue-rotate(25deg)' : rain ? 'brightness(0.55) saturate(0.55) contrast(1.05)' : mine ? 'brightness(0.55) saturate(1.3) hue-rotate(-10deg)' : vale ? 'brightness(0.7) saturate(1.2)' : 'brightness(0.6)' }} />
 			<div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(70% 60% at 50% 45%, transparent, #050a0ccc)' }} />
-			{(town || reef || road || light) && <div className="town-fog" aria-hidden />}
+			{(town || reef || road) && <div className="town-fog" aria-hidden />}
+			{light && (
+				<div className="falcon-point intro" aria-hidden>
+					<div className="town-fog">
+						<div className="bank" />
+						<div className="bank b2" />
+						<div className="bank b3" />
+					</div>
+					<div className="tower" style={lamp}>
+						<div className="lamp" />
+						<div className="beam" />
+					</div>
+				</div>
+			)}
 			{(rain || traces || job) && (
 				<div className="rain" aria-hidden>
 					{Array.from({ length: 60 }, (_, k) => (
@@ -107,8 +123,8 @@ const glow = light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#ffe08a' : evening ? 
 					width: 170,
 					height: 170,
 					borderRadius: 10,
-					border: `3px solid ${road ? '#ffe9a8' : reef ? '#bfe8e0' : town ? '#c8e0d4' : heath ? '#e6f4ff' : farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
-					boxShadow: road ? '0 0 40px #e8c860, 0 0 90px #a0803099' : reef ? '0 0 40px #5fb0a8, 0 0 90px #2f706899' : town ? '0 0 40px #6fa898, 0 0 90px #3f6f6299' : heath ? '0 0 40px #9fd4ff, 0 0 90px #c9a0ff77' : farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					border: `3px solid ${road || light ? '#ffe9a8' : reef ? '#bfe8e0' : town ? '#c8e0d4' : heath ? '#e6f4ff' : farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
+					boxShadow: road || light ? '0 0 40px #e8c860, 0 0 90px #a0803099' : reef ? '0 0 40px #5fb0a8, 0 0 90px #2f706899' : town ? '0 0 40px #6fa898, 0 0 90px #3f6f6299' : heath ? '0 0 40px #9fd4ff, 0 0 90px #c9a0ff77' : farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
 					overflow: 'hidden',
 					opacity: step === 0 ? 1 : 0.4,
 				}}
@@ -120,7 +136,7 @@ const glow = light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#ffe08a' : evening ? 
 				) : (
 					// the loom animation goes on a wrapper: on the art itself it would replace the picture's centring transform
 					<div className={woods || farm || reef || road || light ? 'creep enemy' : undefined} style={{ position: 'absolute', inset: 0 }}>
-						<Art code={face} crop={road || job ? CROP.enemy : reef || farm ? [0.06, 0.56, 0.88, 0.37] : town || traces ? CROP.asset : mine || woods ? CROP.enemy : vale ? CROP.asset : undefined} style={{ width: '100%', height: '100%' }} />
+						<Art code={face} crop={light ? [0.15, 0.62, 0.4, 0.286] : road || job ? CROP.enemy : reef || farm ? [0.06, 0.56, 0.88, 0.37] : town || traces ? CROP.asset : mine || woods ? CROP.enemy : vale ? CROP.asset : undefined} style={{ width: '100%', height: '100%' }} />
 					</div>
 				)}
 			</div>

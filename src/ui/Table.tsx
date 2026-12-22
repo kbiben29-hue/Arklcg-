@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, TIC_STORY, card, hasTrait, scenarioRules, type Skill } from '../data/data'
 import {
+	lampLit,
+	lightBelow,
 	canCancel,
 	abilityOptions,
 	actCard,
@@ -213,6 +215,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.deep && <FloodTide stage={g.agenda.stage} />}
 			{g.reef && <SeaSwell stage={g.agenda.stage} />}
 			{g.gear && <NightRoad g={g} />}
+			{g.light && <FalconPoint g={g} />}
 			{g.gear && g.gear.fog > 0 && <TownFog thick={g.gear.fog} />}
 			{isPit(g) && <SeaCave />}
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
@@ -970,6 +973,8 @@ function LocTile({
 				)}
 			</div>
 			{burning && <div className="fire-glow" aria-hidden />}
+			{g.light && l.code === LIGHT.cells && <div className="cell-bars" aria-hidden />}
+			{g.light && l.code === LIGHT.lantern && <div className="lamp-glow" aria-hidden />}
 			{site && (
 				<div className="site-hp" title={`${card(l.code).name}: fight ${enemyStat(g, site, 'fight')}, evade ${enemyStat(g, site, 'evade')}${site.exhausted ? ' (exhausted)' : ''}`}>
 					{enemyHp(g, site) - site.damage}♥{site.exhausted ? ' · zZ' : ''}
@@ -4327,20 +4332,67 @@ function GearEnd({ g, onHome, onNew, onLight }: { g: Game; onHome: () => void; o
 }
 
 // ---------------------------------------------------------------- A Light in the Fog
-/** A Light in the Fog: where Oceiros Marsh is and what he carries, the captives (tap / hold: the scenario reference card). */
+/** Falcon Point: the lighthouse on its cliff, the beam swinging round over the fog, the sea at its foot. Once most of you
+ * are under it, the light is gone and the water plays on the rock; once the cellar door has slammed, the lamp is dark. */
+function FalconPoint({ g }: { g: Game }) {
+	const lit = lampLit(g)
+	const below = lightBelow(g) || !lit
+	return (
+		<div className={'falcon-point' + (below ? ' below' : '')} aria-hidden>
+			<TownFog thick={0} />
+			{lit && (
+				<div className="tower">
+					<svg viewBox="0 0 300 330" preserveAspectRatio="none">
+						<path fill="#04080c" d="M8 330 L22 300 L30 286 L46 262 L60 238 L84 214 L118 208 L196 206 L236 214 L262 236 L282 270 L300 330Z" />
+						<path fill="#070d13" d="M136 208 L143 78 L167 78 L174 208Z M137 70h36v9h-36z M143 48h24v22h-24z M140 48 L155 32 L170 48Z M153 20h4v14h-4z M88 214v-26l18-14 18 14v26z" />
+						<path fill="#ffe9a8" d="M147 52h16v16h-16z" />
+						<path fill="#e8a850" opacity=".7" d="M100 194h7v8h-7z M152 120h5v9h-5z M153 160h5v9h-5z" />
+					</svg>
+					<div className="lamp" />
+					<div className="beam" />
+				</div>
+			)}
+			<div className="caustics" />
+			<div className={'flood-tide reef s' + g.agenda.stage}>
+				<div className="wave" />
+				<div className="wave w2" />
+				<div className="wave w3" />
+			</div>
+		</div>
+	)
+}
+
+/** A Light in the Fog: the lamp, the water, Oceiros Marsh and the keys on him, the captives behind bars (tap / hold: the
+ * scenario reference card). */
 function LightMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
 	const press = usePress(onTap, onTap)
 	const f = g.light!
 	const o = g.enemies.find((e) => e.code === LIGHT.oceiros)
 	const held = f.captured.filter((k) => !g.invs[k].defeated)
+	const beaten = !o && g.victory.includes(LIGHT.oceiros)
+	const wet = g.locs.filter((l) => l.flood > 0).length
 	return (
-		<div className="frame harper-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Oceiros Marsh: the keys on him, and Worth His Salt (+1 damage and horror each on his next attack) · captives in the Holding Cells. Tap: the scenario reference card">
+		<div className="frame harper-marker light-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px 3px 50px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Oceiros Marsh: the keys on him, and Worth His Salt (+1 damage and horror each on his next attack) · flooded locations · captives in the Holding Cells. Tap: the scenario reference card">
+			<Art code={LIGHT.oceiros} crop={[0.15, 0.62, 0.4, 0.286]} style={{ position: 'absolute', left: 6, top: 5, width: 38, height: 38, borderRadius: 5, border: `1.5px solid ${o ? '#e0a070' : '#5a6a70'}`, filter: o ? undefined : 'grayscale(1) brightness(.4)' }} />
 			<div className="title" style={{ color: '#f0d890', fontSize: 15, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
-				Oceiros {o ? o.keys.map((k) => <KeyDot key={k} k={k} size={12} />) : <span className="muted" style={{ fontSize: 12 }}>{g.victory.includes(LIGHT.oceiros) ? 'defeated… for now' : 'unseen'}</span>}
-				{f.salt.length ? <span style={{ color: '#ff9a70', fontSize: 12 }}>salt ×{f.salt.length}</span> : null}
+				Oceiros
+				{o ? o.keys.map((k) => <KeyDot key={k} k={k} size={12} />) : <span className="muted" style={{ fontSize: 12 }}>{beaten ? 'beaten… for now' : 'unseen'}</span>}
+				{f.salt.length ? <span style={{ color: '#ff9a70', fontSize: 12 }}>+{f.salt.length}✹</span> : null}
 			</div>
-			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-				{held.length ? <span style={{ color: '#e0a090' }}>⛓ {held.map((k) => g.invs[k].name.split(' ')[0]).join(', ')}</span> : g.agenda.stage === 4 ? <span style={{ color: '#8fd0e0' }}>The tide keeps rising</span> : 'No captives'}
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+				<span style={{ color: wet ? '#8fd0e0' : undefined }}>≈{wet}</span>
+				{held.length ? (
+					<>
+						<span style={{ color: '#e0a090' }}>· held</span>
+						{held.map((k) => (
+							<span key={k} className="held" title={`${g.invs[k].name} is in the Holding Cells`}>
+								<Art code={g.invs[k].code} crop={CROP.portrait} style={{ width: 18, height: 18 }} />
+							</span>
+						))}
+					</>
+				) : (
+					<span>· no captives</span>
+				)}
 			</div>
 		</div>
 	)

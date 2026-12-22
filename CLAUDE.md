@@ -286,6 +286,12 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `#possess_a_map_of_yhanthlei` (black key), `#possess_the_key_to_yhanthlei` (red), `#lost_the_campaign`. `LightEnd` (Table.tsx)
   lets the players pass the relics around, then `lightApply` (store.ts): xp stays unspent, step `the_lair_of_dagon` (not built) or
   `campaign_ended`. Its cards use arkham.build only (ArkhamDB swaps the sides). Steps named `light*` go to `lightStep`.
+  The table: `FalconPoint` (Table.tsx; `.falcon-point` in styles.css) draws the lighthouse, `.lamp` and `.beam` (one long strip turning
+  about the lantern: keep it a strip, a full-screen square would cost a phone too much memory), the sea rising with the agenda; `lightBelow(g)`
+  (most of the investigators under the lighthouse) or no `lampLit(g)` (agenda 3 took it away) → `.below`: dark, `.caustics`. The same
+  `lightBelow` picks the ambience: `lighthouse` / `grotto`. `LightMarker` (Oceiros's face and keys, flooded count, captives behind bars),
+  `.cell-bars`, `.lamp-glow`; the intro's beam turns about the lamp in the cliff's picture (`lamp` in Intro.tsx). Sounds `foghorn`, `gate`,
+  `chains`, `lullaby`, `lamp`; the `sweep` flash each mythos phase while the lamp is lit.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
   data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
   `TRACES_LINKS` are the real connections (Kris read them off the symbols on the cards: 13 in Arkham, 2 in the
@@ -546,7 +552,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: A Light in the Fog's look and sound, then Scenario VII, The Lair of Dagon, and the rest of the campaign, reading `ark.tic` (memories, flags such as
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Scenario VII, The Lair of Dagon, and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:

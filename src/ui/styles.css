@@ -729,6 +729,19 @@ input.search:focus {
 	background: linear-gradient(to top, #0b3a3acc, #0b3a3a44 40%, transparent 70%);
 	animation-name: fxtide;
 }
+.fx.sweep {
+	background: linear-gradient(100deg, transparent 36%, #ffe9a80d 42%, #fff3cc38 50%, #ffe9a80d 58%, transparent 64%);
+	animation-name: fxsweep;
+	animation-timing-function: ease-in-out;
+}
+@keyframes fxsweep {
+	0% {
+		transform: translateX(-70%);
+	}
+	100% {
+		transform: translateX(70%);
+	}
+}
 @keyframes fxhit {
 	0% {
 		opacity: 1;
@@ -2523,5 +2536,162 @@ input.search:focus {
 	}
 	.gangland .flash {
 		opacity: 0;
+	}
+}
+
+/* ---------------------------------------------------------------- A Light in the Fog: Falcon Point */
+.falcon-point {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+}
+.falcon-point .tower {
+	position: absolute;
+	right: 13%;
+	bottom: 17%;
+	width: 300px;
+	height: 330px;
+	transition: opacity 3s;
+}
+.falcon-point .tower svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0.9;
+	-webkit-mask-image: linear-gradient(#000 74%, transparent);
+	mask-image: linear-gradient(#000 74%, transparent);
+}
+/* the lamp and the beam turn about the lantern (155, 60 in the drawing); at the intro, about the lamp in the picture */
+.falcon-point .lamp,
+.falcon-point .beam {
+	position: absolute;
+	left: 155px;
+	top: 60px;
+}
+.falcon-point.intro .tower {
+	right: auto;
+	bottom: auto;
+	width: 0;
+	height: 0;
+}
+.falcon-point.intro .lamp,
+.falcon-point.intro .beam {
+	left: 0;
+	top: 0;
+}
+.falcon-point .lamp {
+	width: 220px;
+	height: 220px;
+	margin: -110px 0 0 -110px;
+	border-radius: 50%;
+	background: radial-gradient(closest-side, #fff6d8cc, #ffe9a855 14%, #ffdf8a1c 45%, transparent);
+	animation: lamp-turn 8s ease-in-out infinite;
+}
+.falcon-point .beam {
+	width: 2600px;
+	height: 300px;
+	margin: -150px 0 0 -1300px;
+	background:
+		conic-gradient(from 83.5deg at 50% 50%, transparent, #ffeeb84d 6.5deg, transparent 13deg),
+		conic-gradient(from 263.5deg at 50% 50%, transparent, #ffeeb84d 6.5deg, transparent 13deg);
+	-webkit-mask-image: linear-gradient(90deg, transparent, #000 42%, #000 58%, transparent);
+	mask-image: linear-gradient(90deg, transparent, #000 42%, #000 58%, transparent);
+	animation: beam-turn 16s linear infinite;
+}
+@keyframes beam-turn {
+	from {
+		transform: rotate(-8deg);
+	}
+	to {
+		transform: rotate(352deg);
+	}
+}
+@keyframes lamp-turn {
+	0%,
+	100% {
+		opacity: 0.55;
+	}
+	50% {
+		opacity: 1;
+	}
+}
+/* under the lighthouse: no light but the water's */
+.falcon-point .caustics {
+	position: absolute;
+	inset: -12%;
+	opacity: 0;
+	transition: opacity 3s;
+	background:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='260' viewBox='0 0 360 260'%3E%3Cg fill='none' stroke='%2390e0dc' stroke-width='3' opacity='.5'%3E%3Cpath d='M0 60Q45 20 90 60T180 60T270 60T360 60M0 150Q60 200 120 150T240 150T360 150M0 228Q36 200 72 228T144 228T216 228T288 228T360 228'/%3E%3Cpath d='M60 0Q90 65 60 130T60 260M190 0Q150 65 190 130T190 260M300 0Q330 65 300 130T300 260'/%3E%3C/g%3E%3C/svg%3E")
+			0 0 / 360px 260px;
+	-webkit-mask-image: radial-gradient(60% 60% at 50% 45%, #000, transparent);
+	mask-image: radial-gradient(60% 60% at 50% 45%, #000, transparent);
+	animation: caustics 19s ease-in-out infinite alternate;
+}
+@keyframes caustics {
+	0% {
+		transform: translate(-3%, -2%) skewX(-6deg);
+	}
+	50% {
+		transform: translate(2%, 3%) skewX(5deg) scale(1.05);
+	}
+	100% {
+		transform: translate(4%, -3%) skewX(-3deg);
+	}
+}
+.falcon-point.below {
+	background: radial-gradient(90% 80% at 50% 40%, #0a343a55, #020809d9);
+}
+.falcon-point.below .caustics {
+	opacity: 0.12;
+}
+.falcon-point.below .tower {
+	opacity: 0;
+}
+/* the map: iron bars over the Holding Cells, the lamp behind the Lantern Room's glass */
+.cell-bars {
+	position: absolute;
+	inset: 2px;
+	border-radius: 4px;
+	pointer-events: none;
+	background: repeating-linear-gradient(90deg, transparent 0 11px, #0b0d0f 11px 12px, #59626a 12px 13px, #14181b 13px 14.5px);
+	-webkit-mask-image: linear-gradient(#000 66%, transparent 76%);
+	mask-image: linear-gradient(#000 66%, transparent 76%);
+	opacity: 0.85;
+}
+.lamp-glow {
+	position: absolute;
+	inset: 0;
+	border-radius: 6px;
+	pointer-events: none;
+	box-shadow: 0 0 34px 6px #ffe9a866;
+	animation: lamp-turn 8s ease-in-out infinite;
+}
+.light-marker .held {
+	position: relative;
+	display: inline-block;
+	width: 18px;
+	height: 18px;
+	border-radius: 3px;
+	overflow: hidden;
+	border: 1px solid #8a9298;
+}
+.light-marker .held::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: repeating-linear-gradient(90deg, transparent 0 3px, #0c0e10 3px 4.5px);
+}
+@media (prefers-reduced-motion: reduce) {
+	.falcon-point .beam,
+	.falcon-point .lamp,
+	.falcon-point .caustics,
+	.lamp-glow {
+		animation: none;
+	}
+	.falcon-point .beam {
+		transform: rotate(-8deg);
 	}
 }

@@ -17521,6 +17521,14 @@ export const lightName = (l: Location) => (l.revealed ? nameOf(l.code) : ((card(
 const byCode = (g: Game, code: string) => g.locs.find((l) => l.code === code)
 /** Is this investigator a captive in the Holding Cells? They cannot move, fight or be engaged. */
 export const captive = (g: Game, i: Investigator) => !!g.light?.captured.includes(i.idx)
+/** Is the lamp still over you? (Agenda 3 slams the cellar door and takes the lighthouse out of play.) */
+export const lampLit = (g: Game) => g.locs.some((l) => l.code === LIGHT.lantern)
+/** Are most of the investigators still in the game under the lighthouse (the tunnels, the Holding Cells)? */
+export function lightBelow(g: Game) {
+	if (!g.light) return false
+	const here = active(g)
+	return here.filter((i) => (loc(g, i.loc)?.y ?? 0) >= 2).length * 2 > here.length
+}
 /** Who decides for the group: the lead investigator, or the next one still in the game. */
 const leader = (g: Game) => active(g).find((i) => i.idx === g.lead) ?? active(g)[0]
 

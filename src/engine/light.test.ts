@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ENC, GUIDE, INVESTIGATORS, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
-import { actClues, agendaCard, apply, canAdvanceAct, captive, connected, enemyHp, enemyStat, fightTargets, floodMax, LIGHT, LIGHT_LINKS, lightOpen, locAbilities, newGame, PIT, playable, REEF, shroud, skillValue, tokenValue, weaknessPool, type Enemy, type Game, type Intent, type Key, type Step } from './engine'
+import { actClues, agendaCard, apply, canAdvanceAct, captive, connected, enemyHp, enemyStat, fightTargets, floodMax, lampLit, lightBelow, LIGHT, LIGHT_LINKS, lightOpen, locAbilities, newGame, PIT, playable, REEF, shroud, skillValue, tokenValue, weaknessPool, type Enemy, type Game, type Intent, type Key, type Step } from './engine'
 import { botMove } from './bot'
 import { lightApply, type TicLog } from '../store'
 
@@ -102,6 +102,20 @@ test('setup: the row at the lighthouse, the Lantern Room above the Stairwell, th
 	assert.equal(mk({ flags: ['reached_falcon_point_after_sunrise'] }).agenda.doom, 1)
 	assert.equal(mk({ flags: ['reached_falcon_point_after_sunrise', 'tide_has_grown_stronger'] }).agenda.doom, 2)
 	assert.equal(mk({ flags: ['reached_falcon_point_before_sunrise'] }).agenda.doom, 0)
+})
+
+test('the table follows you down: above or below, and whether the lamp is still lit', () => {
+	const g = mk({ players: 2 })
+	assert.ok(lampLit(g))
+	assert.equal(lightBelow(g), false)
+	const down = three(mk({ players: 2 }))
+	assert.equal(lightBelow(down), false) // one of two is not most
+	const both = edit(down, (g) => void (g.invs[1].loc = at(g, LIGHT.lower).id))
+	assert.equal(lightBelow(both), true)
+	assert.ok(lampLit(both))
+	const shut = settle(step(both, { k: 'advanceAgenda' }))
+	assert.equal(shut.agenda.stage, 4)
+	assert.equal(lampLit(shut), false)
 })
 
 // Read off the card pictures: each location's own symbol and the symbols it leads to (both sides show the same).

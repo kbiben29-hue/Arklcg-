@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
-import { apply, isOtherworld, newGame, type Game, type Intent } from './engine/engine'
+import { apply, isOtherworld, lightBelow, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
 import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTdcLog, loadTicLog, loadValeLog, needsReinforcements, newTdcLog, saveGame, saveParty, saveTdcLog, saveTdcPage, type Party, type TdcLog } from './store'
 import { Stage } from './ui/Stage'
@@ -57,8 +57,10 @@ export default function App() {
 	const heath = game?.scenario === 'the_silent_heath'
 	const evening = game?.scenario === 'the_final_evening'
 	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
-	// A Light in the Fog borrows Devil Reef's sea (wind, surf, the bell buoy) until it has its own sounds
-	const reef = game?.scenario === 'devil_reef' || game?.scenario === 'a_light_in_the_fog'
+	const reef = game?.scenario === 'devil_reef'
+	// A Light in the Fog: the cliff and its foghorn, or the drowned tunnels once most of the investigators are down there
+	const light = game?.scenario === 'a_light_in_the_fog'
+	const below = !!game && light && lightBelow(game)
 	const road = game?.scenario === 'horror_in_high_gear'
 	const traces = game?.scenario === 'traces_to_nowhere'
 	const job = game?.scenario === 'one_last_job'
@@ -66,8 +68,8 @@ export default function App() {
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' ? 'innsmouth' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, road, traces, beyond, job],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' ? 'innsmouth' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, road, traces, beyond, job],
 	)
 
 	const setParty = (p: Party) => {

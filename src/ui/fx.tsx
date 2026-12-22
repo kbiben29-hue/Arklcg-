@@ -2,7 +2,7 @@
 // (shake and red flash on damage, ink flicker on horror, rising water on floods, darkening on monsters).
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { card } from '../data/data'
-import { maxSan, totalDoom, type Game } from '../engine/engine'
+import { lampLit, LIGHT, maxSan, totalDoom, type Game } from '../engine/engine'
 import { onSoundChange, play, setHeartbeat, setSoundOn, soundOn, type Sfx } from './sound'
 
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -17,6 +17,9 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 	if (c.type === 'enemy') {
 		if (name.includes('rat')) return ['rats']
 		if (tr.includes('nightgaunt')) return ['wings']
+		// under the lighthouse: the brood slithers and croaks, its nurse hums to it
+		if (code === LIGHT.hatchling) return ['slither']
+		if (code === LIGHT.nursemaid) return ['lullaby']
 		// Horror in High Gear: the Order's cars sound their horns in the dark
 		if (tr.includes('vehicle')) return ['horn']
 		if (tr.includes('cultist')) return ['chant']
@@ -35,6 +38,11 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 	}
 	if (c.type === 'treachery') {
 		if (name === 'cave-in') return ['rumble']
+		if (code === LIGHT.lullaby) return ['lullaby', 0, 1.3]
+		if (code === LIGHT.kiss) return ['splash']
+		if (code === LIGHT.totality) return ['offkey', 0, 1.2]
+		if (code === LIGHT.salt) return ['croak', 0, 1]
+		if (code === LIGHT.taken) return ['chains', 0, 1.6]
 		if (name === 'bumpy ride') return ['skid']
 		if (name === "\"i can't see!\"") return ['horror']
 		if (name === 'eyes in the trees') return ['rustle']
@@ -401,6 +409,56 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				shake(14)
 				flash('dread', 2200)
 			}
+		}
+
+		// A Light in the Fog: the horn and the beam swinging over the table each round while the lamp is lit; Oceiros Marsh
+		// stepping out of the fog; a cell door slammed on a captive, or broken open; the way down opening under you; the
+		// cellar door slammed over your head and the light gone; the water climbing; a flashback; the way out
+		if (g.light && a.light) {
+			const lit = lampLit(g)
+			if (lit && a.phase !== g.phase && g.phase === 'mythos') {
+				play('foghorn', 0.3, 0.7)
+				if (!reduced()) flash('sweep', 2600)
+			}
+			const keeper = (x: Game) => x.enemies.some((e) => e.code === LIGHT.oceiros)
+			if (keeper(g) && !keeper(a)) {
+				play('foghorn', 0.2)
+				play('growl', 1.1, 1)
+				shake(9)
+				flash('dread', 2600)
+			}
+			const caught = g.light.captured.filter((k) => !a.light!.captured.includes(k)).length
+			const freed = a.light.captured.filter((k) => !g.light!.captured.includes(k) && !g.invs[k].defeated).length
+			if (caught) {
+				play('gate', 0.1)
+				shake(10)
+				flash('dread', 2000)
+			}
+			if (freed && !g.over) {
+				play('chains', 0)
+				play('gate', 0.4, 0.5)
+				play('chime', 0.9)
+			}
+			if (g.act.stage === 3 && a.act.stage < 3) {
+				play('grind', 0.2)
+				play('surf', 0.7, 1.2)
+				shake(8)
+			}
+			if (!lit && lampLit(a)) {
+				play('collapse', 0.1)
+				play('gate', 0.3, 1.2)
+				shake(16)
+				flash('dread', 3000)
+			}
+			const water = (x: Game) => x.locs.reduce((n, l) => n + l.flood, 0)
+			if (water(g) > water(a)) play('surf', 0.2, 1)
+			if (g.light.salt.length > a.light.salt.length) play('chant', 0.5)
+			if (g.light.flashbacks.length > a.light.flashbacks.length) {
+				play('whispers', 0.1, 0.5, 2)
+				flash('ink', 1200)
+			}
+			if (g.light.relics.length > a.light.relics.length) play('chime', 0.2)
+			if (g.light.out.length > a.light.out.length) play(g.light.out.at(-1)!.moon ? 'splash' : 'steps', 0.2)
 		}
 
 		// One Last Job: gunfire when Criminals turn up, a Thompson gun when the hideout is found and the boss's crew comes
