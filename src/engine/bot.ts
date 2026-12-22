@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -230,6 +230,33 @@ export function botMove(g: Game, r: () => number): Intent {
 							for (const n of connected(g, c)) if (dist[n] == null) (dist[n] = dist[c] + 1), q.push(n)
 						}
 						const next = connected(g, l.id).filter((n) => lightOpen(g, i, n) && dist[n] != null && dist[n] < (dist[l.id] ?? 99)).sort((a, b) => dist[a] - dist[b])
+						if (next.length) return { t: 'move', loc: next[0] }
+					}
+				}
+			}
+			// Into the Maelstrom: find the keys, gather at the Gateway; then the Sanctums, the lairs' clues, and drain the city
+			if (g.mael) {
+				const ok = (x: { action: boolean }) => !x.action || i.actions >= 1
+				for (const [w, p] of [['gate', 0.9], ['sanctum', 1], ['xiv', 1], ['drain', 0.9], ['bleed', 0.8], ['strike', 0.4], ['vault', 0.7], ['place', 0.7], ['soothe', 0.4], ['corridor', 0.3], ['cavern', 0.1], ['mantle', 0.05], ['teachings', 0.1], ['give', 0.05], ['keys', g.act.stage === 1 ? 1 : 0.02]] as const) {
+					const x = la.find((x) => x.what.startsWith(w) && ok(x))
+					if (x && r() < p) return { t: 'loc', loc: l.id, what: x.what }
+				}
+				if (!g.enemies.some((e) => e.engaged === i.idx)) {
+					const mates = g.invs.filter((x) => !x.defeated)
+					const four = MAEL_KEYS.every(({ key }) => mates.some((x) => x.keys.includes(key)))
+					const mine = (x: { code: string; keys: unknown[]; dry?: boolean }) => !!SANCTUMS[x.code] && !x.dry && i.keys.includes(SANCTUMS[x.code])
+					const home = g.act.stage === 1 && four
+					if (home && l.code === MAEL.gateway) return { t: 'endTurn' }
+					const goals = home ? g.locs.filter((x) => x.code === MAEL.gateway) : g.act.stage === 1 ? g.locs.filter((x) => x.id !== l.id && (!x.revealed || x.clues > 0 || x.keys.length > 0)) : g.locs.filter((x) => x.id !== l.id && (!x.revealed || x.clues > 0 || (mine(x) && i.clues > 0)))
+					if (goals.length && r() < (l.clues > 0 && !home ? 0.15 : 0.9)) {
+						const dist: Record<string, number> = {}
+						const q = goals.map((x) => x.id)
+						for (const x of q) dist[x] = 0
+						while (q.length) {
+							const c = q.shift()!
+							for (const n of connected(g, c)) if (dist[n] == null) (dist[n] = dist[c] + 1), q.push(n)
+						}
+						const next = connected(g, l.id).filter((n) => dist[n] != null && dist[n] < (dist[l.id] ?? 99)).sort((a, b) => dist[a] - dist[b])
 						if (next.length) return { t: 'move', loc: next[0] }
 					}
 				}

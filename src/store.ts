@@ -337,6 +337,27 @@ export function lairApply(log: TicLog, g: Game, decks: string[][], answer: 'R2' 
 		step: 'hidden_truths',
 	}
 }
+/** Scenario VIII (Into the Maelstrom) in the campaign log: how it ended, its experience (free to spend), trauma, the
+ * memory of Flashback XIV. The Epilogue follows when the plot was thwarted; otherwise the campaign is over. Recording the
+ * same game twice changes nothing. */
+export function maelApply(log: TicLog, g: Game, decks: string[][]): TicLog {
+	const mark = `mael:${g.seed}`
+	if (log.flags.includes(mark)) return log
+	const lines = g.over?.log ?? []
+	const won = lines.includes('#plot_of_the_deep_ones_was_thwarted')
+	const lost = g.over?.resolution === 'R8'
+	return {
+		...log,
+		decks,
+		spendable: log.investigators.map((_, k) => (log.spendable?.[k] ?? 0) + (log.xp[k] ?? 0) + (lost ? 0 : (g.over?.xp ?? 0))),
+		xp: log.investigators.map(() => 0),
+		memories: [...new Set([...log.memories, ...g.mael!.memories])],
+		trauma: addTrauma({ trauma: log.trauma } as never, log.investigators.length, g.over?.trauma ?? {}),
+		notes: [...log.notes, ...lines.filter((l) => !l.startsWith('#'))],
+		flags: [...new Set([...log.flags, ...lines.filter((l) => l.startsWith('#')).map((l) => l.slice(1)), 'into_the_maelstrom', mark])],
+		step: won ? 'tic_epilogue' : 'campaign_ended',
+	}
+}
 /** Trauma equal to an investigator's health kills them, equal to their sanity drives them insane: note it in the log's
  * flags, so a replacement is chosen before anything else happens. Logs saved before this are caught on load. */
 export function ticSettle(l: TicLog): TicLog {

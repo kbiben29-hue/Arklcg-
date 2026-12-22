@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Abducted, Car, GearState, JobState, LairState, LightState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, Car, GearState, JobState, LairState, LightState, MaelState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -164,6 +164,7 @@ export function shroud(g: Game, l: Location): number {
 	if (g.elina) s = elinaShroud(g, l, s)
 	if (g.traces) s = tracesShroud(g, l, s)
 	if (g.job) s = jobShroud(g, l, s)
+	if (g.mael) s = maelShroud(g, l, s)
 	// Shrine to Hydra: -3 shroud while an investigator there controls the green key
 	if (g.light && l.code === LIGHT.shrine && active(g).some((i) => i.loc === l.id && i.keys.includes('green'))) s -= 3
 	// Fog over Innsmouth: each location gets +1 shroud (each copy)
@@ -172,6 +173,8 @@ export function shroud(g: Game, l: Location): number {
 	if (g.deep && l.code === DEEP.bridge) s += barriersAround(g, l.id)
 	return Math.max(0, s)
 }
+/** Stands in for a health of “–” (Dagon and Hydra in Y'ha-nthlei): out of reach. */
+export const NO_HEALTH = 9999
 export function enemyHp(g: Game, e: Enemy) {
 	if (g.hollow && e.code === HOLLOW.stalking) return Math.max(1, g.hollow.dark)
 	if (g.hollow && e.code === HOLLOW.ursine) return 5 + 2 * players(g)
@@ -182,6 +185,8 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.reef) return reefHp(g, e)
 	if (g.light) return lightHp(g, e)
 	if (g.lair) return lairHp(g, e)
+	// Dagon and Hydra have no health: they can be hurt, never defeated
+	if (g.mael && isAncient(e)) return NO_HEALTH
 	if (g.job) return jobHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	// Mother Rachel gets +2 health per investigator
@@ -198,6 +203,7 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (g.traces) return tracesStat(g, e, s, v)
 	if (g.job) return jobStat(g, e, s, v)
 	if (g.light) return lightStat(g, e, s, v)
+	if (g.mael) return maelStat(g, e, s, v)
 	// Initiate of Dagon: +2 fight and +2 evade while it has no doom on it
 	if (g.lair && e.code === ELINA.initiate && !e.doom) return v + 2
 	// Winged One: its evade is the shroud value of its location
@@ -241,7 +247,7 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 	if (g.night) v += nightSkill(g, i, s)
 	// Headdress of Y'ha-nthlei: +1 while investigating a flooded location or attacking/evading an enemy at one
 	if (g.reef && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && holdsRelic(g, i, 'black') && floodFor(g, i) > 0) v += 1
-	if ((g.light || g.lair) && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && i.play.some((c) => c.code === REEF.headdress) && (loc(g, i.loc)?.flood ?? 0) > 0) v += 1
+	if ((g.light || g.lair || g.mael) && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && i.play.some((c) => c.code === REEF.headdress) && (loc(g, i.loc)?.flood ?? 0) > 0) v += 1
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
@@ -423,6 +429,11 @@ export function newGame(s: Setup): Game {
 		run(g)
 		return g
 	}
+	if (g.scenario === 'into_the_maelstrom') {
+		setupMael(g, s)
+		run(g)
+		return g
+	}
 	if (g.scenario === 'the_lair_of_dagon') {
 		setupLair(g, s)
 		run(g)
@@ -545,6 +556,7 @@ function run(g: Game) {
 			break
 		}
 		if ((g.rock || g.heath) && gleamCheck(g)) continue
+		if (g.mael && maelWatch(g)) continue
 		const s = g.steps.shift()
 		if (!s) {
 			// nothing to do: give the active investigator their turn back
@@ -763,6 +775,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('gear')) return gearStep(g, s)
 			if (s.k.startsWith('light')) return lightStep(g, s)
 			if (s.k.startsWith('lair')) return lairStep(g, s)
+			if (s.k.startsWith('mael')) return maelStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			if (s.k.startsWith('job')) return jobStep(g, s)
 			return choice(g, s)
@@ -777,6 +790,7 @@ function phase(g: Game, p: Game['phase']) {
 	if (g.rock) g.rock.switchUses = 0
 	if (g.gear) g.gear.chased = []
 	if (g.light) g.light.held = []
+	if (g.mael) g.mael.held = []
 	if (p === 'mythos') {
 		g.round++
 		say(g, `— Round ${g.round}: Mythos phase —`)
@@ -807,6 +821,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.traces ? [{ k: 'tracesInvEnds' }] : []),
 			...(g.gear ? [{ k: 'gearInvEnds' }] : []),
 			...(g.light ? [{ k: 'lightInvEnds' }] : []),
+			...(g.mael ? [{ k: 'maelInvEnds' }] : []),
 			{ k: 'enemyMoves' },
 			{ k: 'enemyAttacks' },
 			...(g.night ? [{ k: 'nightCaptives' }, { k: 'nightEnemyEnds' }] : []),
@@ -820,6 +835,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.gear ? [{ k: 'gearEnemyEnds' }] : []),
 			...(g.light ? [{ k: 'lightEnemyEnds' }] : []),
 			...(g.lair ? [{ k: 'lairEnemyEnds' }] : []),
+			...(g.mael ? [{ k: 'maelEnemyEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
@@ -852,7 +868,7 @@ function turnStart(g: Game, i: Investigator) {
 	if (g.traces) tracesTurnStart(g, i)
 	const l = loc(g, i.loc)
 	// the struggle for air is The Pit of Despair's rule (and Devil Reef's and The Lair of Dagon's agendas')
-	i.gasping = ((g.scenario === 'the_pit_of_despair' || !!g.lair) && !!l && l.flood === 2) || (!!g.reef && floodFor(g, i) === 2)
+	i.gasping = ((g.scenario === 'the_pit_of_despair' || !!g.lair || (!!g.mael && !suitOf(i))) && !!l && l.flood === 2) || (!!g.reef && floodFor(g, i) === 2)
 	// Psychic Pull: lose 1 action
 	if (g.reef?.lose.includes(i.idx)) {
 		i.actions -= g.reef.lose.filter((x) => x === i.idx).length
@@ -862,6 +878,10 @@ function turnStart(g: Game, i: Investigator) {
 	if (g.light?.lose.includes(i.idx)) {
 		i.actions = Math.max(0, i.actions - g.light.lose.filter((x) => x === i.idx).length)
 		g.light.lose = g.light.lose.filter((x) => x !== i.idx)
+	}
+	if (g.mael?.lose.includes(i.idx)) {
+		i.actions = Math.max(0, i.actions - g.mael.lose.filter((x) => x === i.idx).length)
+		g.mael.lose = g.mael.lose.filter((x) => x !== i.idx)
 	}
 	i.breathed = false
 	if (i.gasping) say(g, `${i.name} begins the turn at a fully flooded location and struggles for air!`)
@@ -931,6 +951,11 @@ function upkeep(g: Game) {
 		g.gear.stalled = []
 	}
 	if (g.lair) for (const a of g.lair.attached) a.exhausted = false
+	// Vault of Riches: the enemy locked in it does not ready during the next upkeep phase
+	if (g.mael) {
+		for (const e of g.enemies) if (g.mael.stalled.includes(e.uid)) e.exhausted = true
+		g.mael.stalled = []
+	}
 	engageAll(g)
 	const order = rotate(g)
 	now(g,
@@ -977,6 +1002,7 @@ export function agendaCard(g: Game) {
 	if (isJob(g)) return ENC[JOB.agendas[Math.min(2, g.agenda.stage) - 1]]
 	if (isLight(g)) return ENC[LIGHT.agendas[g.agenda.stage - 1]]
 	if (isLair(g)) return ENC[lairAgendaCode(g)]
+	if (isMael(g)) return ENC[MAEL.agendas[g.agenda.stage - 1]]
 	if (isGear(g)) return ENC[g.agenda.stage === 1 ? (g.gear?.agenda1 === 'v1' ? GEAR.agendaV1 : GEAR.agendaV2) : GEAR.agenda2]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
@@ -993,6 +1019,7 @@ export function actCard(g: Game) {
 	if (isGear(g)) return ENC[GEAR.act]
 	if (isLight(g)) return ENC[LIGHT.acts[g.act.stage - 1]]
 	if (isLair(g)) return ENC[LAIR.acts[g.act.stage - 1]]
+	if (isMael(g)) return ENC[g.act.stage === 1 ? MAEL.act : MAEL.city[g.mael?.acts[0] ?? 'v1']]
 	if (isJob(g) && g.job) return ENC[g.act.stage === 1 ? JOB.act1[g.job.gang] : g.act.stage === 2 ? JOB.act2[g.job.gang] : JOB.music]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
@@ -1006,7 +1033,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -1024,6 +1051,7 @@ function advanceAgenda(g: Game) {
 	if (isGear(g)) return gearAgenda(g)
 	if (isLight(g)) return lightAgenda(g)
 	if (isLair(g)) return lairAgenda(g)
+	if (isMael(g)) return maelAgenda(g)
 	if (isTraces(g)) return tracesAgenda(g)
 	if (isJob(g)) return jobAgenda(g)
 	const a = agendaCard(g)
@@ -1061,6 +1089,7 @@ function advanceAct(g: Game) {
 	if (isJob(g)) return jobAct(g)
 	if (isLight(g)) return lightAct(g)
 	if (isLair(g)) return lairAct(g)
+	if (isMael(g)) return maelAct(g)
 	if (isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
@@ -1105,9 +1134,9 @@ function raiseFlood(g: Game, l: Location): boolean {
 	const max = floodMax(l)
 	if (l.flood >= max) return false
 	l.flood = (l.flood + 1) as 1 | 2
-	say(g, `${g.light || g.lair ? lightName(l) : nameOf(l.code)} is now ${l.flood === 2 ? 'fully' : 'partially'} flooded.`)
+	say(g, `${g.light || g.lair || g.mael ? lightName(l) : nameOf(l.code)} is now ${l.flood === 2 ? 'fully' : 'partially'} flooded.`)
 	if (g.reef) idolWakes(g, l)
-	if (g.light || g.lair) lightIdol(g, l.id)
+	if (g.light || g.lair || g.mael) lightIdol(g, l.id)
 	return true
 }
 function setFlood(g: Game, l: Location, lvl: 1 | 2) {
@@ -1115,9 +1144,9 @@ function setFlood(g: Game, l: Location, lvl: 1 | 2) {
 	const to = Math.min(lvl, max) as 1 | 2
 	if (l.flood >= to) return
 	l.flood = to
-	say(g, `${g.lair ? lightName(l) : nameOf(l.code)} is now ${to === 2 ? 'fully' : 'partially'} flooded.`)
+	say(g, `${g.lair || g.mael ? lightName(l) : nameOf(l.code)} is now ${to === 2 ? 'fully' : 'partially'} flooded.`)
 	if (g.reef) idolWakes(g, l)
-	if (g.light || g.lair) lightIdol(g, l.id)
+	if (g.light || g.lair || g.mael) lightIdol(g, l.id)
 }
 
 function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
@@ -1136,6 +1165,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isGear(g)) return gearRevealed(g, l)
 	if (isLight(g)) return lightRevealed(g, l)
 	if (isLair(g)) return lairRevealed(g, l, s.inv)
+	if (isMael(g)) return maelRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
 	if (isJob(g)) return
 	if (g.floodMode === 1) raiseFlood(g, l)
@@ -1211,6 +1241,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isGear(g)) return gearLocAbilities(g, i, l)
 	if (isLight(g)) return lightLocAbilities(g, i, l)
 	if (isLair(g)) return lairLocAbilities(g, i, l)
+	if (isMael(g)) return maelLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	if (isJob(g)) return jobLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
@@ -1300,7 +1331,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.gear || !!g.lair) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.gear || !!g.lair || !!g.mael) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1693,6 +1724,7 @@ function choice(g: Game, s: Step) {
 					then: 'amalgamEvadeKey', data: e.uid, optional: true }
 			}
 			if (g.reef) predatorLoot(g, i!, e)
+			if (g.mael && isAncient(e)) now(g, { k: 'maelEcho', enemy: e.uid, inv: i!.idx })
 			// Oceiros Marsh: for each point you succeeded by, take control of 1 key on him
 			if (g.light && e.code === LIGHT.oceiros) now(g, { k: 'lightKeysAsk', inv: i!.idx, enemy: e.uid, n: g.test?.by ?? 0 })
 			// Naomi O'Bannion, Forced: the first time she is evaded each round
@@ -1812,6 +1844,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isGear(g)) return gearLocAbility(g, i, l, what)
 	if (isLight(g)) return lightLocAbility(g, i, l, what)
 	if (isLair(g)) return lairLocAbility(g, i, l, what)
+	if (isMael(g)) return maelLocAbility(g, i, l, what)
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (isJob(g)) return jobLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
@@ -1862,7 +1895,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// One Last Job: Sadie Sheldon and Naomi O'Bannion cannot move — they stay behind
 	// A Light in the Fog: enemies cannot follow you into the Holding Cells
 	if (g.job || g.light) for (const e of g.enemies) if (e.engaged === i.idx && e.loc !== id) e.engaged = null
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light || g.lair ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light || g.lair || g.mael ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
@@ -1921,6 +1954,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 	if (g.deep) deepAfterEngage(g, e, i)
 	if (g.reef) reefAfterEngage(g, e, i)
 	if (g.light) lightAfterEngage(g, e, i)
+	if (g.mael) maelAfterEngage(g, e, i)
 	if (e.code === LAIR.cerenerian) addTokens(g, 'curse', 2)
 	if (e.code === PIT.amalgam && i.keys.length) {
 		g.prompt = {
@@ -1942,6 +1976,7 @@ function hunters(g: Game) {
 	if (isDeep(g)) return deepHunters(g)
 	if (isReef(g)) return reefHunters(g)
 	if (isLight(g)) return lightHunters(g)
+	if (isMael(g)) return maelHunters(g)
 	if (g.gear) {
 		g.gear.chased = []
 		gearHunt(g)
@@ -2010,6 +2045,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isLight(g) && lightTreachery(g, i, code, surge)) return
 	if (isLair(g) && c.type === 'enemy') return lairEnemyDrawn(g, i, code)
 	if (isLair(g) && lairTreachery(g, i, code, surge)) return
+	if (isMael(g) && c.type === 'enemy') return maelEnemyDrawn(g, i, code)
+	if (isMael(g) && maelTreachery(g, i, code, surge)) return
 	if (isTraces(g) && (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code))) return void storyOut(g, i, code)
 	if (isTraces(g) && c.type === 'enemy') return tracesEnemyDrawn(g, i, code)
 	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
@@ -2201,7 +2238,7 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 function enemyAttacksFor(g: Game, idx: number, attacks?: number[], done: number[] = []) {
 	const i = g.invs[idx]
 	if (isOut(i)) return
-	const enemies = g.enemies.filter((e) => engagedWith(g, e, i) && !e.exhausted && (!attacks || attacks.includes(e.uid)) && !done.includes(e.uid) && !vanHeld(g, e))
+	const enemies = g.enemies.filter((e) => (engagedWith(g, e, i) || onyxReach(g, e, i)) && !e.exhausted && (!attacks || attacks.includes(e.uid)) && !done.includes(e.uid) && !vanHeld(g, e))
 	if (!enemies.length) return
 	if (enemies.length === 1) return now(g, { k: 'attack', enemy: enemies[0].uid, inv: idx, exhaust: !attacks, aoo: !!attacks })
 	g.prompt = {
@@ -2214,7 +2251,7 @@ function enemyAttacksFor(g: Game, idx: number, attacks?: number[], done: number[
 function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false, force = false, also = false) {
 	const e = enemy(g, uid)
 	const i = g.invs[idx]
-	if (!e || isOut(i) || (!force && !engagedWith(g, e, i)) || ((exhaust || aoo) && e.exhausted)) return
+	if (!e || isOut(i) || (!force && !engagedWith(g, e, i) && !onyxReach(g, e, i)) || ((exhaust || aoo) && e.exhausted)) return
 	if (vanHeld(g, e)) return say(g, `${nameOf(e.code)} is still bearing down on ${i.name} and cannot attack this phase.`)
 	const salt = g.light && e.code === LIGHT.oceiros ? g.light.salt.length : 0
 	const c = { hor: ((card(e.code) as { hor?: number }).hor ?? 0) + salt }
@@ -2234,7 +2271,7 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.traces) tracesAfterAttack(g, e, i)
 	// The Final Evening: an Elusive resident slips away after it attacks (if it was ready)
 	if (g.eve && !e.exhausted && /\bElusive\b/.test(keyText(g, e.code))) now(g, { k: 'eveElusive', enemy: uid })
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef ?? g.gear ?? g.lair)!.massive.push(uid)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef ?? g.gear ?? g.lair ?? g.mael)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -2266,8 +2303,11 @@ function damage(g: Game, s: Step) {
 	if (isVale(g) && !isFinal(g) && !isEve(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
 	const canSoakD = dmg > 0 && i.play.some((c) => (soakOf(c.code).hp ?? 0) > c.damage)
 	const canSoakH = hor > 0 && i.play.some((c) => (soakOf(c.code).san ?? 0) > c.horror)
+	const suit = dmg > 0 ? suitOf(i) : undefined
 	if (s.direct || (!canSoakD && !canSoakH)) {
-		i.damage += dmg
+		// Diving Suit: 1 of the damage that would be placed on you goes on it
+		if (suit) suitTakes(g, i)
+		i.damage += dmg - (suit ? 1 : 0)
 		i.horror += hor
 		weaknessDamage(g, i, dmg, hor)
 		if (dmg || hor) say(g, `${i.name} takes ${[dmg && `${dmg} damage`, hor && `${hor} horror`].filter(Boolean).join(' and ')}${s.src ? ` (${s.src})` : ''}.`)
@@ -2275,6 +2315,14 @@ function damage(g: Game, s: Step) {
 		return
 	}
 	g.prompt = { kind: 'assign', inv: i.idx, damage: dmg, horror: hor, direct: false, source: s.src ?? '' }
+}
+function suitTakes(g: Game, i: Investigator) {
+	const c = suitOf(i)!
+	c.damage++
+	say(g, `${i.name}'s Diving Suit takes 1 of the damage.`)
+	if (c.damage < (soakOf(c.code).hp ?? 0)) return
+	say(g, 'The Diving Suit is torn apart.')
+	discardInPlay(g, i, c)
 }
 function weaknessDamage(g: Game, i: Investigator, dmg: number, hor: number) {
 	if (dmg && i.threat.some((t) => card(t.code).name === 'Hypochondria')) {
@@ -2291,7 +2339,8 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 	if (it.kind === 'damage' && p.damage <= 0) return false
 	if (it.kind === 'horror' && p.horror <= 0) return false
 	if (it.target === 'inv') {
-		if (it.kind === 'damage') i.damage++
+		if (it.kind === 'damage' && !p.suited && suitOf(i)) (p.suited = true), suitOf(i)!.damage++
+		else if (it.kind === 'damage') i.damage++
 		else i.horror++
 		if (it.kind === 'damage') p.assignedDamage = true
 		else p.assignedHorror = true
@@ -2361,7 +2410,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2380,6 +2429,7 @@ function endScenario(g: Game, res: string) {
 	if (isGear(g)) res = gearEnding(g, res)
 	if (isLight(g)) res = lightEnding(g, res)
 	if (isLair(g)) res = lairEnding(g, res)
+	if (isMael(g)) res = maelEnding(g, res)
 	if (isTraces(g)) res = tracesEnding(g, res)
 	if (isJob(g)) res = jobEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
@@ -2389,7 +2439,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isLight(g) || isLair(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isLight(g) || isLair(g) || isMael(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2413,6 +2463,7 @@ function discover(g: Game, i: Investigator, n: number, investigating = false) {
 	if (g.heath) heathDiscovered(g, i, l)
 	if (g.elina) elinaDiscovered(g, i, l)
 	if (g.job) jobDiscovered(g, i, l)
+	if (g.mael) maelDiscovered(g, l)
 	// Dr. Rosa Marquez: after you discover the last clue at your location (codex Θ)
 	if (g.eve && l.clues === 0 && hasMarquez(g, i) && !eveCodexClosed(g, 'theta')) later(g, { k: 'valeCodex', inv: i.idx, n: 'theta' })
 }
@@ -2425,6 +2476,8 @@ function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 }
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
+	// Diving Suit: when it leaves play, it is out of the game
+	if (c.code === MAEL.suit) return
 	i.discard.push({ uid: c.uid, code: c.code })
 	if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
 }
@@ -2688,6 +2741,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = lightToken(g, tok, i, hard)
 		if (v) return v
 	}
+	if (isMael(g)) {
+		const v = maelToken(g, tok, i, hard)
+		if (v) return v
+	}
 	if (isLair(g)) {
 		const v = lairToken(g, tok, i, hard)
 		if (v) return v
@@ -2802,6 +2859,7 @@ function revealToken(g: Game) {
 	else if (isGear(g)) t.after.push(...gearTokenAfter(g, tok, t.success!, hard, i))
 	else if (isLight(g)) t.after.push(...[tok, ...chained].flatMap((x) => lightTokenAfter(g, x, t.success!, hard, i)))
 	else if (isLair(g)) t.after.push(...t.seen.flatMap((x) => lairTokenAfter(x, t.success!, hard, i)))
+	else if (isMael(g)) t.after.push(...t.seen.flatMap((x) => maelTokenAfter(g, x, t.success!, i)))
 	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
 	else if (isJob(g)) t.after.push(...jobTokenAfter(g, tok, t.success!, hard, i))
 	else {
@@ -2843,7 +2901,8 @@ function testDone(g: Game) {
 		if (isRock(g)) steps.push(...rockFailed(g, t))
 		if (isHouse(g)) steps.push(...houseFailed(g, t))
 		if (isHeath(g)) steps.push(...heathFailed(g, t))
-		if (isReef(g) || isGear(g) || isLight(g) || isLair(g)) steps.push(...reefFailed(g, t))
+		if (isReef(g) || isGear(g) || isLight(g) || isLair(g) || isMael(g)) steps.push(...reefFailed(g, t))
+		if (isMael(g)) steps.push(...maelFailed(g, t))
 		if (isLair(g)) steps.push(...lairFailed(g, t))
 		// The Hemlock Curse: if this skill test fails, discard each card in your hand
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
@@ -2875,10 +2934,11 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.traces && tracesHit(g, i, e, n)) return
 	// Caught in the Crossfire: the damage waits for its test
 	if (g.job && src !== 'xf' && jobCrossfire(g, i, e, n, src)) return
-	if (slumbering(e)) return say(g, 'Dagon slumbers: nothing you do can harm him.')
+	if (slumbering(e)) return say(g, `${nameOf(e.code)} slumbers: nothing you do can harm ${/Hydra/.test(nameOf(e.code)) ? 'her' : 'him'}.`)
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (g.job) jobDamaged(g, e)
+	if (g.mael && isAncient(e)) return n > 0 ? now(g, { k: 'maelEcho', enemy: e.uid, inv: i.idx, n }) : undefined
 	// Apostle of Dagon: when an investigator damages it, 1 curse token
 	if (n > 0 && e.code === LAIR.apostle) addTokens(g, 'curse', 1)
 	// Mother Rachel, Forced: after you deal damage to her, a different Resident enemy at her location attacks you
@@ -2907,7 +2967,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	// The Longest Night: enemies go to the Enemy deck's own discard pile
 	else if (g.night && NIGHT.deck.includes(e.code)) g.night.enemyDiscard.push(e.code)
 	else g.encDiscard.push(e.code)
-	if (hasTrait(e.code, 'deep one'))
+	if (hasTrait(e.code, 'deep one') && src !== MAEL.halls)
 		for (const b of g.enemies.filter((b) => b.code === DEEP_ONE_BULL)) {
 			b.exhausted = false
 			if (b.engaged == null && b.loc && i.loc && b.loc !== i.loc) {
@@ -9631,7 +9691,7 @@ export function isAloof(g: Game, e: Enemy) {
 	// The Rescue: the kidnapper loses aloof
 	if (g.elina && g.act.stage === 2 && e.code === g.elina.kidnapper) return false
 	// Lloigor loses aloof while an investigator at its location has no cards in hand
-	if (g.reef && e.code === REEF.lloigor && active(g).some((i) => i.loc === e.loc && !i.hand.length)) return false
+	if ((g.reef || g.mael) && e.code === REEF.lloigor && active(g).some((i) => i.loc === e.loc && !i.hand.length)) return false
 	if (g.heath && isInsect(e.code) && (g.agenda.stage >= 2 || g.enemies.some((q) => q.code === HEATH.queen && q.uid !== e.uid && !!q.loc && q.loc === e.loc))) return false
 	return true
 }
@@ -15687,6 +15747,9 @@ function reefEnemyEnds(g: Game) {
 		if (e) e.exhausted = true
 	}
 	r.massive = []
+	lloigorFeeds(g)
+}
+function lloigorFeeds(g: Game) {
 	for (const e of g.enemies.filter((x) => x.code === REEF.lloigor && x.loc)) {
 		const near = [e.loc!, ...connected(g, e.loc!)]
 		for (const i of active(g).filter((x) => x.loc && near.includes(x.loc) && x.hand.length)) {
@@ -16279,7 +16342,7 @@ function gearHunt(g: Game): number {
 	return moved
 }
 /** Hit Van cannot attack during the phase it moved by its hunter keyword. */
-const vanHeld = (g: Game, e: Enemy) => !!g.light?.held.includes(e.uid) || !!g.gear && e.code === GEAR.van && g.gear.chased.includes(e.uid)
+const vanHeld = (g: Game, e: Enemy) => !!g.mael?.held.includes(e.uid) || !!g.light?.held.includes(e.uid) || !!g.gear && e.code === GEAR.van && g.gear.chased.includes(e.uid)
 /** The Terror of Devil Reef (v. I): when it would be defeated, it heals, exhausts and cannot ready this round. */
 function gearTerror(g: Game, e: Enemy) {
 	if (e.code !== GEAR.terror) return false
@@ -17607,6 +17670,8 @@ export function lightOpen(g: Game, i: Investigator, to: string) {
 }
 /** The highest flood level a location can have. */
 export function floodMax(l: Location): 0 | 1 | 2 {
+	// Into the Maelstrom: a Sanctum drained by its key cannot flood again
+	if (l.dry) return 0
 	if (l.code === LIGHT.lantern || l.code === LIGHT.cells) return 0
 	if ([PIT.undergroundRiver, LIGHT.gatehouse, LIGHT.stairwell, LIGHT.cliffside, LIGHT.cottage].includes(l.code)) return 1
 	return 2
@@ -18452,7 +18517,7 @@ function dropTokens(g: Game, tok: 'curse' | 'bless', n: number) {
 export const lairKnows = (g: Game, what: 'third' | 'caves' | 'depths') => !!g.lair?.unlocked.includes(what)
 /** How many resources wake Dagon. */
 export const dagonWakesAt = (g: Game) => players(g) + 2
-export const slumbering = (e: Enemy) => e.code === LAIR.dagon
+export const slumbering = (e: Enemy) => e.code === LAIR.dagon || e.code === MAEL.dagon || e.code === MAEL.hydra
 const caveLoc = (l: Location) => hasTrait(l.code, 'cave')
 
 function lairConnected(g: Game, l: Location): string[] {
@@ -18613,6 +18678,34 @@ function lairPay(g: Game, i: Investigator, keys: Key[], next: string, title: str
 	if (keys.length === 1) return now(g, { k: 'lairPaid', inv: i.idx, choice: keys[0], data: { next } })
 	g.prompt = { kind: 'choose', inv: i.idx, title: `${title}: spend which key?`, options: keys.map((k) => ({ id: k, label: `The ${k} key` })), then: 'lairPaid', data: { next } }
 }
+/** Abilities The Lair of Dagon and Into the Maelstrom share: passing keys, Teachings of the Order, the caverns, the Mantle. */
+function delveAbility(g: Game, i: Investigator, l: Location, verb: string) {
+	switch (verb) {
+		case 'give':
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Give which keys to whom?',
+				options: active(g).filter((x) => x !== i && x.loc === l.id).flatMap((x) => [...(i.keys.length > 1 ? [{ id: `${x.idx}:all`, label: `All ${i.keys.length} keys to ${x.name}` }] : []), ...i.keys.map((k) => ({ id: `${x.idx}:${k}`, label: `The ${k} key to ${x.name}` }))]),
+				then: 'lairGive',
+			}
+			return
+		case 'teachings':
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Teachings of the Order: choose an effect you have not yet chosen this campaign',
+				options: TEACHINGS.map((t) => ({ id: t.id, label: t.label, disabled: (g.lair ?? g.mael)!.teachings.includes(t.id), code: DEEP.teachings })), then: 'lairTeachings', optional: true,
+			}
+			return
+		case 'cavern':
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Underwater Cavern: swim to which flooded cave?', options: caverns(g, i, l).map(locOpt), then: 'pickMove' }
+			return
+		case 'mantle': {
+			const c = i.play.find((c) => c.code === REEF.mantle && !c.exhausted)
+			if (!c) return
+			c.exhausted = true
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Awakened Mantle: move to which connecting flooded location?', options: flooded(g, i, l).map(locOpt), then: 'pickMove' }
+			return
+		}
+	}
+}
 function lairLocAbility(g: Game, i: Investigator, l: Location, what: string) {
 	const f = g.lair!
 	const [verb, arg] = what.split(':')
@@ -18681,28 +18774,10 @@ function lairLocAbility(g: Game, i: Investigator, l: Location, what: string) {
 			return
 		}
 		case 'give':
-			g.prompt = {
-				kind: 'choose', inv: i.idx, title: 'Give which keys to whom?',
-				options: active(g).filter((x) => x !== i && x.loc === l.id).flatMap((x) => [...(i.keys.length > 1 ? [{ id: `${x.idx}:all`, label: `All ${i.keys.length} keys to ${x.name}` }] : []), ...i.keys.map((k) => ({ id: `${x.idx}:${k}`, label: `The ${k} key to ${x.name}` }))]),
-				then: 'lairGive',
-			}
-			return
 		case 'teachings':
-			g.prompt = {
-				kind: 'choose', inv: i.idx, title: 'Teachings of the Order: choose an effect you have not yet chosen this campaign',
-				options: TEACHINGS.map((t) => ({ id: t.id, label: t.label, disabled: f.teachings.includes(t.id), code: DEEP.teachings })), then: 'lairTeachings', optional: true,
-			}
-			return
 		case 'cavern':
-			g.prompt = { kind: 'choose', inv: i.idx, title: 'Underwater Cavern: swim to which flooded cave?', options: caverns(g, i, l).map(locOpt), then: 'pickMove' }
-			return
-		case 'mantle': {
-			const c = i.play.find((c) => c.code === REEF.mantle && !c.exhausted)
-			if (!c) return
-			c.exhausted = true
-			g.prompt = { kind: 'choose', inv: i.idx, title: 'Awakened Mantle: move to which connecting flooded location?', options: flooded(g, i, l).map(locOpt), then: 'pickMove' }
-			return
-		}
+		case 'mantle':
+			return delveAbility(g, i, l, verb)
 		case 'resign':
 			i.resigned = true
 			for (const k of i.keys) (l.keys.push(k), l.hiddenKeys.push(k))
@@ -19154,15 +19229,16 @@ function lairStep(g: Game, s: Step) {
 			return say(g, `${i.name} gives ${x.name} the ${keys.join(', ')} key${keys.length > 1 ? 's' : ''}.`)
 		}
 		case 'lairTeachings': {
+			const tea0 = (g.lair ?? g.mael)!
 			const tea = i?.play.find((c) => c.code === DEEP.teachings && !c.exhausted)
-			if (gone || s.choice === 'skip' || !tea || f.teachings.includes(s.choice)) return
+			if (gone || s.choice === 'skip' || !tea || tea0.teachings.includes(s.choice)) return
 			tea.exhausted = true
-			f.teachings.push(s.choice)
-			f.notes.push(`#teachings:${s.choice}`)
+			tea0.teachings.push(s.choice)
+			tea0.notes.push(`#teachings:${s.choice}`)
 			if (s.choice === 'curse') return void dropTokens(g, 'curse', MAX_CURSE)
 			if (s.choice === 'flood') {
 				const wet = g.locs.filter((x) => x.flood > 0)
-				if (wet.length) g.prompt = { kind: 'choose', inv: i.idx, title: 'Teachings of the Order: lower which location’s flood level?', options: wet.map(locOpt), then: 'lairDrain' }
+				if (wet.length) g.prompt = { kind: 'choose', inv: i.idx, title: 'Teachings of the Order: lower which location’s flood level?', options: wet.map(g.mael ? maelOpt : locOpt), then: 'lairDrain' }
 				return
 			}
 			const at = g.enemies.filter((e) => e.loc === i.loc && !hasTrait(e.code, 'elite'))
@@ -19287,3 +19363,776 @@ function lairStep(g: Game, s: Step) {
 }
 /** Assets an effect can make you discard: anything that isn't permanent. */
 const lairAssets = (i: Investigator) => i.play.filter((c) => !PCARDS[c.code]?.permanent && c.code !== DEEP.teachings)
+
+// ================================================================ Into the Maelstrom (The Innsmouth Conspiracy, Scenario VIII)
+// The finale. Act 1: eight Tidal Tunnels around the Gateway to Y'ha-nthlei; find the blue, red, green and yellow keys
+// (whatever the campaign log hasn't given you already) and gather at the Gateway. Act 2: the drowned city, laid out by the
+// number of investigators. Every location floods you; the act drains them one level at a time and the four Sanctums only by
+// their keys. Dagon and Hydra sleep in their lairs until something wakes them. All seven keys on the city's locations bring
+// back Flashback XIV: help Agent Harper (v. II) or defy her (v. III), a second act next to the first.
+// Everything on the table is connected orthogonally (the guide's rule): no printed symbols here.
+export const MAEL = {
+	scenario: '07311',
+	agendas: ['07312', '07313', '07314'],
+	act: '07315',
+	city: { v1: '07316', v2: '07317', v3: '07318' },
+	abyss: '07319',
+	gateway: '07320',
+	halls: '07321',
+	vault: '07322',
+	corridors: '07323',
+	statues: '07324',
+	temple: '07325',
+	chamber: '07326',
+	onyx: '07327',
+	dagonLair: '07328',
+	hydraLair: '07329',
+	/** Deep in Slumber / Awakened and Enraged */
+	dagon: '07330a',
+	dagonAwake: '07330b',
+	hydra: '07331a',
+	hydraAwake: '07331b',
+	abomination: '07332',
+	dagonBrood: '07333',
+	hydraBrood: '07334',
+	depths: '07335',
+	conspiracy: '07336',
+	thalassophobia: '07337',
+	suit: '07338',
+	evils: '01166',
+}
+export const isMael = (g: Game) => g.scenario === 'into_the_maelstrom'
+const MAEL_SETS = ['into_the_maelstrom', 'agents_of_hydra', 'creatures_of_the_deep', 'flooded_caverns', 'shattered_memories', 'syzygy', 'ancient_evils']
+/** The campaign log line that puts each key in your hands at setup. */
+export const MAEL_KEYS: { key: Key; flag: string }[] = [
+	{ key: 'blue', flag: 'possess_the_key_to_yhanthlei' },
+	{ key: 'red', flag: 'possess_a_map_of_yhanthlei' },
+	{ key: 'green', flag: 'guardian_of_yhanthlei_is_dispatched' },
+	{ key: 'yellow', flag: 'gateway_to_yhanthlei_recognizes_you_as_its_rightful_keeper' },
+]
+/** The key each Sanctum asks for. */
+export const SANCTUMS: Record<string, Key> = { [MAEL.statues]: 'blue', [MAEL.temple]: 'green', [MAEL.chamber]: 'red', [MAEL.onyx]: 'yellow' }
+/** Act 2 by number of investigators, as in the guide: G the Gateway, Y Y'ha-nthlei, S a Sanctum, H and D the lairs. */
+export const MAEL_CITY: Record<number, string[]> = {
+	1: ['..G..', 'SYYYS', 'SHYDS'],
+	2: ['..G..', 'SYYYS', '.SYS.', '.HYD.'],
+	3: ['...G...', 'SYYYYYS', '.SHYDS.'],
+	4: ['...G...', 'SYYYYYS', '.S.Y.S.', '..HYD..'],
+}
+const ANCIENTS = [MAEL.dagon, MAEL.dagonAwake, MAEL.hydra, MAEL.hydraAwake]
+const isAncient = (e: Enemy) => ANCIENTS.includes(e.code)
+const isDagon = (e: Enemy) => e.code === MAEL.dagon || e.code === MAEL.dagonAwake
+const ancientOf = (g: Game, brood: string) => g.enemies.find((e) => isAncient(e) && isDagon(e) === (brood === MAEL.dagonBrood))
+const isSanctum = (l: Location) => l.code in SANCTUMS
+/** Sanctum locations with a key on them. */
+export const sanctumsKeyed = (g: Game) => g.locs.filter((l) => isSanctum(l) && l.keys.length).length
+/** A location's name, unrevealed or not, and how deep the water is there. */
+const maelOpt = (l: Location): Option => ({ id: l.id, label: `${lightName(l)}${l.flood ? ` — ${l.flood === 2 ? 'fully' : 'partially'} flooded` : ''}`, code: l.code, back: !l.revealed })
+/** Act 1: everyone at the Gateway with the four keys between them? */
+export function maelReady(g: Game) {
+	const here = active(g)
+	return isMael(g) && g.act.stage === 1 && here.length > 0 && here.every((i) => loc(g, i.loc)?.code === MAEL.gateway) && MAEL_KEYS.every(({ key }) => here.some((i) => i.keys.includes(key)))
+}
+/** How far along each act 2 objective is, in words' worth of numbers: [done, needed]. */
+export function maelProgress(g: Game, v: 'v1' | 'v2' | 'v3'): [number, number] {
+	if (v === 'v1') return [g.locs.filter((l) => !l.flood).length, g.locs.length]
+	if (v === 'v2') {
+		const bare = (l: Location | undefined) => !!l?.revealed && !l.clues
+		const vault = g.locs.filter((l) => l.code === MAEL.vault && l.keys.includes('purple'))
+		return [Number(bare(byCode(g, MAEL.dagonLair))) + Number(bare(byCode(g, MAEL.hydraLair))) + Number(vault.some(bare)), 3]
+	}
+	const need = 4 * players(g)
+	const on = (dagon: boolean) => Math.min(need, g.enemies.find((e) => isAncient(e) && isDagon(e) === dagon)?.damage ?? 0)
+	return [on(true) + on(false), 2 * need]
+}
+
+function setupMael(g: Game, s: Setup) {
+	const flags = [...(s.tic?.flags ?? [])]
+	const mine = MAEL_KEYS.filter((k) => flags.includes(k.flag)).map((k) => k.key)
+	const aside = MAEL_KEYS.map((k) => k.key).filter((k) => !mine.includes(k))
+	// purple, white and black fill the facedown keys up to four (three if you already have all the others)
+	const extra = shuffle<Key>(['purple', 'white', 'black'], rng(g))
+	const out = extra.splice(0, Math.max(0, aside.length - 1))
+	const f: MaelState = {
+		acts: ['v1'],
+		done: [],
+		out,
+		used: [],
+		where: {},
+		floods: {},
+		held: [],
+		stalled: [],
+		massive: [],
+		lose: [],
+		asked: false,
+		teachings: flags.filter((x) => x.startsWith('teachings:')).map((x) => x.slice(10)),
+		notes: [],
+		memories: [...(s.tic?.memories ?? [])],
+		flags,
+	}
+	g.mael = f
+	for (const t of s.tic?.added ?? []) g.bag.push(t)
+	for (const i of g.invs) {
+		i.deck = i.deck.filter((c) => c.code !== ELINA.dawson)
+		for (const c of i.deck.filter((c) => c.code === DEEP.teachings)) i.play.push(inPlay(g, c, i.idx))
+		i.deck = i.deck.filter((c) => c.code !== DEEP.teachings)
+		if (flags.includes(`possesses_a_diving_suit:${i.code}`)) i.play.push(inPlay(g, { uid: g.uid++, code: MAEL.suit }, i.idx))
+	}
+	g.keysAside = { up: [...mine], down: shuffle<Key>([...aside, ...extra], rng(g)) }
+	const gate = addLoc(g, MAEL.gateway, 1, 1)
+	gate.flood = 1
+	const tunnels = shuffle([MAEL.abyss, MAEL.abyss, PIT.underwaterCavern, PIT.underwaterCavern, PIT.tidalPool, PIT.tidalPool, PIT.undergroundRiver, PIT.undergroundRiver], rng(g))
+	for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) if (x !== 1 || y !== 1) addLoc(g, tunnels.shift()!, x, y)
+	for (const i of g.invs) i.loc = gate.id
+	g.setAside = [REEF.lloigor, MAEL.abomination, MAEL.dagon, MAEL.hydra]
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!MAEL_SETS.includes(c.set) || !['enemy', 'treachery'].includes(c.type) || ANCIENTS.includes(c.code) || g.setAside.includes(c.code)) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		i.damage = s.trauma?.[k]?.physical ?? 0
+		i.horror = s.trauma?.[k]?.mental ?? 0
+		drawOpening(g, i)
+	})
+	say(g, 'Back beneath Devil Reef, down to the gateway of the city of the Deep Ones.')
+	for (const i of g.invs) if (suitOf(i)) say(g, `${i.name} wears a diving suit.`)
+	g.steps = []
+	for (const k of mine) later(g, { k: 'maelKeyAsk', key: k })
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'revealLoc', loc: gate.id }, { k: 'phase', p: 'investigation' })
+}
+/** Diving Suit: you ignore the agenda's struggle for air, and it takes 1 of any damage placed on you. */
+export const suitOf = (i: Investigator) => i.play.find((c) => c.code === MAEL.suit)
+
+/** After every step: what the locations and acts notice — enemies entering Sunken Halls, water rising anywhere (Syzygy
+ * Chamber), The Flood waking the sleepers, and the objectives. Returns true if it queued work. */
+function maelWatch(g: Game): boolean {
+	const f = g.mael!
+	const out: Step[] = []
+	const where: Record<number, string> = {}
+	for (const e of g.enemies) {
+		if (!e.loc) continue
+		where[e.uid] = e.loc
+		const l = loc(g, e.loc)
+		if (f.where[e.uid] && f.where[e.uid] !== e.loc && l?.code === MAEL.halls && l.keys.includes('black')) {
+			say(g, `The black key's trap closes on ${nameOf(e.code)}.`)
+			out.push({ k: 'hitEnemy', inv: leader(g)?.idx ?? 0, enemy: e.uid, n: 2, src: MAEL.halls })
+		}
+	}
+	const floods: Record<string, number> = {}
+	const chamber = byCode(g, MAEL.chamber)
+	for (const l of g.locs) {
+		floods[l.id] = l.flood
+		if (f.floods[l.id] != null && l.flood > f.floods[l.id] && chamber?.revealed)
+			for (const i of active(g).filter((i) => i.loc === chamber.id)) out.push({ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Syzygy Chamber' })
+	}
+	f.where = where
+	f.floods = floods
+	if (!active(g).length) return false
+	if (g.agenda.stage === 3) for (const e of g.enemies.filter(slumbering)) maelWake(g, e)
+	if (g.act.stage === 2) {
+		const met = f.acts.find((v) => { const [a, b] = maelProgress(g, v); return a >= b })
+		if (met) {
+			f.acts = f.acts.filter((x) => x !== met)
+			f.done.push(met)
+			g.victory.push(MAEL.city[met])
+			lightNotice(g, MAEL.city[met], 'act')
+			out.push({ k: 'maelLeaveAsk' })
+		}
+	} else if (!maelReady(g)) f.asked = false
+	else if (!f.asked && g.active != null) {
+		f.asked = true
+		out.push({ k: 'maelGateAsk' })
+	}
+	if (out.length) now(g, ...out)
+	return out.length > 0
+}
+function maelWake(g: Game, e: Enemy) {
+	if (!slumbering(e)) return
+	e.code = e.code === MAEL.dagon ? MAEL.dagonAwake : MAEL.hydraAwake
+	say(g, `${nameOf(e.code).toUpperCase()} AWAKENS.`)
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(e.code), code: e.code, text: card(e.code).text })
+}
+
+// ---------------------------------------------------------------- locations
+function maelRevealed(g: Game, l: Location) {
+	if (l.code === PIT.underwaterCavern) return setFlood(g, l, 2)
+	if (l.code === PIT.undergroundRiver) return void raiseFlood(g, l)
+	if (l.code === PIT.tidalPool || l.code === MAEL.abyss) placeKeyFacedown(g, l)
+}
+/** Dark Abyss, Forced: after its last clue is discovered, it fills, and the water rises next door. */
+function maelDiscovered(g: Game, l: Location) {
+	if (l.code !== MAEL.abyss || l.clues) return
+	say(g, 'Dark Abyss: the sea pours in through the hole you opened.')
+	setFlood(g, l, 2)
+	for (const id of connected(g, l.id)) raiseFlood(g, loc(g, id)!)
+}
+const maelShroud = (g: Game, l: Location, s: number) => (l.code === MAEL.dagonLair || l.code === MAEL.hydraLair ? s - sanctumsKeyed(g) : s)
+/** All seven keys on locations (Flashback XIV). */
+const allKeysPlaced = (g: Game) => g.locs.reduce((n, l) => n + l.keys.length, 0) === 7
+const wounded = (g: Game, i: Investigator) => g.enemies.filter((e) => isAncient(e) && e.loc === i.loc && e.damage >= players(g))
+const lairClues = (g: Game) => g.locs.filter((l) => hasTrait(l.code, 'lair') && cluesAt(g, l.id) >= players(g))
+/** Locations the City of the Deep (v. I) can drain. */
+const drainable = (g: Game) => g.locs.filter((l) => l.flood > 0 && !isSanctum(l))
+
+function maelLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typeof locAbilities> {
+	const f = g.mael!
+	const out: ReturnType<typeof locAbilities> = []
+	const n = players(g)
+	const s = n > 1 ? 's' : ''
+	const once = (k: string) => !f.used.includes(`${k}:${l.id}`)
+	if (maelReady(g)) out.push({ what: 'gate', label: 'You hold the four keys: enter Y’ha-nthlei (the tunnels, and any key left in them, are gone for good)', action: false, code: MAEL.act })
+	if (takeableKeys(g, i)) out.push({ what: 'keys', label: `Take the key${l.keys.length > 1 ? 's' : ''}${g.act.stage === 2 ? ' back' : ''}`, action: false })
+	const k = SANCTUMS[l.code]
+	if (k && i.keys.includes(k) && once('sanctum') && cluesAt(g, l.id) >= n) out.push({ what: 'sanctum', label: `Place the ${k} key here and spend ${n} clue${s}, as a group: evade Dagon and Hydra, drain this Sanctum for good`, action: true })
+	if (l.code === MAEL.halls && i.keys.includes('black')) out.push({ what: 'place:black', label: 'Place the black key here: each enemy that enters takes 2 damage', action: true })
+	if (l.code === MAEL.corridors && i.keys.includes('white')) out.push({ what: 'place:white', label: 'Place the white key here: a free move out of these corridors each round', action: true })
+	if (l.code === MAEL.corridors && l.keys.includes('white') && !i.used.includes(`corridor:${l.id}@round`)) out.push({ what: 'corridor', label: 'Undersea Corridors: move to a connecting location (once per round)', action: false })
+	if (l.code === MAEL.vault && i.keys.includes('purple') && once('vault')) out.push({ what: 'vault', label: 'Place the purple key here: evade a non-Elite enemy anywhere and lock it in this vault', action: true })
+	if (l.code === MAEL.hydraLair && once('hydra') && g.enemies.some((e) => isAncient(e) && !slumbering(e))) {
+		for (const key of (['black', 'purple', 'white'] as Key[]).filter((x) => i.keys.includes(x))) out.push({ what: `strike:${key}`, label: `Place the ${key} key here: deal 3 damage to an Ancient One that is awake`, action: true })
+	}
+	if (l.code === MAEL.dagonLair && !f.used.includes('xiv') && f.flags.includes('orders_ritual_was_disrupted') && allKeysPlaced(g)) out.push({ what: 'xiv', label: 'All seven keys are in place: recall what happened the last time you were here (Flashback XIV)', action: false })
+	for (const e of g.enemies.filter((e) => slumbering(e) && e.loc === l.id)) out.push({ what: `soothe:${e.uid}`, label: `${nameOf(e.code)} sleeps: test Willpower (4) to exhaust ${isDagon(e) ? 'him' : 'her'} or remove 1 doom`, action: true, code: e.code })
+	if (g.act.stage === 2 && f.acts.includes('v1') && drainable(g).length) {
+		for (const x of lairClues(g)) out.push({ what: `drain:${x.id}`, label: `Drain the city: those at ${nameOf(x.code)} spend ${n} clue${s} to lower a flood level`, action: false, code: MAEL.city.v1 })
+		for (const e of wounded(g, i)) out.push({ what: `bleed:${e.uid}`, label: `Drain the city: remove ${n} damage from ${nameOf(e.code)} to lower a flood level`, action: false, code: MAEL.city.v1 })
+	}
+	if (l.code === PIT.underwaterCavern && caverns(g, i, l).length) out.push({ what: 'cavern', label: 'Swim to a flooded cave', action: true })
+	if (i.keys.length && active(g).some((x) => x !== i && x.loc === l.id)) out.push({ what: 'give', label: 'Give keys to another investigator here', action: true })
+	if (i.play.some((c) => c.code === DEEP.teachings && !c.exhausted) && TEACHINGS.some((t) => !f.teachings.includes(t.id))) out.push({ what: 'teachings', label: 'Teachings of the Order: exhaust it for an effect not yet chosen this campaign', action: false, code: DEEP.teachings })
+	if (i.play.some((c) => c.code === REEF.mantle && !c.exhausted) && l.flood > 0 && flooded(g, i, l).length) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
+	return out
+}
+function placeKey(g: Game, i: Investigator, l: Location, k: Key) {
+	take(i.keys, k)
+	l.keys.push(k)
+	l.hiddenKeys.push(k)
+	say(g, `${i.name} places the ${k} key on ${nameOf(l.code)}.`)
+}
+function maelLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const f = g.mael!
+	const [verb, arg] = what.split(':')
+	const n = players(g)
+	const ask = (title: string, options: Option[], then: string, data?: unknown, optional = false) => void (g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, optional })
+	switch (verb) {
+		case 'keys':
+			return takeKeys(g, i, l)
+		case 'gate':
+			return now(g, { k: 'maelGate', choice: 'yes' })
+		case 'sanctum': {
+			placeKey(g, i, l, SANCTUMS[l.code])
+			f.used.push(`sanctum:${l.id}`)
+			gearSpend(g, l.id, n, i.idx)
+			l.dry = true
+			l.flood = 0
+			say(g, `${nameOf(l.code)} drains, and will never flood again.`)
+			lightIdol(g, l.id)
+			return now(g, ...g.enemies.filter(isAncient).map((e) => ({ k: 'maelEvade', enemy: e.uid })))
+		}
+		case 'place':
+			return placeKey(g, i, l, arg as Key)
+		case 'corridor':
+			i.used.push(`corridor:${l.id}@round`)
+			return ask('Undersea Corridors: move to which connecting location?', connected(g, l.id).map((id) => maelOpt(loc(g, id)!)), 'pickMove')
+		case 'vault': {
+			placeKey(g, i, l, 'purple')
+			f.used.push(`vault:${l.id}`)
+			const at = g.enemies.filter((e) => e.loc && !hasTrait(e.code, 'elite'))
+			if (!at.length) return
+			return ask('Vault of Riches: lock which enemy in this vault?', at.map((e) => ({ id: String(e.uid), label: `${nameOf(e.code)} at ${lightName(loc(g, e.loc)!)}`, code: e.code })), 'maelVault', l.id)
+		}
+		case 'strike': {
+			placeKey(g, i, l, arg as Key)
+			f.used.push(`hydra:${l.id}`)
+			const at = g.enemies.filter((e) => isAncient(e) && !slumbering(e))
+			if (at.length === 1) return now(g, { k: 'hitEnemy', inv: i.idx, enemy: at[0].uid, n: 3, src: MAEL.hydraLair })
+			return ask('Lair of Hydra: deal 3 damage to whom?', at.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), 'maelStrike')
+		}
+		case 'xiv':
+			f.used.push('xiv')
+			if (!f.memories.includes('a stinging betrayal')) f.memories.push('a stinging betrayal')
+			say(g, 'Flashback XIV. Memory recovered: a stinging betrayal.')
+			notice(g, { kind: 'notice', style: 'story', title: 'Flashback XIV', story: 'flashback_14_story', text: 'Memory recovered: a stinging betrayal.' })
+			return now(g, { k: 'maelHarperAsk' })
+		case 'soothe': {
+			const e = enemy(g, Number(arg))
+			if (!e || !slumbering(e)) return
+			return now(g, testStep(g, i, 'w', 4, 'other', `${nameOf(e.code)} (Deep in Slumber)`, { onWin: [{ k: 'maelSoothed', inv: i.idx, enemy: e.uid }], onFail: [{ k: 'maelStirred', enemy: e.uid }] }))
+		}
+		case 'drain':
+		case 'bleed':
+			return ask('City of the Deep: lower which location’s flood level?', drainable(g).map(maelOpt), 'maelDrain', { verb, arg }, true)
+		default:
+			return delveAbility(g, i, l, verb)
+	}
+}
+
+// ---------------------------------------------------------------- enemies
+function maelStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
+	if (s === 'evade') return v
+	if (isAncient(e)) v -= sanctumsKeyed(g)
+	// Submerged Temple: each Deep One there gets +2 fight
+	const l = loc(g, e.loc)
+	if (l?.code === MAEL.temple && l.revealed && hasTrait(e.code, 'deep one')) v += 2
+	return Math.max(0, v)
+}
+/** Onyx Guardians: in the enemy phase each ready Ancient One can attack those there as if engaged. */
+const onyxReach = (g: Game, e: Enemy, i: Investigator) => {
+	const l = loc(g, i.loc)
+	return !!g.mael && g.phase === 'enemy' && isAncient(e) && !slumbering(e) && l?.code === MAEL.onyx && l.revealed
+}
+function maelSpawn(g: Game, code: string, at: string) {
+	const e: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] }
+	g.enemies.push(e)
+	say(g, `${nameOf(code)} ${slumbering(e) ? 'sleeps' : 'spawns'} at ${lightName(loc(g, at)!)}.`)
+	if (hasTrait(code, 'deep one')) lightIdol(g, at)
+	engageAll(g)
+	return e
+}
+function maelEnemyDrawn(g: Game, i: Investigator, code: string) {
+	if (code === REEF.lloigor) return void maelSpawn(g, code, i.loc!)
+	if (code === MAEL.dagonBrood || code === MAEL.hydraBrood) {
+		// the lair or the Gateway, whichever is farther from you
+		const d = distances(g, i.loc!)
+		const at = [byCode(g, code === MAEL.dagonBrood ? MAEL.dagonLair : MAEL.hydraLair), byCode(g, MAEL.gateway)].filter((l): l is Location => !!l)
+		const far = Math.max(...at.map((l) => d[l.id] ?? 0))
+		const to = at.filter((l) => (d[l.id] ?? 0) === far)
+		if (to.length === 1) return void maelSpawn(g, code, to[0].id)
+		g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(code)}: both are as far from you. Where does it spawn?`, options: to.map(maelOpt), then: 'maelSpawnAt', data: code }
+		return
+	}
+	spawnEngaged(g, code, i)
+	if (hasTrait(code, 'deep one')) lightIdol(g, i.loc)
+}
+/** A Brood engages you: 1 doom on its parent, or the parent attacks you (a sleeper can't attack). */
+function maelAfterEngage(g: Game, e: Enemy, i: Investigator) {
+	if (e.code !== MAEL.dagonBrood && e.code !== MAEL.hydraBrood) return
+	const p = ancientOf(g, e.code)
+	if (!p) return
+	if (slumbering(p)) return maelDoom(g, p)
+	g.prompt = {
+		kind: 'choose', inv: i.idx, title: `${nameOf(e.code)} engages you: what does ${nameOf(p.code)} do?`,
+		options: [{ id: 'doom', label: `Place 1 doom on ${nameOf(p.code)}` }, { id: 'attack', label: `${nameOf(p.code)} attacks you (${(card(p.code) as { dmg?: number }).dmg} damage, ${(card(p.code) as { hor?: number }).hor} horror)`, code: p.code }],
+		then: 'maelBrood', data: p.uid,
+	}
+}
+function maelDoom(g: Game, e: Enemy) {
+	e.doom++
+	say(g, `1 doom on ${nameOf(e.code)} (${e.doom}).`)
+}
+function maelHunters(g: Game) {
+	const f = g.mael!
+	for (const e of g.enemies) {
+		if (e.engaged != null || e.exhausted || !e.loc || slumbering(e) || !/Hunter\./.test(card(e.code).text ?? '')) continue
+		// Aquatic Abomination: while it moves, fully flooded locations are connected to one another
+		const next = (id: string) => {
+			const l = loc(g, id)!
+			const near = connected(g, id)
+			return e.code === MAEL.abomination && l.flood === 2 ? [...new Set([...near, ...g.locs.filter((x) => x !== l && x.flood === 2).map((x) => x.id)])] : near
+		}
+		const dist = (from: string) => {
+			const d: Record<string, number> = { [from]: 0 }
+			const q = [from]
+			while (q.length) {
+				const cur = q.shift()!
+				for (const x of next(cur)) if (d[x] == null) (d[x] = d[cur] + 1), q.push(x)
+			}
+			return d
+		}
+		const d = dist(e.loc)
+		const to = active(g).filter((i) => i.loc && d[i.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!] || Number(b.idx === g.lead) - Number(a.idx === g.lead))[0]
+		if (!to || !d[to.loc!]) continue
+		const back = dist(to.loc!)
+		const step = next(e.loc).sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+		if (!step) continue
+		e.loc = step
+		if (e.code === MAEL.abomination) f.held.push(e.uid)
+		say(g, `${nameOf(e.code)} hunts toward ${to.name}.`)
+	}
+	engageAll(g)
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function maelToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string } | null {
+	switch (tok) {
+		case 'skull': {
+			const dry = g.locs.filter((l) => !l.flood && hasTrait(l.code, "y'ha-nthlei")).length
+			return { v: (hard ? -2 : -1) - (dry >= 4 ? 2 : 0), note: `${dry} unflooded Y’ha-nthlei location${dry === 1 ? '' : 's'} in play (2 worse from 4 on).` }
+		}
+		case 'cultist':
+			return { v: hard ? -4 : -3, note: 'If you fail, place 1 doom on the current agenda.' }
+		case 'tablet':
+			return { v: hard ? -5 : -4, note: 'If you fail, increase the flood level of your location or take 1 damage.' }
+		case 'elder_thing':
+			return { v: hard ? -6 : -5, note: loc(g, i.loc)?.keys.length ? 'If you fail, take 1 horror (there is a key on your location).' : '' }
+	}
+	return null
+}
+function maelTokenAfter(g: Game, tok: string, success: boolean, i: Investigator): Step[] {
+	if (success) return []
+	if (tok === 'cultist') return [{ k: 'maelAgendaDoom' }]
+	if (tok === 'tablet') return [{ k: 'maelTablet', inv: i.idx }]
+	if (tok === 'elder_thing' && loc(g, i.loc)?.keys.length) return [{ k: 'tokenDamage', inv: i.idx, hor: 1 }]
+	return []
+}
+/** Statues in the Deep, Forced: after you fail a test while investigating it, take 1 damage. */
+function maelFailed(g: Game, t: SkillTest): Step[] {
+	return t.kind === 'investigate' && loc(g, g.invs[t.inv].loc)?.code === MAEL.statues ? [{ k: 'damage', inv: t.inv, dmg: 1, hor: 0, direct: false, src: 'Statues in the Deep' }] : []
+}
+
+// ---------------------------------------------------------------- encounter cards
+const assetCost = (c: InPlay) => PCARDS[c.code]?.cost ?? 0
+function maelTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const name = nameOf(code)
+	const l = loc(g, i.loc)!
+	switch (code) {
+		case MAEL.evils:
+			g.encDiscard.push(code)
+			now(g, { k: 'maelAgendaDoom' })
+			return true
+		case MAEL.depths: {
+			g.encDiscard.push(code)
+			const x = shroud(g, l)
+			const rise = l.flood < floodMax(l)
+			const worth = lairAssets(i).reduce((n, c) => n + assetCost(c), 0)
+			if (!rise && worth < x) return (say(g, 'Treacherous Depths: neither can happen.'), true)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Treacherous Depths (Peril): you must either',
+				options: [
+					{ id: 'flood', label: `Increase the flood level of ${nameOf(l.code)}`, disabled: !rise },
+					{ id: 'assets', label: `Discard assets with a total cost of at least ${x}${worth < x ? ` (yours come to ${worth})` : ''}`, disabled: worth < x },
+				],
+				then: 'maelDepths', data: x,
+			}
+			return true
+		}
+		case MAEL.conspiracy:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 2 + sanctumsKeyed(g), 'treachery', name, { onFail: [{ k: 'maelConspiracy', inv: i.idx }] }))
+			return true
+		case MAEL.thalassophobia: {
+			g.encDiscard.push(code)
+			const wet = active(g).filter((x) => (loc(g, x.loc)?.flood ?? 0) > 0)
+			if (!wet.length) surge()
+			else now(g, ...wet.map((x) => ({ k: 'damage', inv: x.idx, dmg: 0, hor: 1, direct: loc(g, x.loc)!.flood === 2, src: name })))
+			return true
+		}
+		case REEF.pull: {
+			g.encDiscard.push(code)
+			if (!i.hand.length) return (surge(), true)
+			const c = i.hand[pick(i.hand.length, rng(g))]
+			discardFromHand(g, i, c)
+			const x = PCARDS[c.code]?.cost ?? 0
+			say(g, `Psychic Pull: ${i.name} loses ${nameOf(c.code)} (cost ${x}).`)
+			now(g, testStep(g, i, 'w', x, 'treachery', name, { onFail: [{ k: 'maelLose', inv: i.idx }] }))
+			return true
+		}
+		case LAIR.tidal:
+		case LAIR.syzygy:
+			return lairTreachery(g, i, code, surge)
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- agendas and acts
+function maelAgenda(g: Game) {
+	const stage = g.agenda.stage
+	lightNotice(g, MAEL.agendas[stage - 1], 'agenda')
+	clearDoom(g)
+	g.agenda.doom = 0
+	if (stage === 1) {
+		g.agenda.stage = 2
+		const extra = [REEF.lloigor, MAEL.abomination].filter((c) => g.setAside.includes(c))
+		for (const c of extra) take(g.setAside, c)
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, ...extra], rng(g))
+		g.encDiscard = []
+		return say(g, 'Something new prowls the dark waters.')
+	}
+	if (stage === 2) {
+		g.agenda.stage = 3
+		for (const e of g.enemies.filter(slumbering)) maelWake(g, e)
+		return
+	}
+	g.steps = []
+	g.test = null
+	later(g, { k: 'end', res: 'R8' })
+}
+/** Act 1b: the tunnels are gone; the city by number of investigators, its lairs and their sleepers. */
+function maelAct(g: Game) {
+	if (!maelReady(g)) return
+	const f = g.mael!
+	lightNotice(g, MAEL.act, 'act')
+	g.act.stage = 2
+	f.asked = false
+	const gate = byCode(g, MAEL.gateway)!
+	for (const l of g.locs.filter((l) => l !== gate)) {
+		if (l.revealed && !l.clues && ENC[l.code]?.victory) g.victory.push(l.code)
+		for (const e of g.enemies.filter((e) => e.loc === l.id)) {
+			if (ENC[e.code]) g.encDiscard.push(e.code)
+			else leader(g).discard.push({ uid: e.uid, code: e.code })
+		}
+		g.enemies = g.enemies.filter((e) => e.loc !== l.id)
+		f.out.push(...l.hiddenKeys)
+	}
+	g.locs = [gate]
+	f.out.push(...g.keysAside.down)
+	g.keysAside.down = []
+	const rooms = shuffle([MAEL.halls, MAEL.halls, MAEL.vault, MAEL.vault, MAEL.corridors, MAEL.corridors, MAEL.corridors], rng(g))
+	const sanctums = shuffle(Object.keys(SANCTUMS), rng(g))
+	MAEL_CITY[Math.min(4, players(g))].forEach((row, y) =>
+		[...row].forEach((c, x) => {
+			if (c === 'G') (gate.x = x), (gate.y = y)
+			if (c === 'Y') addLoc(g, rooms.shift()!, x, y).flood = 1
+			if (c === 'S') addLoc(g, sanctums.shift()!, x, y).flood = 2
+			if (c === 'H') addLoc(g, MAEL.hydraLair, x, y)
+			if (c === 'D') addLoc(g, MAEL.dagonLair, x, y)
+		}),
+	)
+	say(g, 'Y’ha-nthlei: a city of alien halls under the sea.')
+	for (const c of [MAEL.hydra, MAEL.dagon]) take(g.setAside, c)
+	maelSpawn(g, MAEL.hydra, byCode(g, MAEL.hydraLair)!.id)
+	const dagon = maelSpawn(g, MAEL.dagon, byCode(g, MAEL.dagonLair)!.id)
+	if (f.flags.includes('dagon_has_awakened')) maelWake(g, dagon)
+	else notice(g, { kind: 'notice', style: 'card', title: 'Dagon', code: MAEL.dagon, text: card(MAEL.dagon).text })
+	if (g.agenda.stage < 3) notice(g, { kind: 'notice', style: 'card', title: 'Hydra', code: MAEL.hydra, text: card(MAEL.hydra).text })
+}
+function maelEnding(g: Game, res: string) {
+	const f = g.mael!
+	const log: string[] = []
+	const chain = res === 'no_resolution' ? ['no_resolution', 'R8'] : [res]
+	let bonusXp = 0
+	const hurt = (kind: 'physical' | 'mental') => { for (const i of g.invs) i[kind] += 2 }
+	if (res === 'R1') {
+		log.push('The investigators escaped Y’ha-nthlei.', '#escaped_yhanthlei')
+		g.victory.push(MAEL.dagonAwake, MAEL.hydraAwake)
+		hurt('physical')
+		const won = f.done.includes('v1')
+		chain.push(won ? 'R2' : 'R3')
+		log.push(...(won ? ['The plot of the Deep Ones was thwarted.', '#plot_of_the_deep_ones_was_thwarted'] : ['The flood has begun.', '#flood_has_begun']))
+		const harper = f.done.includes('v2')
+		if (won && harper) log.push('Agent Harper’s mission is complete.', '#agent_harpers_mission_is_complete')
+		else if (won && f.done.includes('v3')) log.push('The riches of the deep are lost forever.', '#riches_of_the_deep_are_lost_forever')
+		else if (harper) log.push('Agent Harper’s mission is complete… but at what cost?', '#agent_harpers_mission_is_complete_at_what_cost')
+		else if (f.done.includes('v3')) log.push('The riches of the deep are destroyed… but at what cost?', '#riches_of_the_deep_are_destroyed_at_what_cost')
+		if (harper || f.done.includes('v3')) {
+			chain.push(won ? (harper ? 'R4' : 'R5') : harper ? 'R6' : 'R7')
+			if (won) bonusXp = 3
+			else hurt('mental')
+		}
+	} else log.push('The Deep Ones have flooded the Earth.', '#deep_ones_have_flooded_the_earth', 'Each investigator is killed.')
+	log.push(...f.notes)
+	const last = chain[chain.length - 1]
+	g.over = { resolution: last, xp: 0, bonusXp, trauma: {}, log, chain }
+	return last
+}
+
+// ---------------------------------------------------------------- steps
+function maelStep(g: Game, s: Step) {
+	const f = g.mael!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const l = loc(g, i?.loc ?? null)
+	const there = loc(g, s.choice ?? null)
+	const gone = !i || isOut(i)
+	const lead = leader(g)
+	switch (s.k) {
+		case 'maelKeyAsk':
+			if (g.invs.length === 1) return now(g, { k: 'maelKey', choice: '0', data: s.key })
+			g.prompt = { kind: 'choose', inv: lead.idx, title: `You already have the ${s.key} key: who carries it?`, options: g.invs.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'maelKey', data: s.key }
+			return
+		case 'maelKey': {
+			const x = g.invs[Number(s.choice)]
+			take(g.keysAside.up, s.data)
+			x.keys.push(s.data)
+			return say(g, `${x.name} carries the ${s.data} key.`)
+		}
+		case 'maelGateAsk':
+			if (!maelReady(g)) return
+			g.prompt = {
+				kind: 'choose', inv: lead.idx, title: 'You are all at the Gateway with the blue, red, green and yellow keys. Enter Y’ha-nthlei?',
+				text: 'The tunnels are removed from the game, with everything still in them: enemies, clues, and any key you left behind (purple, white and black are useful in the city). You can also enter later, from the Gateway.',
+				options: [{ id: 'yes', label: 'Enter Y’ha-nthlei', code: MAEL.gateway }, { id: 'no', label: 'Not yet' }], then: 'maelGate',
+			}
+			return
+		case 'maelGate':
+			if (s.choice === 'yes') maelAct(g)
+			return
+		case 'maelLeaveAsk': {
+			if (!f.acts.length) return now(g, { k: 'maelLeave', choice: 'go' })
+			g.prompt = {
+				kind: 'choose', inv: lead.idx, title: 'One objective is done, another is still open. Escape now, or stay for it?',
+				options: [...f.acts.map((v) => ({ id: 'stay', label: `Stay: ${{ v1: 'drain the city', v2: 'recover the riches', v3: 'collapse the vault' }[v]}`, code: MAEL.city[v] })), { id: 'go', label: 'Escape Y’ha-nthlei now (→R1)', code: MAEL.gateway }], then: 'maelLeave',
+			}
+			return
+		}
+		case 'maelLeave':
+			if (s.choice !== 'go') return
+			g.steps = []
+			g.test = null
+			return later(g, { k: 'end', res: 'R1' })
+		case 'maelHarperAsk':
+			g.prompt = {
+				kind: 'choose', inv: lead.idx, title: '“I still have a job to do. Are you going to get in my way?”',
+				options: [{ id: 'v2', label: 'Help Agent Harper complete her mission', code: MAEL.city.v2 }, { id: 'v3', label: 'Defy Agent Harper', code: MAEL.city.v3 }], then: 'maelHarper',
+			}
+			return
+		case 'maelHarper': {
+			const v = s.choice as 'v2' | 'v3'
+			f.acts.push(v)
+			say(g, v === 'v2' ? 'You will help Agent Harper: recover the riches of the Deep Ones.' : 'You defy Agent Harper: collapse the vault with the riches in it.')
+			if (v === 'v3')
+				for (const x of g.invs) {
+					x.deck = x.deck.filter((c) => c.code !== ELINA.harper)
+					x.hand = x.hand.filter((c) => c.code !== ELINA.harper)
+					x.discard = x.discard.filter((c) => c.code !== ELINA.harper)
+					x.play = x.play.filter((c) => c.code !== ELINA.harper)
+				}
+			return
+		}
+		case 'maelEvade': {
+			const e = enemy(g, s.enemy)
+			if (!e) return
+			e.exhausted = true
+			e.engaged = null
+			say(g, `${nameOf(e.code)} is evaded.`)
+			return now(g, { k: 'maelEcho', enemy: e.uid, inv: s.inv })
+		}
+		// Dagon and Hydra, awake: after they are evaded or dealt damage, do the same to a copy of their Brood
+		case 'maelEcho': {
+			const e = enemy(g, s.enemy)
+			if (!e || !isAncient(e) || slumbering(e) || !lead) return
+			const at = g.enemies.filter((x) => x.code === (isDagon(e) ? MAEL.dagonBrood : MAEL.hydraBrood))
+			if (!at.length) return
+			if (at.length === 1) return now(g, { k: 'maelEchoTo', inv: s.inv ?? lead.idx, choice: String(at[0].uid), data: s.n })
+			g.prompt = { kind: 'choose', inv: s.inv ?? lead.idx, title: `${nameOf(e.code)} was ${s.n ? `dealt ${s.n} damage` : 'evaded'}: do the same to which Brood?`, options: at.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)} at ${lightName(loc(g, x.loc)!)}${x.engaged != null ? `, engaged with ${g.invs[x.engaged].name}` : ''}`, code: x.code })), then: 'maelEchoTo', data: s.n }
+			return
+		}
+		case 'maelEchoTo': {
+			const e = enemy(g, Number(s.choice))
+			if (!e) return
+			if (s.data) return now(g, { k: 'hitEnemy', inv: s.inv, enemy: e.uid, n: s.data, src: 'enc' })
+			e.exhausted = true
+			e.engaged = null
+			return say(g, `${nameOf(e.code)} is evaded too.`)
+		}
+		case 'maelVault': {
+			const e = enemy(g, Number(s.choice))
+			if (!e) return
+			e.exhausted = true
+			e.engaged = null
+			e.loc = s.data
+			f.stalled.push(e.uid)
+			return say(g, `${nameOf(e.code)} is locked in the Vault of Riches: it does not ready in the next upkeep phase.`)
+		}
+		case 'maelStrike':
+			return now(g, { k: 'hitEnemy', inv: s.inv, enemy: Number(s.choice), n: 3, src: MAEL.hydraLair })
+		case 'maelSoothed': {
+			const e = enemy(g, s.enemy)
+			if (!e || !slumbering(e) || gone) return
+			if (!e.doom || e.exhausted) {
+				if (e.doom) return now(g, { k: 'maelSoothe', choice: 'doom', data: e.uid })
+				return now(g, { k: 'maelSoothe', choice: 'exhaust', data: e.uid })
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(e.code)} settles`, options: [{ id: 'exhaust', label: `Exhaust ${nameOf(e.code)}: no doom from sleeping this round` }, { id: 'doom', label: `Remove 1 of the ${e.doom} doom` }], then: 'maelSoothe', data: e.uid }
+			return
+		}
+		case 'maelSoothe': {
+			const e = enemy(g, s.data)
+			if (!e) return
+			if (s.choice === 'doom') e.doom = Math.max(0, e.doom - 1)
+			else e.exhausted = true
+			return say(g, s.choice === 'doom' ? `1 doom is removed from ${nameOf(e.code)}.` : `${nameOf(e.code)} sleeps on (exhausted).`)
+		}
+		case 'maelStirred': {
+			const e = enemy(g, s.enemy)
+			if (e && (g.test?.by ?? 0) >= 3) maelDoom(g, e)
+			return
+		}
+		case 'maelDrain': {
+			if (gone || !there) return
+			const n = players(g)
+			if (s.data.verb === 'drain') {
+				if (gearSpend(g, s.data.arg, n, i.idx)) return
+			} else {
+				const e = enemy(g, Number(s.data.arg))
+				if (!e || e.damage < n) return
+				e.damage -= n
+				say(g, `${n} damage is removed from ${nameOf(e.code)}.`)
+			}
+			return drain(g, there)
+		}
+		case 'maelSpawnAt':
+			return void maelSpawn(g, s.data, s.choice)
+		case 'maelBrood': {
+			const e = enemy(g, s.data)
+			if (!e || gone) return
+			if (s.choice === 'doom') return maelDoom(g, e)
+			return now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+		}
+		case 'maelAgendaDoom':
+			g.agenda.doom++
+			say(g, '1 doom is placed on the agenda.')
+			return now(g, { k: 'checkDoom' })
+		case 'maelTablet':
+			if (gone || !l) return
+			if (l.flood >= floodMax(l)) return now(g, { k: 'tokenDamage', inv: i.idx, dmg: 1 })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'The tablet: you must either', options: [{ id: 'flood', label: `Increase the flood level of ${nameOf(l.code)}` }, { id: 'dmg', label: 'Take 1 damage' }], then: 'maelTabletPay' }
+			return
+		case 'maelTabletPay':
+			if (gone || !l) return
+			if (s.choice === 'flood') return void raiseFlood(g, l)
+			return now(g, { k: 'tokenDamage', inv: i.idx, dmg: 1 })
+		case 'maelDepths':
+			if (gone || !l) return
+			if (s.choice === 'flood') return void raiseFlood(g, l)
+			return now(g, { k: 'maelTollAsk', inv: i.idx, left: s.data })
+		case 'maelTollAsk': {
+			if (gone || s.left <= 0) return
+			const at = lairAssets(i)
+			if (at.length) g.prompt = { kind: 'choose', inv: i.idx, title: `Treacherous Depths: discard assets worth ${s.left} more`, options: at.map((c) => ({ id: String(c.uid), label: `${nameOf(c.code)} (cost ${assetCost(c)})`, code: c.code })), then: 'maelToll', data: s.left }
+			return
+		}
+		case 'maelToll': {
+			const c = i?.play.find((x) => x.uid === Number(s.choice))
+			if (!i || !c) return
+			say(g, `${i.name} loses ${nameOf(c.code)} to the depths.`)
+			discardInPlay(g, i, c)
+			return now(g, { k: 'maelTollAsk', inv: i.idx, left: s.data - assetCost(c) })
+		}
+		case 'maelConspiracy': {
+			if (gone) return
+			const d = distances(g, i.loc!)
+			const at = g.enemies.filter((e) => isAncient(e) && e.loc && d[e.loc] != null)
+			const near = Math.min(...at.map((e) => d[e.loc!]))
+			// the nearest one, if it is awake (a sleeper cannot attack)
+			const e = at.find((x) => d[x.loc!] === near && !slumbering(x))
+			if (!e) return now(g, { k: 'maelAgendaDoom' })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Conspiracy of Deep Ones (Peril): you must either', options: [{ id: 'doom', label: 'Place 1 doom on the current agenda (it may advance)' }, { id: 'attack', label: `${nameOf(e.code)} attacks you`, code: e.code }], then: 'maelConspire', data: e.uid }
+			return
+		}
+		case 'maelConspire':
+			if (s.choice === 'doom') return now(g, { k: 'maelAgendaDoom' })
+			return now(g, { k: 'attack', enemy: s.data, inv: s.inv, exhaust: false, force: true })
+		case 'maelLose':
+			if (gone) return
+			if (g.active === i.idx) i.actions = Math.max(0, i.actions - 1)
+			else f.lose.push(i.idx)
+			return say(g, `${i.name} loses 1 action.`)
+		// the end of the investigation phase: an investigator in a ready sleeper's lair disturbs it
+		case 'maelInvEnds':
+			for (const e of g.enemies.filter((e) => slumbering(e) && !e.exhausted)) {
+				const home = byCode(g, isDagon(e) ? MAEL.dagonLair : MAEL.hydraLair)
+				if (home && active(g).some((x) => x.loc === home.id)) maelDoom(g, e)
+			}
+			return
+		case 'maelEnemyEnds':
+			for (const uid of f.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			f.massive = []
+			return lloigorFeeds(g)
+	}
+}

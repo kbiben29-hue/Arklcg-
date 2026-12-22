@@ -114,6 +114,11 @@ import {
 	negotiationsOn,
 	criminalsInPlay,
 	LAIR,
+	MAEL,
+	maelProgress,
+	MAEL_KEYS,
+	NO_HEALTH,
+	SANCTUMS,
 	lairKnows,
 	dagonWakesAt,
 	inBag,
@@ -127,13 +132,14 @@ import { dagonStirs, LairScene } from './LairScene'
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
-import { addTrauma, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
+import { elinaEarned, truthsApply, truthsPages } from '../engine/truths'
+import { addTrauma, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
 
 type Act = (it: Intent) => void
-type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | null
+type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | { kind: 'maelstrom' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onOffer }: { onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer }: { onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -222,13 +228,13 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.reef && <SeaSwell stage={g.agenda.stage} />}
 			{g.gear && <NightRoad g={g} />}
 			{g.light && <FalconPoint g={g} />}
-			{g.lair && <LairScene g={g} />}
+			{(g.lair || g.mael) && <LairScene g={g} />}
 			{g.gear && g.gear.fog > 0 && <TownFog thick={g.gear.fog} />}
 			{isPit(g) && <SeaCave />}
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
 			{g.job && <Gangland g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -243,7 +249,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onOffer={onOffer} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -384,6 +390,22 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									Ritual <span style={{ color: '#8c8' }}>◉</span> {g.act.clues}/{3 * g.invs.length} · you {have}
 								</span>
 							)
+						) : g.mael ? (
+							g.act.stage === 1 ? (
+								<span style={{ fontSize: 13 }} title="Objective: the blue, red, green and yellow keys, and every investigator at the Gateway to Y'ha-nthlei. Then you may enter the city">
+									{MAEL_KEYS.map(({ key: k }) => (
+										<span key={k} style={{ opacity: g.invs.some((i) => !i.defeated && i.keys.includes(k)) ? 1 : 0.3 }}>
+											<KeyDot k={k} size={12} />
+										</span>
+									))}{' '}
+									· <span style={{ color: '#8c8' }}>◉</span> {have}
+								</span>
+							) : (
+								<span style={{ fontSize: 13, whiteSpace: 'nowrap' }} title="Objective: every location unflooded. Tap the marker next to the act for every objective">
+									{g.mael.acts.map((v) => `${{ v1: 'Drained', v2: 'Riches', v3: 'Hurt' }[v]} ${maelProgress(g, v).join('/')}`).join(' · ')}
+									{g.mael.acts.length < 2 && <> · <span style={{ color: '#8c8' }}>◉</span> {have}</>}
+								</span>
+							)
 						) : g.reef ? (
 							<span style={{ fontSize: 13 }} title="Objective: control the purple, white and black keys (claimed in the Unfathomable Depths of Y'ha-nthlei) → R1">
 								<span style={{ color: '#8c8' }}>◉</span> {have} ·{' '}
@@ -496,6 +518,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.gear && <GearMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.light && <LightMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.lair && <LairMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.mael && <MaelMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.job && <JobMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
@@ -687,7 +710,7 @@ function nightPick(g: Game): string[] | null {
  * A Light in the Fog: which tunnel to look into, what to flood or drain. */
 function gearPick(g: Game): string[] | null {
 	const p = g.prompt
-	if (!(g.gear || g.light || g.lair) || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
+	if (!(g.gear || g.light || g.lair || g.mael) || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
 	return p.options.map((o) => o.id)
 }
 
@@ -721,7 +744,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
 	// the Vale (its four preludes) is drawn as art tiles too, spaced wider so the residents stand beside each tile
 	const vale = isVale(g)
-	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || !!g.light || !!g.lair || gear || isPit(g)
+	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || !!g.light || !!g.lair || !!g.mael || gear || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * (vale ? 0.62 : 0.78), (area.h / rows) / ratio * 0.86)
 	const W = vertical || gear ? Math.max(fitW, V_MIN_TILE) : fitW
@@ -1010,7 +1033,7 @@ function LocTile({
 					{enemyHp(g, site) - site.damage}♥{site.exhausted ? ' · zZ' : ''}
 				</div>
 			)}
-			{(l.revealed || !!g.deep || !!g.light || !!g.lair) && l.flood > 0 && (
+			{(l.revealed || !!g.deep || !!g.light || !!g.lair || !!g.mael) && l.flood > 0 && (
 				<>
 					<div className="flood" style={{ height: l.flood === 2 ? '72%' : '36%' }} />
 					{compact && (
@@ -1287,7 +1310,7 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 				}}
 			/>
 			<div style={{ position: 'absolute', left: 2, bottom: 1, fontSize: 11, background: '#000b', padding: '0 3px', borderRadius: 2 }}>
-				{slumbering(e) ? `zZ ${g.lair?.dagon ?? 0}/${dagonWakesAt(g)}` : `${enemyHp(g, e) - e.damage}♥`}
+				{slumbering(e) ? (g.mael ? 'zZ' : `zZ ${g.lair?.dagon ?? 0}/${dagonWakesAt(g)}`) : enemyHp(g, e) === NO_HEALTH ? `${e.damage}✹` : `${enemyHp(g, e) - e.damage}♥`}
 			</div>
 			{e.doom > 0 && (
 				<div className="enemy-doom" title={`${e.doom} doom on it`}>
@@ -1615,16 +1638,16 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 			if (p.style === 'location' || p.style === 'card') {
 				const c = card(p.code!) as ReturnType<typeof card> & { flavor?: string; shroud?: number; clues?: number; cluesFixed?: boolean; fight?: number; evade?: number; hp?: number; dmg?: number; hor?: number }
 				const stat =
-					p.code === LAIR.dagon ? 'Asleep: he cannot attack or be attacked' : c.type === 'location'
+					p.code === LAIR.dagon || p.code === MAEL.dagon ? 'Asleep: he cannot attack or be attacked' : p.code === MAEL.hydra ? 'Asleep: she cannot attack or be attacked' : c.type === 'location'
 						? `Shroud ${c.shroud} · ${c.clues ?? 0} Clue${c.clues === 1 ? '' : 's'}${c.cluesFixed ? '' : ' per investigator'}`
 						: c.type === 'enemy' || c.type === 'enemy_location'
-							? `Fight ${c.fight} · Health ${c.hp}${c.type === 'enemy_location' ? '+' : ''} · Evade ${c.evade} · ${c.dmg ?? 0} damage, ${c.hor ?? 0} horror${c.type === 'enemy_location' ? ` · Shroud ${c.shroud}` : ''}`
+							? `Fight ${c.fight} · Health ${c.hp ?? '–'}${c.type === 'enemy_location' ? '+' : ''} · Evade ${c.evade} · ${c.dmg ?? 0} damage, ${c.hor ?? 0} horror${c.type === 'enemy_location' ? ` · Shroud ${c.shroud}` : ''}`
 							: ''
 				return (
 					<div className="overlay fade-in" onClick={() => act({ t: 'continue' })}>
 						<div className="duo" style={{ display: 'flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
 							<div className={'v-reveal pop' + (c.type === 'enemy' || c.type === 'enemy_location' ? ' monster' : '')} style={{ width: 560, height: 400, borderRadius: 6, overflow: 'hidden', border: '2px solid #2a2117', boxShadow: '0 10px 40px #000', position: 'relative' }}>
-								<div key={p.code} className={'creep ' + c.type + (p.code === LAIR.dagon ? ' colossus' : p.code === LAIR.awake ? ' colossus awake' : '')} style={{ position: 'absolute', inset: 0 }}>
+								<div key={p.code} className={'creep ' + c.type + (p.code === LAIR.dagon || p.code === MAEL.dagon || p.code === MAEL.hydra ? ' colossus' : p.code === LAIR.awake || p.code === MAEL.dagonAwake || p.code === MAEL.hydraAwake ? ' colossus awake' : '')} style={{ position: 'absolute', inset: 0 }}>
 									<Art code={p.code!} style={{ width: '100%', height: '100%' }} onClick={() => openZoom(p.code!)} />
 								</div>
 								<div className="title" style={{ position: 'absolute', top: 0, left: 0, right: 0, textAlign: 'center', fontSize: 30, padding: '6px 0', background: 'linear-gradient(#efe4cbee, #ddcca8dd)', color: '#2a2117' }}>
@@ -1950,7 +1973,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		code = e.code
 		info = (
 			<div>
-				{slumbering(e) ? `Asleep: ${g.lair?.dagon ?? 0} of the ${dagonWakesAt(g)} resources that wake him. He cannot be attacked, evaded or engaged` : <>Fight {enemyStat(g, e, 'fight')} · Evade {enemyStat(g, e, 'evade')} · Health {enemyHp(g, e) - e.damage}/{enemyHp(g, e)}</>}
+				{g.mael && slumbering(e) ? 'Asleep: cannot attack, engage or be harmed. If it is ready and anyone is in its lair at the end of the investigation phase, it takes 1 doom. Stand here to soothe it (Willpower 4)' : slumbering(e) ? `Asleep: ${g.lair?.dagon ?? 0} of the ${dagonWakesAt(g)} resources that wake him. He cannot be attacked, evaded or engaged` : <>Fight {enemyStat(g, e, 'fight')} · Evade {enemyStat(g, e, 'evade')} · {enemyHp(g, e) === NO_HEALTH ? `No health: ${e.damage} damage so far` : `Health ${enemyHp(g, e) - e.damage}/${enemyHp(g, e)}`}</>}
 				{g.hollow && e.code === HOLLOW.poison ? ` · ${enemyDmg(g, e)} damage (${g.hollow.growth[e.uid] ?? 0} overgrowth)` : ''}
 				{e.engaged != null ? ` · engaged with ${g.invs[e.engaged].name}` : ''}
 				{e.exhausted ? ' · exhausted' : ''}
@@ -2108,6 +2131,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				</button>,
 			)
 	}
+	if (pop.kind === 'maelstrom') return <MaelWindow g={g} close={close} />
 	if (pop.kind === 'harper') return <HarperNotebook g={g} close={close} />
 	if (pop.kind === 'abducted') return <AbductedPile g={g} close={close} />
 	if (pop.kind === 'pursuit') {
@@ -3383,7 +3407,7 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onOffer }: { onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer }: { onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} onOffer={onOffer} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
@@ -3391,7 +3415,8 @@ function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onS
 	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} onGear={onGear} />
 	if (g.gear) return <GearEnd g={g} onHome={onHome} onNew={onNew} onLight={onLight} />
 	if (g.light) return <LightEnd g={g} onHome={onHome} onNew={onNew} onLair={onLair} />
-	if (g.lair) return <LairEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.lair) return <LairEnd g={g} onHome={onHome} onNew={onNew} onTruths={onTruths} />
+	if (g.mael) return <MaelEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
@@ -4844,7 +4869,7 @@ function LairMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => vo
 
 /** The Lair of Dagon is over: what happened, then the lead investigator's answer to Oceiros Marsh (one of three), which
  * adds a token to the bag for the rest of the campaign. Saved once, when the answer is given. */
-function LairEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function LairEnd({ g, onHome, onNew, onTruths }: { g: Game; onHome: () => void; onNew: () => void; onTruths?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const [answer, setAnswer] = useState<'R2' | 'R3' | 'R4' | null>(null)
@@ -4891,7 +4916,7 @@ function LairEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 					)}
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
 						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						{!asking && 'Next in the campaign: Interlude IV, Hidden Truths — still being built.'}
+						{!asking && 'Next in the campaign: Interlude IV, Hidden Truths.'}
 					</div>
 				</div>
 				{asking && <div className="title" style={{ marginTop: 10, fontSize: 18 }}>The lead investigator must decide:</div>}
@@ -4903,10 +4928,15 @@ function LairEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 								</button>
 							))
 						: (
-								<button className="btn glow" onClick={onHome}>
+								<button className={onTruths && saved === 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
 									Title screen
 								</button>
 							)}
+					{!asking && onTruths && saved === 'yes' && (
+						<button className="btn glow" onClick={onTruths}>
+							Interlude IV: Hidden Truths →
+						</button>
+					)}
 					{saved !== 'yes' && (
 						<button className="btn" onClick={onNew}>
 							Play again
@@ -4918,3 +4948,238 @@ function LairEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 	)
 }
 
+// ---------------------------------------------------------------- Interlude IV: Hidden Truths
+/** The Innsmouth Conspiracy — Interlude IV: Hidden Truths. Read by the campaign log: the guardian (the green key), the
+ * keeper (yellow), Elina Harper back for whoever earned her, and the experience free to spend. */
+export function Truths({ onHome, onMael }: { onHome: () => void; onMael?: () => void }) {
+	// the log as it was when the interlude opened: recording it must not change the pages being read
+	const [log, setLog] = useState(loadTicLog)
+	const st = GUIDE.hidden_truths
+	const pages = log ? truthsPages(log) : []
+	const [page, setPage] = useState(0)
+	const [done, setDone] = useState(!!log?.flags.includes('hidden_truths'))
+	const [drop, setDrop] = useState<number[]>([])
+	const names = (log?.investigators ?? []).map((c) => card(c)?.name ?? c)
+	const elina = log ? elinaEarned(log, names) : []
+	const cur = pages[page]
+	const last = page === pages.length - 1
+	const found = pages.filter((p) => p.key)
+	const spend = (log?.investigators ?? []).map((_, k) => (log?.spendable?.[k] ?? 0) + (log?.xp[k] ?? 0))
+	const finish = () => {
+		const l = loadTicLog()
+		if (l && saveTicLog({ ...truthsApply(l, names, drop), updated: Date.now() })) setDone(true)
+	}
+	if (!done && needsReinforcements(log).length) return <TicReinforce onBack={onHome} onStart={() => setLog(loadTicLog())} />
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={st?.name ?? 'Hidden Truths'} sub={`${st?.header ?? 'Interlude IV'} · ${page + 1} / ${Math.max(1, pages.length)}`} w={860}>
+				{cur && cur.id !== 'end' && <div className="story" style={{ whiteSpace: 'pre-line', maxHeight: cur.key ? 270 : 330, overflowY: 'auto' }}>{strip(st?.story[cur.id]?.text)}</div>}
+				{cur?.key && (
+					<div style={{ marginTop: 10, display: 'flex', gap: 14, alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>
+						<KeyDot k={cur.key} size={30} />
+						<div style={{ textAlign: 'left' }}>
+							<div>The conspiracy deepens: <b>{cur.note}</b></div>
+							<div>You will begin Into the Maelstrom with the {cur.key} key.</div>
+						</div>
+					</div>
+				)}
+				{last && (
+					<div style={{ textAlign: 'left', fontSize: 16 }}>
+						<b>Campaign log</b>
+						{found.length ? found.map((p) => <div key={p.id}>{p.note}</div>) : <div>You found nothing that opens the way to Y’ha-nthlei: its keys must be found in the tunnels.</div>}
+						<div>Thomas Dawson returns to the collection.</div>
+						{elina.length > 0 && !done && (
+							<div style={{ marginTop: 6 }}>
+								Elina Harper may join the deck of whoever earned her (tap to leave her out):
+								<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 6 }}>
+									{elina.map((k) => (
+										<div key={k} onClick={() => setDrop(drop.includes(k) ? drop.filter((x) => x !== k) : [...drop, k])} style={{ cursor: 'pointer', textAlign: 'center', opacity: drop.includes(k) ? 0.4 : 1, outline: drop.includes(k) ? undefined : '3px solid #7a2a1a', borderRadius: 6, padding: 2 }}>
+											<CardView code="07083" w={78} />
+											<div style={{ fontSize: 13 }}>{drop.includes(k) ? `Left out (${names[k]})` : `With ${names[k]}`}</div>
+										</div>
+									))}
+								</div>
+							</div>
+						)}
+						<div style={{ marginTop: 6 }}>
+							Each investigator may now spend their experience: {names.map((n, k) => `${n} ${spend[k]}`).join(', ')}. Upgrade your decks in the deck builder before Into the Maelstrom.
+						</div>
+						{done && <div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>Saved to your Innsmouth campaign log. Next: Scenario VIII, Into the Maelstrom.</div>}
+					</div>
+				)}
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					{page > 0 && (
+						<button className="btn" onClick={() => setPage(page - 1)}>
+							Back
+						</button>
+					)}
+					{!last && log ? (
+						<button className="btn glow" onClick={() => setPage(page + 1)}>
+							Continue
+						</button>
+					) : !done ? (
+						<button className="btn glow" disabled={!log} onClick={finish}>
+							Record in the campaign log
+						</button>
+					) : (
+						<>
+							<button className={onMael ? 'btn' : 'btn glow'} onClick={onHome}>
+								Title screen
+							</button>
+							{onMael && (
+								<button className="btn glow" onClick={onMael}>
+									Scenario VIII: Into the Maelstrom →
+								</button>
+							)}
+						</>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+// ---------------------------------------------------------------- Into the Maelstrom
+const ancient = (g: Game, codes: string[]) => g.enemies.find((e) => codes.includes(e.code))
+/** Into the Maelstrom: Dagon and Hydra (asleep or awake, their doom and damage) and the four Sanctums (lit once their key
+ * is in place). Tap: the objectives, the scenario reference card. */
+function MaelMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, () => openZoom(MAEL.scenario, hardRef(g)))
+	const face = (codes: [string, string]) => {
+		const e = ancient(g, codes)
+		const awake = !!e && !slumbering(e)
+		return (
+			<div className={'face' + (awake ? ' awake' : e ? ' asleep' : '')} style={{ position: 'relative', left: 0, top: 0, flexShrink: 0 }}>
+				<Art code={codes[awake ? 1 : 0]} crop={CROP.enemy} style={{ width: '100%', height: '100%', filter: awake ? undefined : e ? 'brightness(.7)' : 'grayscale(1) brightness(.25)' }} />
+				{e && <span>{awake ? `${e.damage}✹` : 'zZ'}{e.doom ? ` ◉${e.doom}` : ''}</span>}
+			</div>
+		)
+	}
+	return (
+		<div className="frame harper-marker lair-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 6px', lineHeight: 1.15, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }} {...press} title="Dagon and Hydra: asleep (zZ) or awake (✹ damage on them), ◉ doom · the Sanctums drained by their keys. Tap: the objectives. Hold: the scenario reference card">
+			{face([MAEL.dagon, MAEL.dagonAwake])}
+			{face([MAEL.hydra, MAEL.hydraAwake])}
+			<div style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+				<div className="title" style={{ color: '#bfe0d0', fontSize: 14 }}>{g.act.stage === 1 ? 'The tunnels' : 'Sanctums'}</div>
+				<div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+					{g.act.stage === 1 ? (
+						<span className="muted">{g.keysAside.down.length} hidden</span>
+					) : (
+						Object.entries(SANCTUMS).map(([code, k]) => (
+							<span key={code} style={{ opacity: g.locs.some((l) => l.code === code && l.keys.length) ? 1 : 0.3 }}>
+								<KeyDot k={k} size={13} />
+							</span>
+						))
+					)}
+				</div>
+			</div>
+		</div>
+	)
+}
+/** Every objective in play and how far along it is, with the act cards to read, and the scenario reference card. */
+function MaelWindow({ g, close }: { g: Game; close: () => void }) {
+	const f = g.mael!
+	const cards: [string, string][] =
+		g.act.stage === 1
+			? [[MAEL.act, 'Find the four keys, gather at the Gateway']]
+			: [
+					...f.acts.map((v): [string, string] => {
+						const [a, b] = maelProgress(g, v)
+						return [MAEL.city[v], `${{ v1: 'Locations unflooded', v2: 'Hoards emptied', v3: 'Damage on Dagon and Hydra' }[v]}: ${a} of ${b}`]
+					}),
+					...f.done.map((v): [string, string] => [MAEL.city[v], 'Done']),
+				]
+	return (
+		<div className="overlay" onClick={close}>
+			<div className="frame pop" style={{ position: 'relative', padding: 18, maxWidth: '94%' }} onClick={(e) => e.stopPropagation()}>
+				<div className="title gold" style={{ fontSize: 22 }}>Into the Maelstrom</div>
+				<div className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>Tap a card to read it.</div>
+				<div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start' }}>
+					{cards.map(([code, label]) => (
+						<div key={code} style={{ textAlign: 'center', width: 190 }} onClick={() => openZoom(code)}>
+							<Art code={code} crop={CROP.act} style={{ width: 190, height: 120, borderRadius: 6, border: '1px solid #8a7a4a' }} />
+							<div className="title" style={{ fontSize: 15, marginTop: 4 }}>{card(code).name}</div>
+							<div style={{ fontSize: 14 }}>{label}</div>
+						</div>
+					))}
+					<div style={{ textAlign: 'center' }} onClick={() => openZoom(MAEL.scenario, hardRef(g))}>
+						<CardView code={MAEL.scenario} back={hardRef(g)} w={96} />
+						<div style={{ fontSize: 14 }}>Chaos tokens</div>
+					</div>
+				</div>
+				<div style={{ textAlign: 'center' }}>
+					<button className="btn" style={{ marginTop: 12 }} onClick={close}>
+						Close
+					</button>
+				</div>
+			</div>
+		</div>
+	)
+}
+/** Into the Maelstrom is over: every resolution in order, the campaign log, saved once. The flood (R8): play it again, or
+ * accept the end of the campaign. */
+function MaelEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const lost = o.resolution === 'R8'
+	const guide = GUIDE[g.scenario]
+	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const thwarted = !!o.log?.includes('#plot_of_the_deep_ones_was_thwarted')
+	const mine = (() => {
+		const log = loadTicLog()
+		if (!log || log.investigators.length !== g.invs.length || !g.invs.every((i, k) => log.investigators[k] === i.code)) return null
+		return log
+	})()
+	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>(() => (mine?.flags.includes(`mael:${g.seed}`) ? 'yes' : 'none'))
+	const canSave = !!mine && mine.step === 'into_the_maelstrom' && saved !== 'yes'
+	const record = () => mine && setSaved(saveTicLog({ ...maelApply(mine, g, g.invs.map(deckCodes)), updated: Date.now() }) ? 'yes' : 'no')
+	useEffect(() => {
+		if (canSave && !lost) record()
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [g])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={lost ? 'The Flood' : thwarted ? 'The Alignment Is Broken' : 'The Flood Has Begun'} sub={guide.name} w={860}>
+				<div style={{ maxHeight: 290, overflowY: 'auto' }}>
+					{chain.map((x) => (
+						<div key={x.id} className="story" style={{ whiteSpace: 'pre-line', marginBottom: 8 }}>{strip(x.text)}</div>
+					))}
+				</div>
+				<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+					<b>Campaign log</b>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					{!lost && <div>Experience: +{o.xp} each{o.bonusXp ? ` (${o.bonusXp} of it a bonus)` : ''}.</div>}
+					{!lost && g.invs.map((i) => (
+						<div key={i.idx}>
+							{i.name}: {i.defeated ? 'defeated' : 'escaped'}
+							{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+						</div>
+					))}
+					<div className="title" style={{ marginTop: 8, fontSize: 18 }}>{lost ? 'The investigators lose the campaign.' : thwarted ? 'The investigators win the campaign!' : chain.length > 2 ? 'The investigators win the campaign…?' : 'The Innsmouth Conspiracy ends here.'}</div>
+					<div className="muted" style={{ color: '#5c4a2c', marginTop: 4 }}>
+						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
+						{thwarted ? 'The Epilogue is still being built.' : ''}
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					{saved !== 'yes' && (
+						<button className={lost ? 'btn glow' : 'btn'} onClick={onNew}>
+							Play again
+						</button>
+					)}
+					{canSave && lost && (
+						<button className="btn" onClick={record}>
+							The campaign is lost
+						</button>
+					)}
+					<button className={lost && saved !== 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
+						Title screen
+					</button>
+				</div>
+			</Parch>
+		</div>
+	)
+}

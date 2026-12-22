@@ -28,7 +28,7 @@ const buildFirst = (code: string) => {
 	// Horror in High Gear: ArkhamDB shows one copy's scan for every Dimly Lit Road, Cliffside Road… (their numbers differ)
 	if (c?.set === 'horror_in_high_gear' && c.type === 'location') return true
 	// The Lair of Dagon: ArkhamDB's scan of agenda 2 (v. II) lies on its side
-	if (c?.set === 'the_lair_of_dagon') return true
+	if (c?.set === 'the_lair_of_dagon' || c?.set === 'into_the_maelstrom') return true
 	if (!c || (c.set !== 'traces_to_nowhere' && c.set !== 'dimensional_madness')) return false
 	return ['scenario', 'agenda', 'act', 'location', 'story'].includes(c.type) || /^730(19|20|21|53)/.test(code)
 }

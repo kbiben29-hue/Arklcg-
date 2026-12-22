@@ -178,6 +178,11 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   one, and open the way down. The hall falls away and seven tunnels surround the Entryway; find the Doorway and the
   green key. Then disrupt the ritual before your failures wake Dagon. Spend keys on doors, boons and the Y'ha-nthlei
   Statue, but every spent key makes the skulls worse. At the end, choose what to tell Oceiros Marsh.
+- **Interlude IV: Hidden Truths** and **Scenario VIII: Into the Maelstrom** (the finale; its rules are complete, its own
+  look and sounds are still to come). What you did in the campaign decides which keys you start with, who wears a diving
+  suit and whether Dagon is awake. Find the four keys in the tunnels, enter Y'ha-nthlei, and drain the city one flood
+  level at a time while Dagon and Hydra sleep, or don't. Place all seven keys to remember what really happened, and help
+  Agent Harper or defy her. All eight resolutions.
 - **Innsmouth replacements**: an investigator whose trauma reaches their health (killed) or sanity (driven insane) is
   replaced before the campaign goes on. Pick someone new and a starter or saved deck; they begin with no experience,
   no trauma and none of the old investigator's story cards.

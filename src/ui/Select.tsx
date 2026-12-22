@@ -29,6 +29,8 @@ export function Home({
 	onGear,
 	onLight,
 	onLair,
+	onTruths,
+	onMael,
 	onBeneath,
 	drowned,
 }: {
@@ -66,6 +68,8 @@ export function Home({
 	onGear?: () => void
 	onLight?: () => void
 	onLair?: () => void
+	onTruths?: () => void
+	onMael?: () => void
 	/** Interlude III, Beneath the Waves */
 	onBeneath?: () => void
 	/** The Drowned City campaign in progress: carry on (Prologue, reinforcements, the log) or read the log */
@@ -117,6 +121,16 @@ export function Home({
 				{onLair && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onLair}>
 						Innsmouth · Scenario VII: The Lair of Dagon
+					</button>
+				)}
+				{onTruths && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onTruths}>
+						Innsmouth · Interlude IV: Hidden Truths
+					</button>
+				)}
+				{onMael && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onMael}>
+						Innsmouth · Scenario VIII: Into the Maelstrom
 					</button>
 				)}
 				{onBeneath && (

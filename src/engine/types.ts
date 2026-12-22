@@ -74,6 +74,8 @@ export interface Location {
 	scrap?: number
 	/** Hemlock House: resources on the location, as seals */
 	seal?: number
+	/** Into the Maelstrom: a Sanctum drained by its key cannot be flooded again */
+	dry?: boolean
 }
 
 export interface Enemy {
@@ -112,7 +114,7 @@ export type Prompt =
 	| { kind: 'result'; inv: number }
 	| { kind: 'choose'; inv: number; title: string; text?: string; options: Option[]; then: string; data?: any; optional?: boolean }
 	| { kind: 'pickHand'; inv: number; title: string; count: number; then: string; data?: any; filter?: string; optional?: boolean }
-	| { kind: 'assign'; inv: number; damage: number; horror: number; direct: boolean; source: string; assignedDamage?: boolean; assignedHorror?: boolean; then?: Step[] }
+	| { kind: 'assign'; inv: number; damage: number; horror: number; direct: boolean; source: string; assignedDamage?: boolean; assignedHorror?: boolean; suited?: boolean; then?: Step[] }
 	| { kind: 'notice'; title: string; code?: string; back?: boolean; text?: string; story?: string; style: 'location' | 'card' | 'story' | 'phase' | 'act' | 'agenda' }
 	| { kind: 'manual'; inv: number; code: string; text: string }
 
@@ -579,6 +581,32 @@ export interface LairState {
 	/** the campaign log's flags (the intro reads mission_succeeded) */
 	flags: string[]
 }
+/** Into the Maelstrom: the city of the Deep Ones, the acts in play, what the keys have done. */
+export interface MaelState {
+	/** the act 2 cards in play: v1 (drain the city), v2 (help Agent Harper) or v3 (defy her) — and those done */
+	acts: ('v1' | 'v2' | 'v3')[]
+	done: ('v1' | 'v2' | 'v3')[]
+	/** keys out of the game: not used at setup, or left in the tunnels */
+	out: Key[]
+	/** once per game: 'sanctum:<loc>', 'vault:<loc>', 'hydra:<loc>', 'xiv' */
+	used: string[]
+	/** where each enemy was and how deep each location was when the engine last looked (see maelWatch) */
+	where: Record<number, string>
+	floods: Record<string, number>
+	/** enemies that moved by hunter and cannot attack this phase (Aquatic Abomination) */
+	held: number[]
+	/** enemies that do not ready during the next upkeep phase (Vault of Riches) */
+	stalled: number[]
+	massive: number[]
+	/** Psychic Pull: these investigators lose 1 action on their next turn */
+	lose: number[]
+	/** the way into the city was offered (again only after someone leaves the Gateway) */
+	asked: boolean
+	teachings: string[]
+	notes: string[]
+	memories: string[]
+	flags: string[]
+}
 export interface GearState {
 	/** the Road deck, top card first */
 	road: string[]
@@ -688,7 +716,7 @@ export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'the_lair_of_dagon' | 'traces_to_nowhere' | 'one_last_job'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'the_lair_of_dagon' | 'into_the_maelstrom' | 'traces_to_nowhere' | 'one_last_job'
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
 	/** One Last Job (The Drowned City, Scenario I) */
@@ -713,6 +741,8 @@ export interface Game {
 	light?: LightState
 	/** The Lair of Dagon (The Innsmouth Conspiracy, Scenario VII) */
 	lair?: LairState
+	/** Into the Maelstrom (The Innsmouth Conspiracy, Scenario VIII) */
+	mael?: MaelState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */

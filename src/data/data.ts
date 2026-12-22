@@ -151,11 +151,12 @@ for (const code of STORY_DECK) {
 }
 /** The Innsmouth Conspiracy story assets: Thomas Dawson (no ally slot in The Vanishing of Elina Harper) and Elina Harper. */
 /** … and the three relics of Devil Reef, found again in A Light in the Fog. */
-export const TIC_STORY = ['07082', '07083', '07179', '07180', '07181']
+/** … and the Diving Suit of Into the Maelstrom. */
+export const TIC_STORY = ['07082', '07083', '07179', '07180', '07181', '07338']
 for (const code of TIC_STORY) {
 	const e = T.cards[code]
 	if (!e || PCARDS[code]) continue
-	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tic', qty: 1, cost: e.cost ?? null, slot: code === '07082' ? undefined : e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tic', qty: 1, cost: e.cost ?? null, slot: code === '07082' ? undefined : e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: code === '07338' ? undefined : 1, hidden: 1, story: 'deck' }
 }
 /** Traces to Nowhere story assets: the Suspects and Witnesses (they stand at locations; nobody controls them), Aziza
  * Steer (Has a Bone to Pick: an ally once she is rescued) and the reward Aziza Steer (Hardboiled). Hidden: never in the
@@ -348,6 +349,16 @@ export function scenarioRules(scenario: string): Story[] {
 			{ title: 'Keys', text: 'Red: a gilded key of coral, inscribed “Y’ha-nthlei” (Shrine to Hydra). Black: a map of the depths beneath Devil Reef (Sunken Archives). Blue: a key with an engorged fish eye (Oceiros Marsh). Yellow: a ring of prison cell keys (the Cottage). White: a pocket telescope (Lantern Room). Purple and green lie in the Tidal Pools: the larva of a malformed fish, and a cluster of raw peridot. Take a key from a location with no clues (free).' },
 			{ title: 'The Tide', text: 'In act 3, at the end of the investigation phase, each investigator at a fully flooded location takes 3 damage or moves to the location directly below. When agenda 3 runs out the lighthouse is cut off and Oceiros returns; from then on the 4 bottommost locations flood again and again. When nothing is left to flood, everyone drowns (→R3) and the campaign is lost.' },
 			{ title: 'Getting Out', text: 'Resign at the Falcon Point Gatehouse, or in the Moon Room while it is unflooded (the Pump Room can drain it) — the diving suits are there. Your black and red keys go on the act: you will want them later. When every undefeated investigator has resigned, the act advances (→R1 if anyone left through the Moon Room, else →R2).' },
+		] as Story[]).filter((x) => !!x?.text)
+	if (scenario === 'into_the_maelstrom')
+		return ([
+			{ title: 'Investigator Setup', text: 'Each investigator begins at the Gateway to Y’ha-nthlei, with damage and horror equal to their trauma. The campaign log decides which keys you already carry: blue (you possess the key to Y’ha-nthlei), red (a map of it), green (its guardian is dispatched), yellow (the gateway recognizes you as its rightful keeper). The rest are hidden facedown in the tunnels, with some of the purple, white and black keys. Whoever brought a diving suit wears it.' },
+			{ title: 'Location Adjacency', text: 'Locations next to each other (left, right, above, below) are connected; diagonals are not. Act 1: eight Tidal Tunnels around the Gateway. Act 2: the city, bigger with more investigators.' },
+			{ title: 'Into the City', text: 'Act 1: find the blue, red, green and yellow keys (Dark Abyss and Tidal Pool hide them), and gather everyone at the Gateway. You choose when to enter: whatever is left in the tunnels then is gone, keys too. Purple, white and black are worth bringing.' },
+			{ title: 'Draining Y’ha-nthlei', text: 'The city enters play partially flooded, its four Sanctums fully. Act 2 is won when every location is unflooded. ⚡ Spend 1 clue per investigator at a Lair, as a group, or remove 1 damage per investigator from an Ancient One at your location, to lower the flood level of a location that is not a Sanctum. A Sanctum drains only by its own key and 1 clue per investigator: blue at Statues in the Deep, green at Submerged Temple, red at Syzygy Chamber, yellow at Onyx Guardians. It never floods again, and Dagon and Hydra are evaded.' },
+			{ title: 'Dagon and Hydra', text: 'Asleep, they cannot attack, engage or be harmed, but if anyone is in their lair at the end of the investigation phase while they are ready, 1 doom goes on them. ➤ Test Willpower (4) to exhaust them or remove 1 doom; fail by 3 or more and they take 1. Awake, they hunt, are Massive, retaliate, and have no health: they can be hurt but never defeated. Each Sanctum with a key on it gives them −1 fight. What you do to them happens to one of their Brood too.' },
+			{ title: 'Memories', text: 'If the Order’s ritual was disrupted, placing all seven keys on locations and going to the Lair of Dagon brings back Flashback XIV, and with it a second objective of your choosing.' },
+			{ title: 'Struggle for Air', text: 'If you begin your turn at a fully flooded location, enter an unflooded or partially flooded one before your turn ends, or take 5 direct damage. A diving suit spares you this, and takes 1 of any damage placed on you.' },
 		] as Story[]).filter((x) => !!x?.text)
 	if (scenario === 'the_lair_of_dagon')
 		return ([

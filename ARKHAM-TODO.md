@@ -30,19 +30,23 @@ list). One step per chat.
 - [x] (2026-12-21) **4. The Lair of Dagon, rules.** Scenario VII: setup from the log, the lair's locations, the Order's cultists and
   Dagon's servants, every encounter card, acts, agendas and resolutions.
 - [x] (2026-12-21) **5. The Lair of Dagon, look and sound.** Chanting, dripping stone, a slow zoom on the big monsters. Both modes.
-- [ ] **6. Interlude IV and Into the Maelstrom, rules.** First Interlude IV, Hidden Truths (the log's step after The Lair
+- [x] (2026-12-22) **6. Interlude IV and Into the Maelstrom, rules.** First Interlude IV, Hidden Truths (the log's step after The Lair
   of Dagon is `hidden_truths`; its branches are in arkham-cards-data's `campaigns/tic/hidden_truths.json`): the guardian,
   the story assets, Thomas Dawson leaves, all unspent experience becomes spendable. Then Scenario VIII, the finale: setup from the whole campaign log (memories,
   teachings, story assets, flags), Y'ha-nthlei's locations, Dagon and Hydra, every encounter card, acts, agendas,
   every resolution.
 - [ ] **7. Into the Maelstrom, look and sound, and the ending.** It is the finale: the most dramatic table in Innsmouth.
+  Until then it borrows the Lair of Dagon's caves and sounds. The Epilogue (`tic_epilogue` in tic.json; Flashback XV when
+  all 14 memories are recovered) isn't built: a win leaves the log at step `tic_epilogue`.
   The campaign's end screens and a summary of the whole campaign, then back to the title screen.
 - [ ] **8. Check Innsmouth's guesses against the real cards.** In Too Deep (Undertow's fast ability, Joe Sargent
   leaving play), Devil Reef (Waveworn Idol, Thomas Dawson's slot, event moves and the swim cost, Salt Marshes errata),
   Elina Harper (Suspects as Victory 0, who picks "any empty location"), Horror in High Gear (three or four starting
   locations, Desolate Road, Falcon Point Approach, who pays clues), A Light in the Fog (hunters and the Holding Cells,
   when Full Tide "cannot", Totality on a freshly revealed cave), The Lair of Dagon (Heralds of the Deep with a nearly full
-  bag, whether Dagon also attacks on the failure that wakes him, keys left behind when the hall is removed). "Any empty
+  bag, whether Dagon also attacks on the failure that wakes him, keys left behind when the hall is removed), Into the Maelstrom
+  (whether an enemy that spawns at Sunken Halls "enters" it, Conspiracy of Deep Ones when the nearest Ancient One sleeps,
+  the Diving Suit and direct damage, taking a placed key back). "Any empty
   location" means no enemies either: Elina Harper only checks for investigators. The full list is in CLAUDE.md "Next steps".
   *Kris: photos of the cards or guide pages in question help here.*
 - [ ] **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the

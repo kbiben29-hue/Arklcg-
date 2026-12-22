@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, Scenario VI, A Light in the Fog, and Scenario VII, The Lair of Dagon, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, Scenario VI, A Light in the Fog, Scenario VII, The Lair of Dagon, Interlude IV, Hidden Truths, and Scenario VIII, Into the Maelstrom; the Epilogue is missing) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
 Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
@@ -305,14 +305,29 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `dropTokens` (10 of a kind at most). The Statue is an InPlay with an ENC code (its two sides are two codes); Teachings of the
   Order starts in play; `give` hands keys over (only in this scenario). `lairEnding` always ends in R1 (`f.how`: act / agenda / null),
   flags `orders_ritual_was_disrupted`, `dagon_still_slumbers` / `dagon_has_awakened`, `gatekeeper_has_been_defeated`; `LairEnd` asks what
-  to tell Oceiros (`OCEIROS`: R2 elder thing, R3 tablet, R4 cultist) → `lairApply` (store.ts): xp stays unspent, step `hidden_truths`
-  (not built). `LairMarker`: spent keys, curses and blesses, Dagon. Its table is `LairScene` (ui/LairScene.tsx, `.lair-scene` in styles.css; the intro uses its hall too),
+  to tell Oceiros (`OCEIROS`: R2 elder thing, R3 tablet, R4 cultist) → `lairApply` (store.ts): xp stays unspent, step `hidden_truths`. `LairMarker`: spent keys, curses and blesses, Dagon. Its table is `LairScene` (ui/LairScene.tsx, `.lair-scene` in styles.css; the intro uses its hall too),
   one place per act: `hall` (arches, the hooded Order with candles), `caves` (stalactites, drips), `depths` (Dagon's eyes on either side of the
   map, below it in vertical mode: `dagonStirs(g)` = how far open, wider with each resource, 1 once awake). The ambience follows the act:
   `order` / `undertow` / `dagon`. Sounds `litany`, `gong`, `stone`, `slumber`, `awaken`; flashes `stir`, `wrath`; `.creep.colossus` is Dagon's
   slow zoom; `.door-glow`, `.lair-breath` on the tiles.
   Steps named `lair*` go to `lairStep`. Curse and bless tokens (`revealToken`, In Too Deep and The Lair of Dagon): each reveals another
   token, drawn without putting any back; `t.seen` lists every token of the test, and curses and blesses leave the bag.
+  Into the Maelstrom (Innsmouth Scenario VIII) is the very last section of engine.ts (`isMael(g)`, `MAEL` codes, `g.mael`; it shares the
+  helpers of A Light in the Fog and The Lair of Dagon, and `delveAbility`: give keys, Teachings, caverns, Mantle). Plain grid adjacency
+  (the guide's rule). Setup: `MAEL_KEYS` (log flag → key you start with, `maelKeyAsk` picks who), the rest facedown with enough of
+  purple/white/black to make four; `possesses_a_diving_suit:<code>` → a Diving Suit in play (`suitOf`: no struggle for air, takes 1 of any
+  damage, `p.suited`; it is in `TIC_STORY`, so never saved into a deck). `maelWatch` runs in the engine loop after every step and
+  compares with `f.where` / `f.floods`: enemies entering Sunken Halls, water rising (Syzygy Chamber), The Flood waking the sleepers, act 2's
+  objectives (`maelProgress`), and the offer to enter the city (`maelReady`, `maelGateAsk`; also the `gate` loc ability). `maelAct`
+  lays out `MAEL_CITY` by number of investigators. `SANCTUMS` = location → key; a drained one has `l.dry` (`floodMax` 0). `f.acts` /
+  `f.done`: v1 drain (`drain:`/`bleed:` abilities → `maelDrain`), v2/v3 from Flashback XIV (`xiv` → `maelHarper`); each done asks to
+  stay or leave (→ R1). Dagon and Hydra: `slumbering` covers them, awake they have `NO_HEALTH`; `maelEcho` does the same to a Brood;
+  `onyxReach` in the enemy phase. The sleepers' doom comes at the end of the investigation phase (the errata; the printed card says round).
+  `maelEnding`: chain R1 → R2|R3 → R4–R7, or [no_resolution →] R8. `maelApply` (store.ts): XP spendable, step `tic_epilogue` (the
+  plot thwarted) or `campaign_ended`. Table: `MaelMarker` (tap: `MaelWindow`, the objectives), `MaelEnd`; it borrows `LairScene`'s caves and
+  the `undertow` / `dagon` ambiences until ARKHAM-TODO step 7. Steps named `mael*` go to `maelStep`.
+  `engine/truths.ts` is Interlude IV (pure data, like beneath.ts): `truthsPages` (guardian → green key, keeper → yellow), `elinaEarned`,
+  `truthsApply` (xp → spendable, Dawson out, step `into_the_maelstrom`); `Truths` in Table.tsx, screen 'truths'.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
   data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
   `TRACES_LINKS` are the real connections (Kris read them off the symbols on the cards: 13 in Arkham, 2 in the
@@ -573,7 +588,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Interlude IV, Hidden Truths, and the rest of the campaign, reading `ark.tic` (memories, flags such as
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Into the Maelstrom's look and sound and the Epilogue, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
@@ -593,7 +608,10 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    (give keys to an investigator at your location) is only built in The Lair of Dagon. The Lair of Dagon's guesses: Heralds of the
    Deep surges if any of its curses doesn't fit in the bag; Dagon doesn't also attack on the failure that wakes him; keys on
    locations removed by act 1b are lost; doom is only counted in the mythos phase; Dawson is discarded to the deck like a player
-   card. The bot rarely leaves act 1 (tests start some games in act 2 or 3).
+   card. The bot rarely leaves act 1 (tests start some games in act 2 or 3). Into the Maelstrom's guesses: an enemy "enters" Sunken Halls
+   by moving there, not by spawning; Conspiracy of Deep Ones only offers the attack if (one of) the nearest Ancient One is awake;
+   the Diving Suit also takes 1 of direct damage; a key placed in the city can be taken back once its location has no clues (the
+   general key rule); a reinforced investigator gets no diving suit. The bot nearly always loses to the flood (tests force the endings).
 2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
    culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
    abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even

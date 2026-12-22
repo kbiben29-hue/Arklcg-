@@ -1,5 +1,5 @@
 // The Lair of Dagon: what stands behind the table, and in the intro. Three places, one per act: the Order's hall by
-// candlelight, the caves under it, and the drowned dark where Dagon sleeps.
+// candlelight, the caves under it, and the drowned dark where Dagon sleeps. Into the Maelstrom borrows the caves for now.
 import { useMemo } from 'react'
 import { dagonWakesAt, LAIR, slumbering, type Game } from '../engine/engine'
 
@@ -84,7 +84,7 @@ function Sleeper({ open }: { open: number }) {
 
 export function LairScene({ g, intro }: { g: Game; intro?: boolean }) {
 	const stirs = dagonStirs(g)
-	const place = intro || g.act.stage === 1 ? 'hall' : g.act.stage === 2 ? 'caves' : 'depths'
+	const place = g.mael ? 'caves' : intro || g.act.stage === 1 ? 'hall' : g.act.stage === 2 ? 'caves' : 'depths'
 	return (
 		<div className={`lair-scene ${place}` + (intro ? ' intro' : '')} aria-hidden>
 			<svg width="0" height="0" style={{ position: 'absolute' }}>
