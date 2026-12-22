@@ -316,7 +316,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   helpers of A Light in the Fog and The Lair of Dagon, and `delveAbility`: give keys, Teachings, caverns, Mantle). Plain grid adjacency
   (the guide's rule). Setup: `MAEL_KEYS` (log flag → key you start with, `maelKeyAsk` picks who), the rest facedown with enough of
   purple/white/black to make four; `possesses_a_diving_suit:<code>` → a Diving Suit in play (`suitOf`: no struggle for air, takes 1 of any
-  damage, `p.suited`; it is in `TIC_STORY`, so never saved into a deck). `maelWatch` runs in the engine loop after every step and
+  damage but direct damage, `p.suited`; it is in `TIC_STORY`, so never saved into a deck). `maelWatch` runs in the engine loop after every step and
   compares with `f.where` / `f.floods`: enemies entering Sunken Halls, water rising (Syzygy Chamber), The Flood waking the sleepers, act 2's
   objectives (`maelProgress`), and the offer to enter the city (`maelReady`, `maelGateAsk`; also the `gate` loc ability). `maelAct`
   lays out `MAEL_CITY` by number of investigators. `SANCTUMS` = location → key; a drained one has `l.dry` (`floodMax` 0). `f.acts` /
@@ -608,10 +608,10 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    (give keys to an investigator at your location) is only built in The Lair of Dagon. The Lair of Dagon's guesses: Heralds of the
    Deep surges if any of its curses doesn't fit in the bag; Dagon doesn't also attack on the failure that wakes him; keys on
    locations removed by act 1b are lost; doom is only counted in the mythos phase; Dawson is discarded to the deck like a player
-   card. The bot rarely leaves act 1 (tests start some games in act 2 or 3). Into the Maelstrom's guesses: an enemy "enters" Sunken Halls
-   by moving there, not by spawning; Conspiracy of Deep Ones only offers the attack if (one of) the nearest Ancient One is awake;
-   the Diving Suit also takes 1 of direct damage; a key placed in the city can be taken back once its location has no clues (the
-   general key rule); a reinforced investigator gets no diving suit. The bot nearly always loses to the flood (tests force the endings).
+   card. The bot rarely leaves act 1 (tests start some games in act 2 or 3). Into the Maelstrom, checked against the official rules:
+   direct damage never goes on the Diving Suit; a sleeper can't be chosen to attack ("must": the option has to do something); a key
+   placed in the city can be taken back once its location has no clues. No official ruling: spawning at Sunken Halls counts as entering
+   it (how players read it). A reinforced investigator gets no diving suit. The bot nearly always loses to the flood (tests force the endings).
 2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
    culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
    abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even

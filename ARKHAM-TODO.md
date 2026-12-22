@@ -44,11 +44,10 @@ list). One step per chat.
   Elina Harper (Suspects as Victory 0, who picks "any empty location"), Horror in High Gear (three or four starting
   locations, Desolate Road, Falcon Point Approach, who pays clues), A Light in the Fog (hunters and the Holding Cells,
   when Full Tide "cannot", Totality on a freshly revealed cave), The Lair of Dagon (Heralds of the Deep with a nearly full
-  bag, whether Dagon also attacks on the failure that wakes him, keys left behind when the hall is removed), Into the Maelstrom
-  (whether an enemy that spawns at Sunken Halls "enters" it, Conspiracy of Deep Ones when the nearest Ancient One sleeps,
-  the Diving Suit and direct damage, taking a placed key back). "Any empty
+  bag, whether Dagon also attacks on the failure that wakes him, keys left behind when the hall is removed). "Any empty
   location" means no enemies either: Elina Harper only checks for investigators. The full list is in CLAUDE.md "Next steps".
-  *Kris: photos of the cards or guide pages in question help here.*
+  Look these up, don't ask Kris for photos: card pictures (arkham.build), ArkhamDB's card FAQs, `rules/`, `faq/` and
+  `errata/` in arkham-cards-data, Fantasy Flight's FAQ and Arkham Grimoire PDFs. Into the Maelstrom was checked this way.
 - [ ] **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the
   decks, experience and the sounds. Fix what is small, add a step here for anything big.
 

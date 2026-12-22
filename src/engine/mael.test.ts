@@ -160,6 +160,8 @@ test('the keys of the city: the trap, the vault, the corridors, the strike', () 
 	const next = connected(g, halls.id)[0]
 	const t = settle(step(bring(edit(g, (g) => void (g.phase = 'enemy')), MAEL.abomination, next), { k: 'enemyMoves' }))
 	assert.deepEqual([en(t, MAEL.abomination)!.loc, en(t, MAEL.abomination)!.damage], [halls.id, 2])
+	// spawning there counts as entering
+	assert.equal(en(settle(draw(edit(g, (g) => void (g.act.stage = 2)), MAEL.abomination)), MAEL.abomination)!.damage, 2)
 	// it moved by hunter: it cannot attack this phase
 	assert.equal(settle(step(t, { k: 'enemyAttacksFor', inv: 0 })).invs[0].damage, 0)
 	if (at(g, MAEL.vault)) {
@@ -321,12 +323,12 @@ test('struggle for air and the Diving Suit', () => {
 	const s = wet({ flags: [`possesses_a_diving_suit:${invs(1)[0].code}`] })
 	assert.ok(suitOf(s.invs[0]))
 	assert.equal(turn(s).invs[0].damage, 0)
-	// it takes 1 of any damage placed on you, direct or not, and then it is gone from the game
+	// it takes 1 of any damage placed on you, but never direct damage, and once torn it is gone from the game
 	let g = settle(step(s, { k: 'damage', inv: 0, dmg: 3, hor: 0, direct: false }))
 	assert.deepEqual([g.invs[0].damage, suitOf(g.invs[0])!.damage], [2, 1])
 	g = settle(step(g, { k: 'damage', inv: 0, dmg: 1, hor: 0, direct: true }))
-	assert.deepEqual([g.invs[0].damage, suitOf(g.invs[0])!.damage], [2, 2])
-	g = settle(step(g, { k: 'damage', inv: 0, dmg: 2, hor: 0, direct: true }))
+	assert.deepEqual([g.invs[0].damage, suitOf(g.invs[0])!.damage], [3, 1], 'direct damage cannot be re-assigned')
+	for (let k = 0; k < 2; k++) g = settle(step(g, { k: 'damage', inv: 0, dmg: 1, hor: 0, direct: false }))
 	assert.deepEqual([g.invs[0].damage, suitOf(g.invs[0])], [3, undefined])
 	assert.ok(!g.invs[0].discard.some((c) => c.code === MAEL.suit))
 })

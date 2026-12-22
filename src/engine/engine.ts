@@ -2303,11 +2303,9 @@ function damage(g: Game, s: Step) {
 	if (isVale(g) && !isFinal(g) && !isEve(g)) return say(g, `(${actCard(g).name}: investigators cannot take damage or horror — ${i.name} takes none.)`)
 	const canSoakD = dmg > 0 && i.play.some((c) => (soakOf(c.code).hp ?? 0) > c.damage)
 	const canSoakH = hor > 0 && i.play.some((c) => (soakOf(c.code).san ?? 0) > c.horror)
-	const suit = dmg > 0 ? suitOf(i) : undefined
 	if (s.direct || (!canSoakD && !canSoakH)) {
-		// Diving Suit: 1 of the damage that would be placed on you goes on it
-		if (suit) suitTakes(g, i)
-		i.damage += dmg - (suit ? 1 : 0)
+		// (direct damage cannot be re-assigned, not even to a Diving Suit)
+		i.damage += dmg
 		i.horror += hor
 		weaknessDamage(g, i, dmg, hor)
 		if (dmg || hor) say(g, `${i.name} takes ${[dmg && `${dmg} damage`, hor && `${hor} horror`].filter(Boolean).join(' and ')}${s.src ? ` (${s.src})` : ''}.`)
@@ -2315,14 +2313,6 @@ function damage(g: Game, s: Step) {
 		return
 	}
 	g.prompt = { kind: 'assign', inv: i.idx, damage: dmg, horror: hor, direct: false, source: s.src ?? '' }
-}
-function suitTakes(g: Game, i: Investigator) {
-	const c = suitOf(i)!
-	c.damage++
-	say(g, `${i.name}'s Diving Suit takes 1 of the damage.`)
-	if (c.damage < (soakOf(c.code).hp ?? 0)) return
-	say(g, 'The Diving Suit is torn apart.')
-	discardInPlay(g, i, c)
 }
 function weaknessDamage(g: Game, i: Investigator, dmg: number, hor: number) {
 	if (dmg && i.threat.some((t) => card(t.code).name === 'Hypochondria')) {
@@ -19503,7 +19493,7 @@ function setupMael(g: Game, s: Setup) {
 	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
 	later(g, { k: 'revealLoc', loc: gate.id }, { k: 'phase', p: 'investigation' })
 }
-/** Diving Suit: you ignore the agenda's struggle for air, and it takes 1 of any damage placed on you. */
+/** Diving Suit: you ignore the agenda's struggle for air, and it takes 1 of any damage placed on you (not direct damage). */
 export const suitOf = (i: Investigator) => i.play.find((c) => c.code === MAEL.suit)
 
 /** After every step: what the locations and acts notice — enemies entering Sunken Halls, water rising anywhere (Syzygy
@@ -19516,7 +19506,8 @@ function maelWatch(g: Game): boolean {
 		if (!e.loc) continue
 		where[e.uid] = e.loc
 		const l = loc(g, e.loc)
-		if (f.where[e.uid] && f.where[e.uid] !== e.loc && l?.code === MAEL.halls && l.keys.includes('black')) {
+		// moving there or spawning there: both enter the location
+		if (f.where[e.uid] !== e.loc && l?.code === MAEL.halls && l.keys.includes('black')) {
 			say(g, `The black key's trap closes on ${nameOf(e.code)}.`)
 			out.push({ k: 'hitEnemy', inv: leader(g)?.idx ?? 0, enemy: e.uid, n: 2, src: MAEL.halls })
 		}
