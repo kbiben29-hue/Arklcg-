@@ -241,7 +241,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   purple/white/black → `reef.actKeys`). `reefMoveCost`: no move action aboard; Ocean → Ocean costs 3. Struggle for air
   in `turnStart` also when `floodFor` is 2. `REEF_CLAIM` / `claim` (both keys at the location, clues per investigator
   as a group) → `reefFlashback` (IX–XI, `REEF_FB`: memory + relic in `reef.relics`; a relic follows its key —
-  `holdsRelic`: Headdress +1 in `skillValue`, Mantle loc ability, Idol `idolWakes` = +1 action on your own turn only).
+  `holdsRelic`: Headdress +1 in `skillValue`, Mantle loc ability, Idol `idolWakes`).
   `reefCheckAct` (all three keys held → R1). `reefAgenda`: 1 → The Terror (`terrorV1` +3/inv health, victory 1, or
   `terrorV2`, `terrorSurvives`) at the vessel; 2 → `reef.tide` → R1. `reefHunters` (the Terror never enters a Cave),
   `reefAfterEngage` (Predator steals a clue/key — `predatorLoot` on defeat/evade; Hunting Deep One), Lloigor (aloof
@@ -303,7 +303,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   and Stone Barriers (an exhausted barrier lets you out; it readies in upkeep). Dagon is one Enemy whose code turns from `LAIR.dagon` to
   `LAIR.awake`; `slumbering(e)`, `f.dagon` = resources, `lairFailed` = what a failed test sets off where you stand. `addTokens`/
   `dropTokens` (10 of a kind at most). The Statue is an InPlay with an ENC code (its two sides are two codes); Teachings of the
-  Order starts in play; `give` hands keys over (only in this scenario). `lairEnding` always ends in R1 (`f.how`: act / agenda / null),
+  Order starts in play; `give` hands keys over (`giveKeys`). `lairEnding` always ends in R1 (`f.how`: act / agenda / null),
   flags `orders_ritual_was_disrupted`, `dagon_still_slumbers` / `dagon_has_awakened`, `gatekeeper_has_been_defeated`; `LairEnd` asks what
   to tell Oceiros (`OCEIROS`: R2 elder thing, R3 tablet, R4 cultist) → `lairApply` (store.ts): xp stays unspent, step `hidden_truths`. `LairMarker`: spent keys, curses and blesses, Dagon. Its table is `LairScene` (ui/LairScene.tsx, `.lair-scene` in styles.css; the intro uses its hall too),
   one place per act: `hall` (arches, the hooded Order with candles), `caves` (stalactites, drips), `depths` (Dagon's eyes on either side of the
@@ -597,27 +597,28 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 8, checking the guesses below. The log, `ark.tic`, has (memories, flags such as
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 9, playing Innsmouth through. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
-   added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
-   Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
-   the Waveworn Idol's extra action outside your own turn; Thomas Dawson takes no ally slot; card moves (events) don't pay
-   the Ocean swim cost;
-   Salt Marshes uses the errata'd "increase its flood level" (the printed card says fully flooded); the bot drowns or is
-   overrun early (tests force keys, claims and the act). Elina Harper's
-   guesses to check against the real cards: Suspects count as Victory 0 (the act needs the kidnapper in the victory
-   display); Priest/Initiate "any empty location" is chosen by the lead investigator. Horror in High Gear's guesses: three
-   locations at setup (the guide's text; its diagram shows four); Desolate Road spends nothing if you can't pay in full;
-   Falcon Point Approach is never removed from the road; whose clues pay is automatic (driver first); an enemy with two equal
-   ways to hunt takes the first; a card's "move" effect on foot also costs the agenda's 2 actions. The bot rarely wins (tests
-   force the drive to Falcon Point). A Light in the Fog's guesses: hunters ignore investigators in the Holding Cells (they can't
-   get in); Full Tide "cannot" only when nothing at all can flood; Totality looks at the flood level before the entered cave is
-   revealed; the elder thing's "nearest" may be an aloof enemy already at your location (then nothing moves); a Hatchling's lost
-   action outside your turn comes off your next one; the Waveworn Idol only works on your own turn. The key-passing action
-   (give keys to an investigator at your location) is only built in The Lair of Dagon. The Lair of Dagon's guesses: Heralds of the
-   Deep surges if any of its curses doesn't fit in the bag; Dagon doesn't also attack on the failure that wakes him; keys on
-   locations removed by act 1b are lost; doom is only counted in the mythos phase; Dawson is discarded to the deck like a player
-   card. The bot rarely leaves act 1 (tests start some games in act 2 or 3). Into the Maelstrom, checked against the official rules:
+   added/removed tokens, trauma, XP, `spendable`). Checked against the cards, the guide, the
+   rules and the FAQ (step 8, December 2026). All scenarios: an empty location has no enemies and no investigators (`emptyLocs`), and
+   whoever draws the enemy picks it; `giveKeys` (➤ give keys to an investigator at your location) is the campaign guide's own rule, so
+   it is in every scenario with keys; an action lost in the enemy phase, or once your turn is over, costs nothing (`loseAction`,
+   `turnOver`), one lost in the mythos phase comes off the turn ahead. The Waveworn Idol outside your turn: `idolWakes` →
+   `idolAsk` → `idolAct` → `actOutOfTurn` puts the waiting steps and test in `g.outOfTurn` and gives 1 action with the ordinary
+   'turn' prompt; `backToTurn` (in `run`) restores them when it is spent or skipped. Reuse it for any "immediately take an action as if
+   it were your turn". `assetSlots(g, code)`: Thomas Dawson takes the ally slot except where an agenda says he doesn't (Elina
+   Harper; The Lair of Dagon when he returns). In Too Deep: Undertow's ⚡ was already built; Joe Sargent is removed from the game when he leaves play.
+   Devil Reef: the 2 actions for swimming are an additional cost, so card moves and the Mantle pay them too (`swims`), and a card
+   can't move you out of the vessel; Salt Marshes' printed card does say "increase its flood level". Elina Harper: Suspects are printed
+   Victory 0. Horror in High Gear: three locations at setup (the fourth in the diagram is the first one's Road X). A Light in the
+   Fog: the nearest investigator counts even when the way is blocked, so hunters come for a captive and wait outside the bars; Totality
+   does not trigger at a cave that floods only on being revealed; the nearest enemy may already be with you, and then nothing moves.
+   The Lair of Dagon: keys on locations removed by act 1b are lost (tokens leave with their card); doom is only counted in the
+   mythos phase.
+   No official ruling, our reading: Full Tide "cannot" only when nothing at all can flood; Heralds of the Deep surges once if any of
+   its curses doesn't fit; Dagon doesn't also attack on the failure that wakes him; Desolate Road takes nothing if you can't pay in
+   full. Shortcuts: whose clues pay on the road is automatic (driver first); ties between hunted investigators go to the lead.
+   Into the Maelstrom, checked against the official rules:
    direct damage never goes on the Diving Suit; a sleeper can't be chosen to attack ("must": the option has to do something); a key
    placed in the city can be taken back once its location has no clues. No official ruling: spawning at Sunken Halls counts as entering
    it (how players read it). A reinforced investigator gets no diving suit. The bot nearly always loses to the flood (tests force the endings).

@@ -38,15 +38,11 @@ list). One step per chat.
 - [x] (2026-12-22) **7. Into the Maelstrom, look and sound, and the ending.** The whirlpool about the Gateway, the drowned city with Hydra
   and Dagon's eyes, the sun and moon closing as the agenda advances, its own ambiences and effects. The Epilogue
   (Flashback XV when all 14 memories are recovered), a summary of the whole campaign for every ending, then the title screen.
-- [ ] **8. Check Innsmouth's guesses against the real cards.** In Too Deep (Undertow's fast ability, Joe Sargent
-  leaving play), Devil Reef (Waveworn Idol, Thomas Dawson's slot, event moves and the swim cost, Salt Marshes errata),
-  Elina Harper (Suspects as Victory 0, who picks "any empty location"), Horror in High Gear (three or four starting
-  locations, Desolate Road, Falcon Point Approach, who pays clues), A Light in the Fog (hunters and the Holding Cells,
-  when Full Tide "cannot", Totality on a freshly revealed cave), The Lair of Dagon (Heralds of the Deep with a nearly full
-  bag, whether Dagon also attacks on the failure that wakes him, keys left behind when the hall is removed). "Any empty
-  location" means no enemies either: Elina Harper only checks for investigators. The full list is in CLAUDE.md "Next steps".
-  Look these up, don't ask Kris for photos: card pictures (arkham.build), ArkhamDB's card FAQs, `rules/`, `faq/` and
-  `errata/` in arkham-cards-data, Fantasy Flight's FAQ and Arkham Grimoire PDFs. Into the Maelstrom was checked this way.
+- [x] (2026-12-22) **8. Check Innsmouth's guesses against the real cards.** Looked up on the card pictures, in the campaign guide, the
+  rules and the FAQ. Corrected: the Waveworn Idol outside your own turn, giving keys away in every scenario that has them, Thomas
+  Dawson's ally slot in Devil Reef, card moves and the swim cost, Joe Sargent leaving play, "any empty location" in Elina Harper,
+  hunters and the Holding Cells, a Hatchling's lost action after your turn. The rulings, and the few points nobody has ruled on,
+  are in CLAUDE.md "Next steps".
 - [ ] **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the
   decks, experience and the sounds. Fix what is small, add a step here for anything big.
 

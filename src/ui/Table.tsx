@@ -8,6 +8,7 @@ import {
 	actCard,
 	actClues,
 	agendaCard,
+	assetSlots,
 	canAdvanceAct,
 	captive,
 	LIGHT,
@@ -124,7 +125,6 @@ import {
 	inBag,
 	slumbering,
 } from '../engine/engine'
-import { slotsOf } from '../engine/cards'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
@@ -541,7 +541,7 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 	const c = PCARDS[me.code]
 	const slots = ['hand', 'hand', 'arcane', 'accessory', 'body', 'ally']
 	const used: Record<string, InPlay[]> = {}
-	for (const x of me.play) for (const s of slotsOf(x.code)) (used[s] ??= []).push(x)
+	for (const x of me.play) for (const s of assetSlots(g, x.code)) (used[s] ??= []).push(x)
 	const slotCards: (InPlay | null)[] = []
 	const counter: Record<string, number> = {}
 	for (const s of slots) {
@@ -655,7 +655,7 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 				))}
 				{me.actions > 3 && g.active === me.idx && <div className="gold">+{me.actions - 3}</div>}
 				<div className="muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 6 }}>
-					{me.defeated ? 'Defeated' : me.resigned ? 'Escaped' : g.active === me.idx ? 'Your turn' : me.turnDone && g.phase === 'investigation' ? 'Done' : ''}
+					{me.defeated ? 'Defeated' : me.resigned ? 'Escaped' : g.active === me.idx ? (g.outOfTurn ? 'Idol: 1 act' : 'Your turn') : me.turnDone && g.phase === 'investigation' ? 'Done' : ''}
 				</div>
 			</div>
 		</>
@@ -681,7 +681,7 @@ function ActionBar({ g, me, myTurn, act }: { g: Game; me: Investigator; myTurn: 
 			<B label="Draw" ok={can} onClick={() => act({ t: 'draw' })} />
 			<B label="Resource" ok={can} onClick={() => act({ t: 'resource' })} />
 			<button className={'btn ' + (myTurn && me.actions === 0 ? 'glow' : '')} style={{ gridColumn: '1 / 3', fontSize: 16 }} disabled={!myTurn} onClick={() => act({ t: 'endTurn' })}>
-				End Turn
+				{myTurn && g.outOfTurn ? 'Skip action' : 'End Turn'}
 			</button>
 		</div>
 	)

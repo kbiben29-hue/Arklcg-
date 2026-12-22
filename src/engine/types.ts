@@ -778,6 +778,8 @@ export interface Game {
 	prompt: Prompt | null
 	notices: Prompt[]
 	test: SkillTest | null
+	/** an action taken outside your turn (Waveworn Idol): what waits until it is spent */
+	outOfTurn?: { inv: number; active: number | null; actions: number; steps: Step[]; test: SkillTest | null }
 	log: string[]
 	flashbacks: number[]
 	memories: string[]

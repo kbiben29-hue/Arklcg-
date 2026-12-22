@@ -670,3 +670,51 @@ test('a game saved in the middle (JSON) loads and plays to the same end', () => 
 test('every card of the scenario has a script', () => {
 	for (const c of Object.values(ENC).filter((c) => c.set === 'a_light_in_the_fog' && c.type === 'treachery')) assert.ok(Object.values(LIGHT).includes(c.code as never), c.name)
 })
+
+test('hunters come for the nearest investigator, even a captive: they wait outside the bars', () => {
+	let g = mk({ players: 2 })
+	g = edit(g, (g) => {
+		// a small stretch of the depths: two Grottos, the cells, and an investigator far away at the Gatehouse
+		const cells = structuredClone(at(g, LIGHT.gatehouse))
+		const mkLoc = (code: string, x: number, y: number) => ({ ...structuredClone(cells), id: `T${code}`, code, x, y, revealed: true, clues: 0, keys: [], hiddenKeys: [] })
+		g.locs.push(mkLoc(LIGHT.upper, 3, 2), mkLoc(LIGHT.cells, 4.2, 3))
+		g.invs[0].loc = `T${LIGHT.cells}`
+		g.light!.captured = [0]
+		g.invs[1].loc = at(g, LIGHT.gatehouse).id
+		g.enemies = [{ uid: 9001, code: LIGHT.oceiros, damage: 0, doom: 0, exhausted: false, engaged: null, loc: `T${LIGHT.upper}`, keys: [] }]
+		g.phase = 'enemy'
+		g.active = null
+		g.steps = []
+	})
+	const after = step(g, { k: 'enemyMoves' })
+	assert.equal(oce(after)!.loc, `T${LIGHT.upper}`, 'the captive is nearest and out of reach')
+	const free = step(edit(g, (g) => { g.invs[0].defeated = true; g.light!.captured = [] }), { k: 'enemyMoves' })
+	assert.notEqual(oce(free)!.loc, `T${LIGHT.upper}`, 'with no captive it hunts the other investigator')
+})
+test('a Hatchling in the enemy phase has no action left to take from you; in the mythos phase it takes one of your next turn’s', () => {
+	const g = edit(mk(), (g) => {
+		g.enemies = [{ uid: 9002, code: LIGHT.hatchling, damage: 0, doom: 0, exhausted: false, engaged: 0, loc: g.invs[0].loc, keys: [] }]
+		g.active = null
+		g.steps = []
+	})
+	const lose = (phase: 'enemy' | 'mythos') => pickId(step(edit(g, (g) => void (g.phase = phase)), { k: 'lightHatchAsk', inv: 0, enemy: 9002 }), 'lose')
+	assert.deepEqual(lose('enemy').light!.lose, [])
+	assert.deepEqual(lose('mythos').light!.lose, [0])
+})
+test('the Waveworn Idol answers rising water in the mythos phase', () => {
+	let g = edit(mk(), (g) => {
+		g.invs[0].play.push({ uid: 9003, code: REEF.idol, owner: 0, exhausted: false, damage: 0, horror: 0, uses: 0, useKind: '', doom: 0, clues: 0 })
+		at(g, LIGHT.gatehouse).flood = 0
+		g.invs[0].loc = at(g, LIGHT.gatehouse).id
+		g.phase = 'mythos'
+		g.active = null
+		g.steps = []
+	})
+	g = step(g, { k: 'lightRise', inv: 0 })
+	assert.ok(g.prompt?.kind === 'choose' && g.prompt.then === 'idolAct')
+	g = pickId(g, 'act')
+	assert.ok(g.prompt?.kind === 'turn' && g.invs[0].actions === 1)
+	assert.ok(g.invs[0].play.find((c) => c.uid === 9003)!.exhausted)
+	g = apply(g, { t: 'resource' })
+	assert.equal(g.outOfTurn, undefined)
+})

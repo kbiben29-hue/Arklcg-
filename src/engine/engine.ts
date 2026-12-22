@@ -559,6 +559,13 @@ function run(g: Game) {
 		if (g.mael && maelWatch(g)) continue
 		const s = g.steps.shift()
 		if (!s) {
+			// the Waveworn Idol's action outside your turn: back to where the game was once it is spent
+			if (g.outOfTurn) {
+				const i = g.invs[g.outOfTurn.inv]
+				if (isOut(i) || i.actions < 1) backToTurn(g)
+				else g.prompt = { kind: 'turn', inv: i.idx }
+				continue
+			}
 			// nothing to do: give the active investigator their turn back
 			if (g.phase === 'investigation' && g.active == null) {
 				now(g, { k: 'nextTurn' })
@@ -849,7 +856,7 @@ function rotate(g: Game) {
 }
 
 function nextTurn(g: Game) {
-	if (g.over) return
+	if (g.over || g.outOfTurn) return
 	const left = rotate(g).filter((i) => !i.turnDone)
 	if (!left.length) return later(g, { k: 'phase', p: 'enemy' })
 	if (left.length === 1) return now(g, { k: 'turnStart', inv: left[0].idx })
@@ -887,7 +894,34 @@ function turnStart(g: Game, i: Investigator) {
 	if (i.gasping) say(g, `${i.name} begins the turn at a fully flooded location and struggles for air!`)
 }
 
+/** "Immediately take an action as if it were your turn", outside your turn: the rest of the game waits until it is spent. */
+function actOutOfTurn(g: Game, i: Investigator) {
+	g.outOfTurn = { inv: i.idx, active: g.active, actions: i.actions, steps: g.steps, test: g.test }
+	g.steps = []
+	g.test = null
+	g.active = i.idx
+	i.actions = 1
+}
+function backToTurn(g: Game) {
+	const o = g.outOfTurn!
+	g.outOfTurn = undefined
+	g.invs[o.inv].actions = o.actions
+	g.active = o.active != null && !isOut(g.invs[o.active]) ? o.active : null
+	g.steps = o.steps
+	g.test = o.test
+}
+/** Lose 1 action. Outside your turn it comes off the turn still ahead of you this round; once that turn is over the round's
+ * actions are gone already, and new ones only come in the next upkeep, so there is nothing left to lose. */
+export const turnOver = (g: Game, i: Investigator) => g.active !== i.idx && (g.phase === 'enemy' || (g.phase === 'investigation' && i.turnDone))
+function loseAction(g: Game, i: Investigator, ahead: number[]) {
+	if (turnOver(g, i)) return say(g, `${i.name}'s turn is over: there is no action left to lose.`)
+	if (g.active === i.idx) i.actions = Math.max(0, i.actions - 1)
+	else ahead.push(i.idx)
+	say(g, `${i.name} loses 1 action.`)
+}
+
 function endTurn(g: Game, i: Investigator) {
+	if (g.outOfTurn) return void (i.actions = 0)
 	if (i.turnDone) return
 	i.turnDone = true
 	g.active = null
@@ -1225,6 +1259,8 @@ function takeKeys(g: Game, i: Investigator, l: Location) {
 }
 
 /** Flashback abilities on locations, the Altar, the Sealed Exit and Underwater Cavern. */
+/** The campaign guide's rule for keys: as an action, give any number of your keys to another investigator at your location. */
+const giveKeys = (g: Game, i: Investigator, l: Location) => (i.keys.length && active(g).some((x) => x !== i && x.loc === l.id) ? [{ what: 'give', label: 'Give keys to another investigator here', action: true }] : [])
 export function locAbilities(g: Game, i: Investigator): { what: string; label: string; action: boolean; code?: string; cost?: number }[] {
 	const l = loc(g, i.loc)
 	if (!l || !l.revealed) return []
@@ -1236,16 +1272,17 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isNight(g)) return nightLocAbilities(g, i, l)
 	if (isHeath(g)) return heathLocAbilities(g, i, l)
 	if (isElina(g)) return elinaLocAbilities(g, i, l)
-	if (isDeep(g)) return deepLocAbilities(g, i, l)
-	if (isReef(g)) return reefLocAbilities(g, i, l)
+	if (isDeep(g)) return [...deepLocAbilities(g, i, l), ...giveKeys(g, i, l)]
+	if (isReef(g)) return [...reefLocAbilities(g, i, l), ...giveKeys(g, i, l)]
 	if (isGear(g)) return gearLocAbilities(g, i, l)
-	if (isLight(g)) return lightLocAbilities(g, i, l)
+	if (isLight(g)) return [...lightLocAbilities(g, i, l), ...giveKeys(g, i, l)]
 	if (isLair(g)) return lairLocAbilities(g, i, l)
 	if (isMael(g)) return maelLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	if (isJob(g)) return jobLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
+	out.push(...giveKeys(g, i, l))
 	const fb: Record<string, [number, Key]> = { [PIT.bonePit]: [2, 'yellow'], [PIT.fishGraveyard]: [3, 'red'], [PIT.idol]: [4, 'purple'] }
 	const f = fb[l.code]
 	if (f && l.clues === 0 && i.keys.includes(f[1]) && !g.flashbacks.includes(f[0])) out.push({ what: 'flashback', label: `Read Flashback ${'I'.repeat(f[0]).replace('IIII', 'IV')}`, action: false })
@@ -1574,7 +1611,9 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			return
 		case 'endTurn':
 			g.prompt = null
-			later(g, { k: 'endTurn', inv: i.idx })
+			// an action outside your turn, not taken after all
+			if (g.outOfTurn) i.actions = 0
+			else later(g, { k: 'endTurn', inv: i.idx })
 			return
 	}
 	return false
@@ -1705,7 +1744,18 @@ function choice(g: Game, s: Step) {
 			if (d.eff.k === 'evade') now(g, evadeStep(g, i!, e, d.eff.bonus, d.eff.skill ?? 'a'))
 			return
 		}
+		case 'idolAsk':
+			if (!i || !idolOf(g, i) || g.outOfTurn) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: `The Waveworn Idol stirs: ${i.name} may take 1 action now, as if it were their turn`, options: [{ id: 'act', label: 'Exhaust it: take 1 action now', code: REEF.idol }], then: 'idolAct', optional: true }
+			return
+		case 'idolAct':
+			if (s.choice !== 'act' || !i || !idolOf(g, i)) return
+			idolSpent(g, i)
+			say(g, `The Waveworn Idol stirs in ${i.name}'s hands: they act out of turn.`)
+			return actOutOfTurn(g, i)
 		case 'pickMove':
+			// Devil Reef: swimming from one Ocean location to another costs 2 more actions, by card or not
+			if (g.reef && reefMoveCost(g, i!, s.choice) === 3) i!.actions = Math.max(0, i!.actions - 2)
 			if (g.gear) i!.actions = Math.max(0, i!.actions - 2)
 			return moveTo(g, i!, s.choice)
 		case 'hitEnemy':
@@ -1831,6 +1881,7 @@ function choice(g: Game, s: Step) {
 
 function locAbility(g: Game, i: Investigator, what: string) {
 	const l = loc(g, i.loc)!
+	if (what === 'give') return delveAbility(g, i, l, 'give')
 	if (isEve(g)) return eveLocAbility(g, i, l, what)
 	if (isVale(g)) return valeLocAbility(g, i, l, what)
 	if (isRock(g)) return rockLocAbility(g, i, l, what)
@@ -2468,13 +2519,20 @@ function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
 	// Diving Suit: when it leaves play, it is out of the game
 	if (c.code === MAEL.suit) return
+	// Joe Sargent: the same
+	if (c.code === DEEP.joe) return say(g, 'Joe Sargent drives off without you: he is removed from the game.')
 	i.discard.push({ uid: c.uid, code: c.code })
 	if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
 }
 
+/** The slots an asset takes. Thomas Dawson takes up the ally slot, as his card says, unless the agenda that brings him in says
+ * otherwise: in The Vanishing of Elina Harper, and in The Lair of Dagon when he returns. */
+export function assetSlots(g: Game, code: string): string[] {
+	if (code === ELINA.dawson) return g.elina || (g.lair && !g.lair.dawsonAlly) ? [] : ['ally']
+	return slotsOf(code)
+}
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
-	// The Lair of Dagon: when he comes in with you, Thomas Dawson takes up the ally slot (his card says so)
-	const slots = (code: string) => (g.lair?.dawsonAlly && code === ELINA.dawson ? ['ally'] : slotsOf(code))
+	const slots = (code: string) => assetSlots(g, code)
 	for (const slot of new Set(slots(played.code))) {
 		const used = i.play.flatMap((x) => slots(x.code)).filter((s) => s === slot).length
 		if (used <= (SLOT_LIMIT[slot] ?? 1)) continue
@@ -2562,8 +2620,9 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			return
 		}
 		case 'move': {
-			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id) && lightOpen(g, i, id))
-			if (!opts.length) return
+			if (g.reef && aboard(g, i)) return say(g, `${i.name} is in the Fishing Vessel and cannot move on their own.`)
+			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id) && lightOpen(g, i, id) && swims(g, i, id))
+			if (!opts.length) return g.reef ? say(g, `${i.name} needs 2 actions to swim from here.`) : undefined
 			// Horror in High Gear: no moving on your own in a car; on foot the agenda's 2 actions are part of the cost
 			if (g.gear) {
 				if (carOf(g, i)) return say(g, `${i.name} is in a car and cannot move on their own.`)
@@ -11143,14 +11202,14 @@ function wingedSoak(g: Game, en: Enemy, n: number, src?: string) {
 function elinaEnemyDrawn(g: Game, i: Investigator, code: string) {
 	// Priest / Initiate of Dagon — Spawn: any empty location
 	if (code === ELINA.priest || code === ELINA.initiate) {
-		const empty = g.locs.filter((l) => !active(g).some((x) => x.loc === l.id))
+		const empty = emptyLocs(g)
 		if (!empty.length) {
 			g.encDiscard.push(code)
 			return say(g, `${nameOf(code)} finds nowhere to lurk and is discarded.`)
 		}
 		if (empty.length === 1) return void elinaSpawn(g, code, empty[0].id)
 		g.prompt = {
-			kind: 'choose', inv: g.lead, title: `${nameOf(code)} spawns at any empty location: choose one`,
+			kind: 'choose', inv: i.idx, title: `${nameOf(code)} spawns at any empty location: choose one`,
 			options: empty.map((l) => ({ id: l.id, label: l.revealed ? nameOf(l.code) : ((card(l.code) as { backName?: string }).backName ?? nameOf(l.code)), code: l.code, back: !l.revealed })),
 			then: 'elinaSpawnAt', data: code,
 		}
@@ -15322,6 +15381,9 @@ export function reefMoveCost(g: Game, i: Investigator, to: string): number | nul
 	return isOcean(l) && isOcean(t) ? 3 : 1
 }
 
+/** Can a card's move go there? The agenda's 2 actions for swimming between Ocean locations are an additional cost of it. */
+const swims = (g: Game, i: Investigator, to: string) => !g.reef || reefMoveCost(g, i, to) === 1 || (reefMoveCost(g, i, to) === 3 && i.actions >= 2)
+
 function setupReef(g: Game, s: Setup) {
 	const memories = [...(s.tic?.memories ?? [])]
 	const flags = s.tic?.flags ?? []
@@ -15503,7 +15565,7 @@ export function reefLocAbilities(g: Game, i: Investigator, l: Location): ReefAb[
 	if (l.code === REEF.bootB && i.keys.includes('black') && !r.used.includes('boot-b')) out.push({ what: 'bootB', label: 'You control the black key: gain 5 resources', action: true })
 	if (l.code === PIT.underwaterCavern && g.locs.some((x) => x.id !== l.id && x.flood > 0 && x.revealed && isCave(x)) && !inIt) out.push({ what: 'cavern', label: 'Swim to a flooded cave', action: true })
 	// Awakened Mantle: exhaust it to move to a connecting flooded location
-	if (holdsRelic(g, i, 'white') && !r.used.includes('mantle@round') && floodFor(g, i) > 0 && connected(g, l.id).some((x) => loc(g, x)!.flood > 0)) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
+	if (holdsRelic(g, i, 'white') && !r.used.includes('mantle@round') && floodFor(g, i) > 0 && connected(g, l.id).some((x) => loc(g, x)!.flood > 0 && swims(g, i, x))) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
 	return out
 }
 /** Can this investigator get into the vessel now? */
@@ -15584,7 +15646,7 @@ function reefLocAbility(g: Game, i: Investigator, l: Location, what: string) {
 			return
 		}
 		case 'mantle': {
-			const opts = connected(g, l.id).filter((x) => loc(g, x)!.flood > 0)
+			const opts = connected(g, l.id).filter((x) => loc(g, x)!.flood > 0 && swims(g, i, x))
 			r.used.push('mantle@round')
 			g.prompt = { kind: 'choose', inv: i.idx, title: 'Awakened Mantle: move to a connecting flooded location', options: opts.map((id) => ({ id, label: reefName(g, id), code: loc(g, id)!.code, back: !loc(g, id)!.revealed })), then: 'pickMove' }
 			return
@@ -15718,16 +15780,32 @@ function terrorSurvives(g: Game, e: Enemy) {
 	say(g, 'The Terror of Devil Reef sinks beneath the waves, wounded — it will not rise again this round.')
 	return true
 }
-/** Waveworn Idol: after your location's flood level changes or a Deep One spawns there, you may take an action now
- * (automated during your own turn: +1 action). */
+/** Waveworn Idol: after your location's flood level changes or a Deep One spawns there, exhaust it to take an action right
+ * away, as if it were your turn. On your own turn that is +1 action; at any other time you are asked. In Devil Reef it lies on
+ * the purple key; later it is an asset in play. */
+function idolOf(g: Game, i: Investigator): boolean {
+	if (isOut(i)) return false
+	if (g.reef) return holdsRelic(g, i, 'purple') && !g.reef.used.includes('idol@round')
+	return i.play.some((c) => c.code === REEF.idol && !c.exhausted)
+}
+function idolSpent(g: Game, i: Investigator) {
+	if (g.reef) return void g.reef.used.push('idol@round')
+	const c = i.play.find((c) => c.code === REEF.idol && !c.exhausted)
+	if (c) c.exhausted = true
+}
 function idolWakes(g: Game, l: Location | undefined) {
-	const r = g.reef
-	if (!r || !l || r.used.includes('idol@round')) return
-	const i = active(g).find((x) => holdsRelic(g, x, 'purple') && x.loc === l.id)
-	if (!i || g.active !== i.idx || g.phase !== 'investigation') return
-	r.used.push('idol@round')
-	i.actions++
-	say(g, `The Waveworn Idol stirs in ${i.name}'s hands: they may take an extra action.`)
+	const i = l && active(g).find((x) => x.loc === l.id && idolOf(g, x))
+	if (!i) return
+	if (g.active === i.idx && g.phase === 'investigation') {
+		idolSpent(g, i)
+		i.actions++
+		return say(g, `The Waveworn Idol stirs in ${i.name}'s hands: they may take an extra action.`)
+	}
+	if (g.steps.some((s) => s.k === 'idolAsk')) return
+	// what a newly engaged enemy is forced to do comes before a reaction
+	let n = 0
+	while (g.steps[n]?.k === 'afterEngage') n++
+	g.steps.splice(n, 0, { k: 'idolAsk', inv: i.idx })
 }
 /** Lloigor, at the end of the enemy phase: each investigator at its location or a connecting one discards a random card. */
 function reefEnemyEnds(g: Game) {
@@ -16000,9 +16078,7 @@ function reefStep(g: Game, s: Step) {
 		}
 		case 'reefLoseAction':
 			if (!i) return
-			if (g.active === i.idx) i.actions = Math.max(0, i.actions - 1)
-			else r.lose.push(i.idx)
-			return say(g, `${i.name} loses 1 action.`)
+			return loseAction(g, i, r.lose)
 		case 'reefDragged':
 			if (!i) return
 			return now(g, testStep(g, i, s.choice as Skill, 3, 'treachery', 'Dragged Under', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: s.data }] }))
@@ -17746,16 +17822,8 @@ function lightEntered(g: Game, i: Investigator, l: Location) {
 	if (l.flood > 0) for (const t of i.threat) if (t.code === LIGHT.totality) later(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Totality' })
 	if (g.act.stage === 2 && l.code === LIGHT.upper) lightPath(g)
 }
-/** Waveworn Idol in play: after your location's flood level changes or a Deep One spawns there, exhaust it for an action
- * (automated during your own turn). */
-function lightIdol(g: Game, id: string | null) {
-	const i = active(g).find((x) => x.idx === g.active && x.loc === id)
-	const c = i?.play.find((x) => x.code === REEF.idol && !x.exhausted)
-	if (!i || !c || g.phase !== 'investigation') return
-	c.exhausted = true
-	i.actions++
-	say(g, `The Waveworn Idol stirs: ${i.name} may take an extra action.`)
-}
+/** A Light in the Fog, The Lair of Dagon and Into the Maelstrom: the Waveworn Idol, by location id. */
+const lightIdol = (g: Game, id: string | null) => idolWakes(g, loc(g, id) ?? undefined)
 function drain(g: Game, l: Location) {
 	if (!l.flood) return
 	l.flood = (l.flood - 1) as 0 | 1
@@ -17895,17 +17963,8 @@ function lightStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
 	}
 	return v
 }
-/** Distances for enemies: they cannot enter the Holding Cells. */
-function lightDistances(g: Game, from: string) {
-	const d: Record<string, number> = { [from]: 0 }
-	const q = [from]
-	while (q.length) {
-		const cur = q.shift()!
-		for (const n of connected(g, cur)) if (d[n] == null && loc(g, n)!.code !== LIGHT.cells) (d[n] = d[cur] + 1), q.push(n)
-	}
-	return d
-}
-/** One step toward a location (next to the Holding Cells: to the nearest Grotto, for a captive cannot be reached). */
+/** One step toward a location, along the shortest path. Nothing can enter the Holding Cells: an enemy whose way leads only
+ * through their bars stays where it is. */
 function stepToward(g: Game, e: Enemy, goal: string): boolean {
 	if (!e.loc || e.loc === goal) return false
 	const back = distances(g, goal)
@@ -17920,7 +17979,8 @@ function lightHunters(g: Game) {
 	const f = g.light!
 	const hunt = (e: Enemy) => {
 		if (e.engaged != null || e.exhausted || !e.loc || g.over) return false
-		const d = lightDistances(g, e.loc)
+		// the nearest investigator counts even behind bars ("even if one or more of those connections are blocked")
+		const d = distances(g, e.loc)
 		const to = active(g).filter((i) => i.loc && d[i.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!] || Number(b.idx === g.lead) - Number(a.idx === g.lead))[0]
 		if (!to || !d[to.loc!] || !stepToward(g, e, to.loc!)) return false
 		say(g, `${nameOf(e.code)} hunts toward ${to.name}.`)
@@ -18315,13 +18375,11 @@ function lightStep(g: Game, s: Step) {
 			return
 		case 'lightHatchAsk':
 			if (!i || isOut(i) || !enemy(g, s.enemy)) return
-			g.prompt = { kind: 'choose', inv: i.idx, title: 'Deep One Hatchling: lose 1 action, or it attacks you', options: [{ id: 'lose', label: g.active === i.idx ? 'Lose 1 action' : 'Lose 1 action on your next turn' }, { id: 'hit', label: 'It attacks you (1 horror)', code: LIGHT.hatchling }], then: 'lightHatch', data: s.enemy }
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Deep One Hatchling: lose 1 action, or it attacks you', options: [{ id: 'lose', label: g.active === i.idx ? 'Lose 1 action' : turnOver(g, i) ? 'Lose 1 action (your turn is over: you have none left to lose)' : 'Lose 1 action on your next turn' }, { id: 'hit', label: 'It attacks you (1 horror)', code: LIGHT.hatchling }], then: 'lightHatch', data: s.enemy }
 			return
 		case 'lightHatch':
 			if (s.choice === 'hit') return now(g, { k: 'attack', enemy: s.data, inv: i!.idx, exhaust: false, force: true })
-			if (g.active === i!.idx) i!.actions = Math.max(0, i!.actions - 1)
-			else f.lose.push(i!.idx)
-			return say(g, `${i!.name} loses 1 action.`)
+			return loseAction(g, i!, f.lose)
 		case 'lightLure':
 			if (!i || isOut(i)) return
 			return lure(g, i, (e) => (s.only === 'any' || !e.exhausted) && (s.only !== 'deep' || hasTrait(e.code, 'deep one')))
@@ -18652,7 +18710,7 @@ function lairLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typ
 		if (!cursed && inBag(g, 'curse')) out.push({ what: 'purify', label: 'Y’ha-nthlei Statue: exhaust it to replace 2 curse tokens in the bag with bless tokens', action: false, code: st.code })
 	}
 	if (st?.code === LAIR.statue && crests(i).length) out.push({ what: 'turn', label: 'Spend the blue, white, red or yellow key: ready the Y’ha-nthlei Statue and flip it to its Blessed side', action: true, code: LAIR.blessed })
-	if (i.keys.length && active(g).some((x) => x !== i && x.loc === l.id)) out.push({ what: 'give', label: 'Give keys to another investigator here', action: true })
+	out.push(...giveKeys(g, i, l))
 	if (i.play.some((c) => c.code === DEEP.teachings && !c.exhausted) && TEACHINGS.some((t) => !f.teachings.includes(t.id))) out.push({ what: 'teachings', label: 'Teachings of the Order: exhaust it for an effect not yet chosen this campaign', action: false, code: DEEP.teachings })
 	if (i.play.some((c) => c.code === REEF.mantle && !c.exhausted) && l.flood > 0 && flooded(g, i, l).length) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
 	if (l.code === LAIR.entryway) out.push({ what: 'resign', label: 'Resign: you’ve had enough of this place', action: true })
@@ -19216,6 +19274,7 @@ function lairStep(g: Game, s: Step) {
 			const x = g.invs[Number(to)]
 			const keys = what === 'all' ? [...i.keys] : [what as Key]
 			for (const k of keys) (take(i.keys, k), x.keys.push(k))
+			// Devil Reef: a relic goes with its key
 			return say(g, `${i.name} gives ${x.name} the ${keys.join(', ')} key${keys.length > 1 ? 's' : ''}.`)
 		}
 		case 'lairTeachings': {
@@ -19592,7 +19651,7 @@ function maelLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typ
 		for (const e of wounded(g, i)) out.push({ what: `bleed:${e.uid}`, label: `Drain the city: remove ${n} damage from ${nameOf(e.code)} to lower a flood level`, action: false, code: MAEL.city.v1 })
 	}
 	if (l.code === PIT.underwaterCavern && caverns(g, i, l).length) out.push({ what: 'cavern', label: 'Swim to a flooded cave', action: true })
-	if (i.keys.length && active(g).some((x) => x !== i && x.loc === l.id)) out.push({ what: 'give', label: 'Give keys to another investigator here', action: true })
+	out.push(...giveKeys(g, i, l))
 	if (i.play.some((c) => c.code === DEEP.teachings && !c.exhausted) && TEACHINGS.some((t) => !f.teachings.includes(t.id))) out.push({ what: 'teachings', label: 'Teachings of the Order: exhaust it for an effect not yet chosen this campaign', action: false, code: DEEP.teachings })
 	if (i.play.some((c) => c.code === REEF.mantle && !c.exhausted) && l.flood > 0 && flooded(g, i, l).length) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
 	return out
@@ -20108,9 +20167,7 @@ function maelStep(g: Game, s: Step) {
 			return now(g, { k: 'attack', enemy: s.data, inv: s.inv, exhaust: false, force: true })
 		case 'maelLose':
 			if (gone) return
-			if (g.active === i.idx) i.actions = Math.max(0, i.actions - 1)
-			else f.lose.push(i.idx)
-			return say(g, `${i.name} loses 1 action.`)
+			return loseAction(g, i, f.lose)
 		// the end of the investigation phase: an investigator in a ready sleeper's lair disturbs it
 		case 'maelInvEnds':
 			for (const e of g.enemies.filter((e) => slumbering(e) && !e.exhausted)) {

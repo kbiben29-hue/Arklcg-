@@ -9,6 +9,7 @@ import {
 	aboard,
 	agendaCard,
 	apply,
+	assetSlots,
 	connected,
 	enemyHp,
 	floodFor,
@@ -507,4 +508,82 @@ test('the bot plays whole games to the end (1–4 players)', () => {
 			assert.ok(g.over, `${players} players, seed ${seed}: the game ends (${n} moves, round ${g.round})`)
 			assert.equal(g.over!.resolution, 'R1')
 		}
+})
+
+/** Give investigator k the purple key and the Waveworn Idol on it. */
+function withIdol(g: Game, k = 0): Game {
+	g = structuredClone(g)
+	g.invs[k].keys.push('purple')
+	g.reef!.relics.push('purple')
+	return g
+}
+test('the Waveworn Idol outside your turn: 1 action now, then the game goes on where it was', () => {
+	let g = withIdol(land(mk({ players: 2 }), REEF.salt))
+	g.phase = 'mythos'
+	g.active = null
+	g.invs[0].actions = 3
+	const cards = g.invs[0].hand.length
+	const res = g.invs[1].resources
+	g.prompt = null
+	g.steps = [{ k: 'idolAsk', inv: 0 } as Step, { k: 'gain', inv: 1, n: 1 } as Step]
+	g = apply(g, { t: 'tool', inv: 0, what: 'action', delta: 0 })
+	assert.equal(g.prompt?.kind, 'choose')
+	g = apply(g, { t: 'choose', id: 'act' })
+	assert.equal(g.prompt?.kind, 'turn')
+	assert.equal(g.invs[0].actions, 1)
+	assert.equal(g.invs[1].resources, res, 'the rest waits')
+	assert.equal(JSON.stringify(apply(JSON.parse(JSON.stringify(g)), { t: 'draw' })), JSON.stringify(apply(g, { t: 'draw' })), 'can be saved in between')
+	g = apply(g, { t: 'draw' })
+	assert.equal(g.invs[0].hand.length, cards + 1)
+	assert.equal(g.outOfTurn, undefined)
+	assert.equal(g.invs[0].actions, 3, 'it does not count toward your actions')
+	assert.equal(g.invs[1].resources, res + 1)
+	assert.equal(g.phase, 'mythos')
+	assert.ok(g.reef!.used.includes('idol@round'))
+})
+test('the Waveworn Idol can be left alone, or its action skipped', () => {
+	const g0 = withIdol(land(mk(), REEF.salt))
+	g0.phase = 'enemy'
+	g0.active = null
+	const ask = step(g0, { k: 'idolAsk', inv: 0 } as Step)
+	assert.equal(ask.prompt?.kind, 'choose')
+	const no = apply(ask, { t: 'choose', id: 'skip' })
+	assert.ok(!no.reef!.used.includes('idol@round'))
+	const yes = apply(apply(ask, { t: 'choose', id: 'act' }), { t: 'endTurn' })
+	assert.equal(yes.outOfTurn, undefined)
+	assert.equal(yes.invs[0].turnDone, g0.invs[0].turnDone, 'no turn was ended')
+})
+test('a card that moves you between Ocean locations also costs the 2 actions', () => {
+	const g = structuredClone(put(land(mk(), REEF.salt), ''))
+	const salt = at(g, REEF.salt)
+	const churn = at(g, REEF.churning)
+	g.invs[0].loc = salt.id
+	g.invs[0].actions = 1
+	const move = { k: 'eff', inv: 0, eff: { k: 'move' }, src: '01088' } as never as Step
+	const poor = step(g, move)
+	const p1 = poor.prompt
+	assert.ok(p1?.kind !== 'choose' || !p1.options.some((o) => o.id === churn.id), 'not with 1 action')
+	g.invs[0].actions = 2
+	let rich = step(g, move)
+	assert.ok(rich.prompt?.kind === 'choose' && rich.prompt.options.some((o) => o.id === churn.id))
+	rich = settle(apply(rich, { t: 'choose', id: churn.id }))
+	assert.equal(rich.invs[0].loc, churn.id)
+	assert.equal(rich.invs[0].actions, 0)
+	const boat = structuredClone(g)
+	boat.reef!.aboard = [0]
+	assert.notEqual(step(boat, move).prompt?.kind, 'choose', 'not on your own in the vessel')
+})
+test('Thomas Dawson takes the ally slot here; keys (and the relic on them) can be handed over', () => {
+	let g = withIdol(land(mk({ players: 2 }), REEF.salt))
+	assert.deepEqual(assetSlots(g, '07082'), ['ally'])
+	g = put(g, at(g, REEF.salt).id, 1)
+	g.active = 0
+	g.phase = 'investigation'
+	g.invs[0].actions = 2
+	g.prompt = { kind: 'turn', inv: 0 }
+	g = settle(apply(g, { t: 'loc', loc: at(g, REEF.salt).id, what: 'give' }))
+	assert.equal(g.prompt?.kind, 'choose')
+	g = settle(apply(g, { t: 'choose', id: '1:purple' }))
+	assert.deepEqual([g.invs[0].keys, g.invs[1].keys], [[], ['purple']])
+	assert.equal(g.invs[0].actions, 1)
 })

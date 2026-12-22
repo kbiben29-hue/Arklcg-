@@ -573,3 +573,19 @@ test('Innsmouth Look: -1 intellect and -1 sanity while it is in your threat area
 	g.invs[0].threat.push({ uid: 972, code: ELINA.look, owner: 0, exhausted: false, damage: 0, horror: 0, uses: 0, useKind: '', doom: 0, clues: 0, enc: true })
 	assert.equal(skillValue(g, g.invs[0], 'i'), before - 1)
 })
+
+test('Priest and Initiate of Dagon: an empty location has no enemies either, and whoever draws the card chooses', () => {
+	const g = structuredClone(fresh({ players: 2 }))
+	g.notices = []
+	g.phase = 'mythos'
+	g.steps = [{ k: 'revealEnc', inv: 1, code: ELINA.initiate }]
+	const busy = g.locs.find((l) => !g.invs.some((i) => i.loc === l.id))!
+	g.enemies = [{ uid: 9001, code: ELINA.initiate, damage: 0, doom: 0, exhausted: false, engaged: null, loc: busy.id, keys: [] }]
+	g.prompt = null
+	let x = apply(g, { t: 'tool', inv: 0, what: 'action', delta: 0 })
+	for (let n = 0; x.prompt?.kind === 'notice' && n < 10; n++) x = apply(x, { t: 'continue' })
+	assert.ok(x.prompt?.kind === 'choose')
+	assert.equal(x.prompt.inv, 1)
+	assert.ok(!x.prompt.options.some((o) => o.id === busy.id))
+	assert.ok(!x.prompt.options.some((o) => x.invs.some((i) => i.loc === o.id)))
+})

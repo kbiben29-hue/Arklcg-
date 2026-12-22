@@ -280,3 +280,20 @@ test('the bot plays whole games to the end (1–4 players)', () => {
 			assert.equal(g.over!.resolution, 'R1')
 		}
 })
+
+test('Joe Sargent leaves the game when he leaves play; Undertow can be fought off by discarding a card', () => {
+	let g = structuredClone(mk())
+	g.invs[0].play.push({ uid: 9001, code: DEEP.joe, owner: 0, exhausted: false, damage: 0, horror: 0, uses: 3, useKind: 'tickets', doom: 0, clues: 0 })
+	const gone = apply(g, { t: 'toolCard', inv: 0, uid: 9001, what: 'discard' } as never)
+	assert.ok(!gone.invs[0].play.some((c) => c.code === DEEP.joe))
+	assert.ok(!gone.invs[0].discard.some((c) => c.code === DEEP.joe), 'not into your discard pile')
+	g.invs[0].threat.push({ uid: 9002, code: '07091' } as never)
+	const hand = g.invs[0].hand.length
+	const actions = g.invs[0].actions
+	g = apply(g, { t: 'threat', uid: 9002 } as never)
+	assert.equal(g.prompt?.kind, 'pickHand')
+	g = apply(g, { t: 'pickHand', uids: [g.invs[0].hand[0].uid] })
+	assert.equal(g.invs[0].hand.length, hand - 1)
+	assert.equal(g.invs[0].actions, actions, 'no action spent')
+	assert.ok(g.prompt?.kind === 'choose' && g.prompt.then === 'undertowTest')
+})
