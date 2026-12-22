@@ -1,5 +1,5 @@
 // The Lair of Dagon: what stands behind the table, and in the intro. Three places, one per act: the Order's hall by
-// candlelight, the caves under it, and the drowned dark where Dagon sleeps. Into the Maelstrom borrows the caves for now.
+// candlelight, the caves under it, and the drowned dark where Dagon sleeps. Into the Maelstrom (MaelScene.tsx) shares the caves and the eyes.
 import { useMemo } from 'react'
 import { dagonWakesAt, LAIR, slumbering, type Game } from '../engine/engine'
 
@@ -44,7 +44,7 @@ function Hall() {
 	)
 }
 
-function Caves() {
+export function Caves() {
 	const drops = useMemo(() => [11, 23, 34, 68, 79, 91], [])
 	return (
 		<>
@@ -61,46 +61,61 @@ function Caves() {
 	)
 }
 
-/** Something too big to see all of. Only the eyes show, one on either side of the map. */
-function Sleeper({ open }: { open: number }) {
-	const eye = (k: string) => (
-		<svg className={'eye ' + k} viewBox="-160 -90 320 180">
+/** One eye of something too big to see all of: `open` from 0 (asleep) to 1. */
+export function Eye({ side, open, fill = 'dagon-eye', slit = 11 }: { side: 'l' | 'r'; open: number; fill?: string; slit?: number }) {
+	return (
+		<svg className={'eye ' + side} viewBox="-160 -90 320 180">
 			<g className="lid" style={{ transform: `scaleY(${0.035 + open * 0.965})` }}>
-				<path fill="url(#dagon-eye)" d="M-150 14C-90-62 60-78 150-10 80 66-70 74-150 14Z" />
-				<ellipse cx="4" cy="-2" rx="11" ry="56" fill="#020604" />
+				<path fill={`url(#${fill})`} d="M-150 14C-90-62 60-78 150-10 80 66-70 74-150 14Z" />
+				<ellipse cx="4" cy="-2" rx={slit} ry="56" fill="#020604" />
 			</g>
 			<path className="brow" d="M-156 6C-92-74 62-92 156-20" />
 			<path className="brow low" d="M-140 34C-70 88 70 80 140 14" />
 		</svg>
 	)
+}
+/** What the scenes' pictures are painted with. */
+export function SceneDefs() {
+	return (
+		<svg width="0" height="0" style={{ position: 'absolute' }}>
+			<defs>
+				<radialGradient id="candle-halo">
+					<stop offset="0" stopColor="#ffd890" stopOpacity=".75" />
+					<stop offset=".35" stopColor="#ffb050" stopOpacity=".34" />
+					<stop offset="1" stopColor="#ff9030" stopOpacity="0" />
+				</radialGradient>
+				<radialGradient id="dagon-eye">
+					<stop offset="0" stopColor="#f4ffb0" />
+					<stop offset=".35" stopColor="#b8d83c" />
+					<stop offset="1" stopColor="#1c4a28" />
+				</radialGradient>
+				<radialGradient id="hydra-eye">
+					<stop offset="0" stopColor="#fff0c8" />
+					<stop offset=".35" stopColor="#ff9a4a" />
+					<stop offset="1" stopColor="#5a1430" />
+				</radialGradient>
+			</defs>
+		</svg>
+	)
+}
+
+/** Only the eyes show, one on either side of the map. */
+function Sleeper({ open }: { open: number }) {
 	return (
 		<div className={'sleeper' + (open >= 1 ? ' awake' : '')}>
 			<div className="deep-glow" />
-			{eye('l')}
-			{eye('r')}
+			<Eye side="l" open={open} />
+			<Eye side="r" open={open} />
 		</div>
 	)
 }
 
 export function LairScene({ g, intro }: { g: Game; intro?: boolean }) {
 	const stirs = dagonStirs(g)
-	const place = g.mael ? 'caves' : intro || g.act.stage === 1 ? 'hall' : g.act.stage === 2 ? 'caves' : 'depths'
+	const place = intro || g.act.stage === 1 ? 'hall' : g.act.stage === 2 ? 'caves' : 'depths'
 	return (
 		<div className={`lair-scene ${place}` + (intro ? ' intro' : '')} aria-hidden>
-			<svg width="0" height="0" style={{ position: 'absolute' }}>
-				<defs>
-					<radialGradient id="candle-halo">
-						<stop offset="0" stopColor="#ffd890" stopOpacity=".75" />
-						<stop offset=".35" stopColor="#ffb050" stopOpacity=".34" />
-						<stop offset="1" stopColor="#ff9030" stopOpacity="0" />
-					</radialGradient>
-					<radialGradient id="dagon-eye">
-						<stop offset="0" stopColor="#f4ffb0" />
-						<stop offset=".35" stopColor="#b8d83c" />
-						<stop offset="1" stopColor="#1c4a28" />
-					</radialGradient>
-				</defs>
-			</svg>
+			<SceneDefs />
 			{place === 'hall' && <Hall />}
 			{place !== 'hall' && <Caves />}
 			{place === 'depths' && stirs != null && <Sleeper open={stirs} />}

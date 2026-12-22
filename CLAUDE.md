@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, Scenario VI, A Light in the Fog, Scenario VII, The Lair of Dagon, Interlude IV, Hidden Truths, and Scenario VIII, Into the Maelstrom; the Epilogue is missing) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, Scenario VI, A Light in the Fog, Scenario VII, The Lair of Dagon, Interlude IV, Hidden Truths, Scenario VIII, Into the Maelstrom, and the Epilogue) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
 Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
@@ -324,8 +324,17 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   stay or leave (→ R1). Dagon and Hydra: `slumbering` covers them, awake they have `NO_HEALTH`; `maelEcho` does the same to a Brood;
   `onyxReach` in the enemy phase. The sleepers' doom comes at the end of the investigation phase (the errata; the printed card says round).
   `maelEnding`: chain R1 → R2|R3 → R4–R7, or [no_resolution →] R8. `maelApply` (store.ts): XP spendable, step `tic_epilogue` (the
-  plot thwarted) or `campaign_ended`. Table: `MaelMarker` (tap: `MaelWindow`, the objectives), `MaelEnd`; it borrows `LairScene`'s caves and
-  the `undertow` / `dagon` ambiences until ARKHAM-TODO step 7. Steps named `mael*` go to `maelStep`.
+  plot thwarted) or `campaign_ended`. Table: `MaelMarker` (tap: `MaelWindow`, the objectives), `MaelEnd`; behind it `MaelScene`
+  (ui/MaelScene.tsx, `.mael-scene`; it shares `Caves`, `Eye` and `SceneDefs` with LairScene.tsx): `tunnels` (the `Vortex` about the Gateway) or
+  `yhanthlei` (the skyline, swimmers), `.flood` at agenda 3. `Alignment` = the sun and moon by agenda stage, `broken` once act v1 is done;
+  `ancientStirs(g, who)` = how far open Hydra's (left) and Dagon's (right) eyes are: doom widens them, damage narrows them; the water
+  stands at `drowned(g)`. `.gate-glow`, `.key-glow` (a Sanctum with its key), `.lair-breath.hydra` on the tiles. Ambiences `maelstrom` / `yhanthlei` /
+  `cataclysm` (agenda 3); sounds `whirl`, `choir`, `gurgle`, `hydraSleeps`, `hydraWakes`, `drowned` (the campaign is lost); flashes `eclipse`, `drain`. Steps named `mael*` go to `maelStep`.
+  `engine/epilogue.ts` is the Epilogue (pure data): `MEMORIES` (the 14 the guide checks, the engine's very words), `epiloguePages`,
+  `epilogueApply` (step `tic_epilogue` → `campaign_ended`), and the summary: `outcomeOf` (won / cost / flood / drowned), `chapters` (a line per
+  scenario, from the log's flags), `fateOf`. `TicEpilogue` (ui/Epilogue.tsx, screen 'ticEpilogue') shows it over `Homeward` (the drive home; the
+  sea chart for Flashback XV); a log already at `campaign_ended` opens at the summary ("Your last campaign" on the home card). Leaving it
+  puts the finished table away (`endTic` in App.tsx).
   `engine/truths.ts` is Interlude IV (pure data, like beneath.ts): `truthsPages` (guardian → green key, keeper → yellow), `elinaEarned`,
   `truthsApply` (xp → spendable, Dawson out, step `into_the_maelstrom`); `Truths` in Table.tsx, screen 'truths'.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
@@ -588,7 +597,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Into the Maelstrom's look and sound and the Epilogue, reading `ark.tic` (memories, flags such as
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 8, checking the guesses below. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:

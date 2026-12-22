@@ -35,10 +35,9 @@ list). One step per chat.
   the story assets, Thomas Dawson leaves, all unspent experience becomes spendable. Then Scenario VIII, the finale: setup from the whole campaign log (memories,
   teachings, story assets, flags), Y'ha-nthlei's locations, Dagon and Hydra, every encounter card, acts, agendas,
   every resolution.
-- [ ] **7. Into the Maelstrom, look and sound, and the ending.** It is the finale: the most dramatic table in Innsmouth.
-  Until then it borrows the Lair of Dagon's caves and sounds. The Epilogue (`tic_epilogue` in tic.json; Flashback XV when
-  all 14 memories are recovered) isn't built: a win leaves the log at step `tic_epilogue`.
-  The campaign's end screens and a summary of the whole campaign, then back to the title screen.
+- [x] (2026-12-22) **7. Into the Maelstrom, look and sound, and the ending.** The whirlpool about the Gateway, the drowned city with Hydra
+  and Dagon's eyes, the sun and moon closing as the agenda advances, its own ambiences and effects. The Epilogue
+  (Flashback XV when all 14 memories are recovered), a summary of the whole campaign for every ending, then the title screen.
 - [ ] **8. Check Innsmouth's guesses against the real cards.** In Too Deep (Undertow's fast ability, Joe Sargent
   leaving play), Devil Reef (Waveworn Idol, Thomas Dawson's slot, event moves and the swim cost, Salt Marshes errata),
   Elina Harper (Suspects as Victory 0, who picks "any empty location"), Horror in High Gear (three or four starting

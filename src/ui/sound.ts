@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | 'gangland' | 'lighthouse' | 'grotto' | 'order' | 'undertow' | 'dagon' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | 'gangland' | 'lighthouse' | 'grotto' | 'order' | 'undertow' | 'dagon' | 'maelstrom' | 'yhanthlei' | 'cataclysm' | 'homeward' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -1147,6 +1147,50 @@ const SFX = {
 		noise(c, o, { t: s + 1.4, a: 0.7, hold: 0.6, rel: 2.6, peak: 0.6, brown: true, type: 'lowpass', f: 240, to: 1000 })
 		for (let i = 0; i < 9; i++) noise(c, out(c, 0.5, 0.5, rnd(-0.8, 0.8)), { t: s + rnd(0.6, 3.2), a: 0.002, rel: 0.18, peak: 0.5, brown: true, f: rnd(200, 600), q: 1.4 })
 	},
+	/** the maelstrom: a mass of water going round you, ear to ear, with the drain howling in the middle of it */
+	whirl(c: AudioContext, t: number, vol = 1) {
+		for (let i = 0; i < 6; i++) noise(c, out(c, 0.6 * vol, 0.4, Math.sin((i * Math.PI) / 2.5) * 0.9), { t: t + i * 0.42, a: 0.32, hold: 0.06, rel: 0.55, peak: 0.55, brown: true, f: 300 + i * 90, to: 620 + i * 60, q: 1.2 })
+		const o = out(c, 0.4 * vol, 0.7)
+		tone(c, o, { f: 92, to: 58, type: 'sawtooth', t, a: 0.9, hold: 0.8, rel: 1.4, peak: 0.22, lp: 240, vib: 5, vibRate: 2.4 })
+	},
+	/** Y'ha-nthlei singing: glassy voices that slide into a chord no choir would hold */
+	choir(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.3 * vol, 1)
+		for (const [f, to, d, p] of [[196, 207.7, 0, 0.2], [293.7, 277.2, 0.5, 0.16], [415.3, 392, 1, 0.12], [587.3, 622.3, 1.5, 0.07], [98, 92.5, 0.2, 0.26]] as const) tone(c, o, { f, to, type: 'triangle', t: t + d, a: 1.1, hold: 1.1, rel: 2.2, peak: p, vib: f * 0.012, vibRate: rnd(3.2, 5.4), lp: 1700, glide: 2.6 })
+		noise(c, o, { t: t + 0.4, a: 1.2, hold: 0.8, rel: 1.8, peak: 0.05, f: 2300, q: 7 })
+	},
+	/** water let out of a hall: a rush, then the last of it going down in gulps */
+	gurgle(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.6 * vol, 0.5)
+		noise(c, o, { t, a: 0.12, hold: 0.7, rel: 1.1, peak: 0.55, brown: true, f: 900, to: 220, q: 1 })
+		for (let i = 0; i < 7; i++) tone(c, o, { f: rnd(150, 230), to: rnd(330, 520), t: t + 0.7 + i * rnd(0.12, 0.17), a: 0.015, hold: 0.02, rel: 0.09, peak: 0.24, glide: 0.09 })
+	},
+	/** Hydra asleep: a higher breath than his, through many teeth, with something singing in it */
+	hydraSleeps(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.7 * vol, 0.8)
+		noise(c, o, { t, a: 1.2, hold: 0.2, rel: 0.4, peak: 0.12, f: 900, to: 2100, q: 2 })
+		noise(c, o, { t: t + 2, a: 0.4, hold: 0.8, rel: 1.8, peak: 0.16, f: 2400, to: 700, q: 2.4, trem: 23 })
+		tone(c, o, { f: 104, to: 78, type: 'sawtooth', t: t + 2, a: 0.5, hold: 0.8, rel: 1.6, peak: 0.24, lp: 420, vib: 5, vibRate: 14 })
+		tone(c, o, { f: 311, to: 277, t: t + 2.3, a: 0.7, hold: 0.4, rel: 1.3, peak: 0.05, vib: 7, vibRate: 5 })
+	},
+	/** Hydra awake: the breath stops; a shriek that starts under the sea and ends over it, and a second one inside it */
+	hydraWakes(c: AudioContext, t: number) {
+		const o = out(c, 0.9, 0.7)
+		noise(c, o, { t, a: 0.3, hold: 0, rel: 0.15, peak: 0.2, f: 1200, to: 3200, q: 2 })
+		const s = t + 0.55
+		for (const [f, to, p, lp] of [[88, 61, 0.42, 420], [176, 311, 0.22, 1200], [187, 293, 0.2, 1300], [622, 988, 0.07, 2600], [660, 932, 0.06, 2600]] as const) tone(c, o, { f, to, type: 'sawtooth', t: s, a: 0.2, hold: 1.4, rel: 1.9, peak: p, lp, vib: f * 0.06, vibRate: 13, glide: 1.4 })
+		noise(c, o, { t: s, a: 0.2, hold: 1.4, rel: 1.8, peak: 0.24, f: 1500, to: 480, q: 1.6, trem: 27 })
+		noise(c, o, { t: s, a: 0.4, hold: 1.4, rel: 2.4, peak: 0.6, brown: true, type: 'lowpass', f: 700, to: 160 })
+	},
+	/** the campaign is lost: the horn of the sea, the city answering, and the water closing over */
+	drowned(c: AudioContext, t: number) {
+		SFX.surf(c, t, 1.5)
+		SFX.gong(c, t + 0.4, 1)
+		SFX.choir(c, t + 1, 1.5)
+		SFX.surf(c, t + 2.6, 1.7)
+		const o = out(c, 0.7, 0.8)
+		tone(c, o, { f: 65.4, to: 32.7, type: 'sawtooth', t: t + 1, a: 1.2, hold: 2, rel: 3, peak: 0.3, lp: 260 })
+	},
 	victory(c: AudioContext, t: number) {
 		const o = out(c, 0.45, 0.7)
 		for (const [f, d] of [[146.8, 0], [220, 0.3], [293.7, 0.6], [370, 0.9]] as const) tone(c, o, { f, t: t + d, a: 0.4, hold: 1, rel: 2, peak: 0.2, type: 'triangle' })
@@ -1208,7 +1252,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : a === 'arkham' || a === 'gangland' ? [[55, 0.04], [55.4, 0.04], [82.4, 0.015], [110, 0.006]] : a === 'otherworld' ? [[36.7, 0.09], [37.3, 0.09], [51.9, 0.03], [1244, 0.002], [1251, 0.002]] : a === 'road' ? [[48, 0.085], [48.7, 0.08], [96.5, 0.022], [73, 0.012]] : a === 'lighthouse' ? [[43.7, 0.06], [44, 0.06], [65.4, 0.022], [69.3, 0.006]] : a === 'grotto' ? [[36.7, 0.09], [37.1, 0.09], [55, 0.025], [58.3, 0.012]] : a === 'order' ? [[49, 0.06], [49.4, 0.06], [73.4, 0.026], [77.8, 0.01]] : a === 'undertow' ? [[36.7, 0.09], [37.2, 0.09], [55, 0.022], [77.8, 0.007]] : a === 'dagon' ? [[32.7, 0.1], [33.1, 0.1], [46.2, 0.035], [65.4, 0.016], [69.3, 0.008]] : a === 'reef' ? [[41.2, 0.07], [41.7, 0.07], [61.7, 0.02], [82.4, 0.006]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : a === 'arkham' || a === 'gangland' ? [[55, 0.04], [55.4, 0.04], [82.4, 0.015], [110, 0.006]] : a === 'otherworld' ? [[36.7, 0.09], [37.3, 0.09], [51.9, 0.03], [1244, 0.002], [1251, 0.002]] : a === 'road' ? [[48, 0.085], [48.7, 0.08], [96.5, 0.022], [73, 0.012]] : a === 'lighthouse' ? [[43.7, 0.06], [44, 0.06], [65.4, 0.022], [69.3, 0.006]] : a === 'grotto' ? [[36.7, 0.09], [37.1, 0.09], [55, 0.025], [58.3, 0.012]] : a === 'order' ? [[49, 0.06], [49.4, 0.06], [73.4, 0.026], [77.8, 0.01]] : a === 'undertow' ? [[36.7, 0.09], [37.2, 0.09], [55, 0.022], [77.8, 0.007]] : a === 'dagon' ? [[32.7, 0.1], [33.1, 0.1], [46.2, 0.035], [65.4, 0.016], [69.3, 0.008]] : a === 'maelstrom' ? [[36.7, 0.09], [37.4, 0.09], [51.9, 0.03], [73.4, 0.012]] : a === 'yhanthlei' ? [[41.2, 0.075], [41.6, 0.075], [61.7, 0.022], [87.3, 0.012], [233.1, 0.0035], [234.4, 0.0035]] : a === 'cataclysm' ? [[30.9, 0.11], [31.4, 0.11], [43.7, 0.04], [46.2, 0.03], [92.5, 0.01]] : a === 'homeward' ? [[55, 0.05], [55.6, 0.05], [110.4, 0.012], [82.4, 0.006]] : a === 'reef' ? [[41.2, 0.07], [41.7, 0.07], [61.7, 0.02], [82.4, 0.006]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -1249,6 +1293,45 @@ function startBed(a: Ambience) {
 		s.connect(lp).connect(sg).connect(g)
 		s.start(t)
 		nodes.push(s)
+	} else if (a === 'maelstrom' || a === 'yhanthlei' || a === 'cataclysm') {
+		// the tunnels: water going round, from one ear to the other. The city: the slow pressure of the deep, with a bright
+		// line of moving water over it. The Flood: the whole sea on the move
+		const s = c.createBufferSource()
+		s.buffer = brown
+		s.loop = true
+		const lp = c.createBiquadFilter()
+		lp.type = 'lowpass'
+		const sg = c.createGain()
+		const city = a === 'yhanthlei'
+		const turn = a === 'maelstrom' ? 0.17 : city ? 0.06 : 0.28
+		lp.frequency.value = city ? 230 : a === 'maelstrom' ? 460 : 540
+		sg.gain.value = city ? 0.24 : a === 'maelstrom' ? 0.34 : 0.42
+		lfo(turn, city ? 80 : 240, lp.frequency)
+		lfo(turn * 0.5, 0.12, sg.gain)
+		s.connect(lp).connect(sg)
+		if (c.createStereoPanner) {
+			const pan = c.createStereoPanner()
+			lfo(turn, city ? 0.25 : 0.75, pan.pan)
+			sg.connect(pan).connect(g)
+		} else sg.connect(g)
+		s.start(t)
+		nodes.push(s)
+		if (city) {
+			const w = c.createBufferSource()
+			w.buffer = white
+			w.loop = true
+			const bp = c.createBiquadFilter()
+			bp.type = 'bandpass'
+			bp.frequency.value = 1500
+			bp.Q.value = 6
+			const wg = c.createGain()
+			wg.gain.value = 0.011
+			lfo(0.08, 600, bp.frequency)
+			lfo(0.21, 0.007, wg.gain)
+			w.connect(bp).connect(wg).connect(g)
+			w.start(t)
+			nodes.push(w)
+		}
 	} else if (a === 'order' || a === 'dagon') {
 		// the hall: a hundred people murmuring the same words behind closed doors. The depths: something enormous breathing,
 		// eight seconds in and out, in time with the eyes behind the table
@@ -1483,7 +1566,7 @@ function startBed(a: Ambience) {
 		w.connect(bp).connect(wg).connect(g)
 		w.start(t)
 		nodes.push(w)
-	} else if (a === 'road') {
+	} else if (a === 'road' || a === 'homeward') {
 		// inside the car: the tyres on the dirt road, rising and falling with the bumps, and the wind at the window
 		const s = c.createBufferSource()
 		s.buffer = brown
@@ -1867,6 +1950,52 @@ function startBed(a: Ambience) {
 				} else if (r < 0.86) quiet(ctx, () => SFX.rumble(ctx!, t), 0.35)
 				else if (r < 0.94) SFX.whispers(ctx, t, 0.16, 2.5)
 				// else: a breath held
+			} else if (a === 'maelstrom') {
+				// the tunnels around the Gateway: the water turning, the drain, drips, croaks, and singing through the threshold
+				const r = Math.random()
+				if (r < 0.26) quiet(ctx, () => SFX.whirl(ctx!, t), 0.55)
+				else if (r < 0.42) for (let i = 0; i < 4; i++) SFX.drip(ctx, t + i * rnd(0.25, 0.8), 0.9)
+				else if (r < 0.54) SFX.surf(ctx, t, 0.9)
+				else if (r < 0.66) quiet(ctx, () => SFX.croak(ctx!, t, 0.9), 0.45)
+				else if (r < 0.78) quiet(ctx, () => SFX.choir(ctx!, t), 0.35)
+				else if (r < 0.86) quiet(ctx, () => SFX.stone(ctx!, t), 0.25)
+				else if (r < 0.92) SFX.whispers(ctx, t, 0.16, 2.4)
+				// else: the pull of it
+			} else if (a === 'yhanthlei') {
+				// the city: its people singing, the two of them breathing in turn, a gong streets away, water let through a gate,
+				// stone doors, croaks answering each other
+				const r = Math.random()
+				if (r < 0.24) quiet(ctx, () => SFX.choir(ctx!, t), 0.7)
+				else if (r < 0.38) quiet(ctx, () => SFX.slumber(ctx!, t), 0.5)
+				else if (r < 0.52) quiet(ctx, () => SFX.hydraSleeps(ctx!, t), 0.5)
+				else if (r < 0.62) quiet(ctx, () => SFX.gong(ctx!, t), 0.3)
+				else if (r < 0.72) quiet(ctx, () => SFX.gurgle(ctx!, t), 0.35)
+				else if (r < 0.8) quiet(ctx, () => SFX.stone(ctx!, t), 0.25)
+				else if (r < 0.9) {
+					quiet(ctx, () => SFX.croak(ctx!, t, 0.9), 0.45)
+					quiet(ctx, () => SFX.croak(ctx!, t + rnd(1.4, 2.4), 0.9), 0.22)
+				} else if (r < 0.95) SFX.whispers(ctx, t, 0.16, 2.6)
+				// else: the weight of the sea
+			} else if (a === 'cataclysm') {
+				// The Flood: both of them up and moving, the halls coming down, the prayer at full voice, the water going round
+				const r = Math.random()
+				if (r < 0.2) quiet(ctx, () => SFX.whirl(ctx!, t), 0.7)
+				else if (r < 0.34) quiet(ctx, () => SFX.awaken(ctx!, t), 0.22)
+				else if (r < 0.48) quiet(ctx, () => SFX.hydraWakes(ctx!, t), 0.18)
+				else if (r < 0.62) quiet(ctx, () => SFX.litany(ctx!, t), 0.45)
+				else if (r < 0.74) quiet(ctx, () => SFX.choir(ctx!, t), 0.6)
+				else if (r < 0.86) quiet(ctx, () => SFX.collapse(ctx!, t), 0.3)
+				else if (r < 0.94) quiet(ctx, () => SFX.thunder(ctx!, t), 0.5)
+				else quiet(ctx, () => SFX.gong(ctx!, t), 0.5)
+			} else if (a === 'homeward') {
+				// the drive home: the car, an owl, a gust; and once in a while something that is only in your head
+				const r = Math.random()
+				if (r < 0.26) quiet(ctx, () => SFX.rattle(ctx!, t), 0.25)
+				else if (r < 0.42) SFX.gust(ctx, t)
+				else if (r < 0.56) SFX.owl(ctx, t)
+				else if (r < 0.66) SFX.whispers(ctx, t, 0.12, 2)
+				else if (r < 0.74) quiet(ctx, () => SFX.choir(ctx!, t), 0.12)
+				// else: just an empty road
 			} else if (a === 'reef') {
 				// gulls wheeling over the rocks, waves breaking on the reef, the hull groaning, the far bell buoy off
 				// Innsmouth, a splash where nothing should be — and under the water, something croaking back
@@ -1921,7 +2050,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'innsmouth' || a === 'arkham' || a === 'gangland' || a === 'reef' || a === 'road' || a === 'lighthouse' || a === 'grotto' || a === 'undertow' ? rnd(2500, 8000) : a === 'order' || a === 'dagon' ? rnd(4000, 9000) : a === 'otherworld' ? rnd(2000, 6000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
+		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'innsmouth' || a === 'arkham' || a === 'gangland' || a === 'reef' || a === 'road' || a === 'lighthouse' || a === 'grotto' || a === 'undertow' ? rnd(2500, 8000) : a === 'order' || a === 'dagon' || a === 'yhanthlei' ? rnd(4000, 9000) : a === 'maelstrom' ? rnd(3000, 7500) : a === 'cataclysm' ? rnd(2500, 6000) : a === 'homeward' ? rnd(5000, 12000) : a === 'otherworld' ? rnd(2000, 6000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
 	}
 	next()
 }

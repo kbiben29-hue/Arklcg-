@@ -14,11 +14,12 @@ import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
 import { Reinforce, TicReinforce } from './ui/Reinforce'
 import { DrownedLog, DrownedPrologue } from './ui/Drowned'
+import { TicEpilogue } from './ui/Epilogue'
 import { DrownedOffer } from './ui/Offer'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue'
 
 export default function App() {
 	const saved = loadSaved()
@@ -63,15 +64,15 @@ export default function App() {
 	const below = !!game && light && lightBelow(game)
 	const road = game?.scenario === 'horror_in_high_gear'
 	// The Lair of Dagon: the Order chanting in its hall, the caves under it, and the dark where Dagon breathes
-	// Into the Maelstrom borrows the caves and Dagon's dark until it has its own
-	const lair = game?.scenario === 'into_the_maelstrom' ? (game.act.stage === 1 ? 'undertow' : 'dagon') : game?.scenario === 'the_lair_of_dagon' ? (game.act.stage === 1 ? 'order' : game.act.stage === 2 ? 'undertow' : 'dagon') : null
+	// Into the Maelstrom: the water turning about the Gateway, the city singing, then the sea on the move
+	const lair = game?.scenario === 'into_the_maelstrom' ? (game.agenda.stage === 3 ? 'cataclysm' : game.act.stage === 1 ? 'maelstrom' : 'yhanthlei') : game?.scenario === 'the_lair_of_dagon' ? (game.act.stage === 1 ? 'order' : game.act.stage === 2 ? 'undertow' : 'dagon') : null
 	const traces = game?.scenario === 'traces_to_nowhere'
 	const job = game?.scenario === 'one_last_job'
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'truths' ? 'innsmouth' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'truths' ? 'innsmouth' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, lair, road, traces, beyond, job],
 	)
 
@@ -459,6 +460,17 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** The Epilogue (a thwarted plot), or the summary of a campaign that is over. */
+	const epilogueReady = tic?.step === 'tic_epilogue'
+	/** The Epilogue is closed: back to the title screen, and the finished table is put away. */
+	const endTic = () => {
+		if (game?.campaign !== 'fhv' && game?.campaign !== 'ttn' && game?.campaign !== 'tdc' && game?.over && loadTicLog()?.step === 'campaign_ended') {
+			clearGame()
+			setGame(null)
+			setHistory([])
+		}
+		setScreen('home')
+	}
 	/** After a replacement investigator has joined: on to whatever the Innsmouth log says is next. */
 	const ticNext = () => {
 		const step = loadTicLog()?.step
@@ -472,6 +484,7 @@ export default function App() {
 		else if (step === 'the_lair_of_dagon') startLair()
 		else if (step === 'hidden_truths') setScreen('truths')
 		else if (step === 'into_the_maelstrom') startMael()
+		else if (step === 'tic_epilogue') setScreen('ticEpilogue')
 		else setScreen('home')
 	}
 	const startSurvey = () => {
@@ -561,6 +574,8 @@ export default function App() {
 				onLair={lairReady && !(game?.scenario === 'the_lair_of_dagon' && !game.over) ? startLair : undefined}
 				onTruths={truthsReady ? () => setScreen('truths') : undefined}
 				onMael={maelReady && !(game?.scenario === 'into_the_maelstrom' && !game.over) ? startMael : undefined}
+				onEpilogue={epilogueReady ? () => setScreen('ticEpilogue') : undefined}
+				onTicSummary={tic?.step === 'campaign_ended' ? () => setScreen('ticEpilogue') : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				drowned={tdc ? { log: tdc, onContinue: () => tdcNext(tdc), onLog: () => setTdcLogOpen(true) } : undefined}
@@ -623,6 +638,7 @@ export default function App() {
 				onLight={startLight}
 				onLair={startLair}
 				onTruths={() => setScreen('truths')}
+				onEpilogue={() => setScreen('ticEpilogue')}
 			/>
 		)
 	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} />
@@ -645,6 +661,7 @@ export default function App() {
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
 	else if (screen === 'beneath') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #13283a, #04080c)' }}><Beneath onHome={() => setScreen('home')} onGear={startGear} /></div>
 	else if (screen === 'truths') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #10302e, #03090a)' }}><Truths onHome={() => setScreen('home')} onMael={startMael} /></div>
+	else if (screen === 'ticEpilogue') body = <TicEpilogue onDone={endTic} />
 	else if (screen === 'syzygy') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #17302c, #050b0a)' }}><Syzygy g={null} onHome={() => setScreen('home')} onDeep={startDeep} /></div>
 	else
 		body = (

@@ -31,6 +31,8 @@ export function Home({
 	onLair,
 	onTruths,
 	onMael,
+	onEpilogue,
+	onTicSummary,
 	onBeneath,
 	drowned,
 }: {
@@ -70,6 +72,9 @@ export function Home({
 	onLair?: () => void
 	onTruths?: () => void
 	onMael?: () => void
+	/** The Epilogue of The Innsmouth Conspiracy, and the summary of a campaign that is over */
+	onEpilogue?: () => void
+	onTicSummary?: () => void
 	/** Interlude III, Beneath the Waves */
 	onBeneath?: () => void
 	/** The Drowned City campaign in progress: carry on (Prologue, reinforcements, the log) or read the log */
@@ -131,6 +136,11 @@ export function Home({
 				{onMael && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onMael}>
 						Innsmouth · Scenario VIII: Into the Maelstrom
+					</button>
+				)}
+				{onEpilogue && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onEpilogue}>
+						Innsmouth · Epilogue
 					</button>
 				)}
 				{onBeneath && (
@@ -214,6 +224,13 @@ export function Home({
 								<button className={'btn' + (id === 'tdc' && tdcLog ? ' glow' : '')} style={{ width: 240, fontSize: 18 }}>
 									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : id === 'tdc' && tdcLog ? tdcLabel : 'Begin this campaign'}
 								</button>
+								{id === 'tic' && onTicSummary && (
+									<div className="v-links" style={{ marginTop: 6, fontSize: 14 }} onClick={(e) => e.stopPropagation()}>
+										<span role="button" className="link" onClick={onTicSummary}>
+											Your last campaign
+										</span>
+									</div>
+								)}
 								{id === 'tdc' && (
 									<div className="v-links" style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 6, fontSize: 14 }} onClick={(e) => e.stopPropagation()}>
 										<span role="button" className="link" onClick={() => setGuide(true)}>

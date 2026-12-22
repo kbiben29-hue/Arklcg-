@@ -3078,3 +3078,523 @@ input.search:focus {
 		animation-duration: 0.01s;
 	}
 }
+
+/* ---------------------------------------------------------------- Into the Maelstrom: the whirlpool, the drowned city, the end */
+.mael-scene.tunnels {
+	background: radial-gradient(60% 60% at 54% 40%, #0f5a5040, transparent 70%), radial-gradient(100% 90% at 50% 45%, #052a3040, #01060ad8);
+}
+.mael-scene.yhanthlei {
+	background: radial-gradient(60% 50% at 54% 6%, #4fbfa838, transparent 75%), linear-gradient(#06302c80, #03181c90 55%, #01080cd8);
+}
+.mael-scene.flood {
+	background: radial-gradient(55% 45% at 54% 8%, #b85a2a30, transparent 75%), linear-gradient(#24140e90, #0a1a1c90 50%, #01060ae0);
+}
+.vortex {
+	position: absolute;
+	left: 54%;
+	top: 39%;
+	width: 860px;
+	height: 860px;
+	margin: -430px 0 0 -430px;
+	transform: scale(1.5, 0.82);
+	opacity: 0.62;
+}
+.vortex svg {
+	width: 100%;
+	height: 100%;
+	animation: whirl 34s linear infinite;
+}
+.vortex .throat {
+	position: absolute;
+	inset: 34%;
+	border-radius: 50%;
+	background: radial-gradient(closest-side, #000a0cc0 30%, #04242470 65%, transparent);
+}
+.mael-scene.intro .vortex {
+	left: 50%;
+	top: 33%;
+	opacity: 0.85;
+}
+.mael-scene.flood .vortex {
+	top: 12%;
+	transform: scale(1.7, 0.6);
+	opacity: 0.6;
+}
+.mael-scene.flood .vortex svg {
+	animation-duration: 13s;
+}
+@keyframes whirl {
+	to {
+		transform: rotate(-360deg);
+	}
+}
+/* the sun and the moon, seen from below */
+.alignment {
+	position: absolute;
+	left: 84%;
+	top: 17%;
+	width: 0;
+	height: 0;
+}
+.alignment > div {
+	position: absolute;
+	border-radius: 50%;
+	transition: transform 5s ease-in-out;
+}
+.alignment .sun {
+	width: 64px;
+	height: 64px;
+	margin: -32px;
+	background: radial-gradient(circle at 45% 42%, #ffe9b0, #e0a050 62%, #a8602c);
+	box-shadow: 0 0 34px #ffb86066;
+	opacity: 0.62;
+}
+.alignment .moon {
+	width: 66px;
+	height: 66px;
+	margin: -33px;
+	background: radial-gradient(circle at 38% 36%, #6f8488, #33474c 60%, #162428);
+	opacity: 0.94;
+	transform: translate(-98px, -12px);
+}
+.alignment .corona {
+	width: 230px;
+	height: 230px;
+	margin: -115px;
+	background: radial-gradient(closest-side, transparent 27%, #fff0c8b0 29%, #ff9a4a50 42%, transparent);
+	opacity: 0;
+}
+.alignment.a-2 .moon {
+	transform: translate(-37px, -5px);
+}
+.alignment.a-3 .moon {
+	transform: none;
+	background: #010304;
+	opacity: 1;
+}
+.alignment.a-3 .corona {
+	opacity: 1;
+	animation: wrath 3.2s ease-in-out infinite;
+}
+.alignment.a-broken .moon {
+	transform: translate(104px, -34px);
+}
+/* the city */
+.city,
+.city svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.city .far path {
+	fill: #0a3332;
+	opacity: 0.62;
+}
+.city .near path {
+	fill: #041a1d;
+	opacity: 0.92;
+}
+.city svg.far {
+	inset: 6% 0 14%;
+	height: 80%;
+}
+.city svg.near {
+	inset: auto 0 0;
+	height: 62%;
+}
+.city ellipse {
+	fill: #a8ffd8;
+	animation: lamps 7s ease-in-out infinite;
+}
+.city ellipse.w1 {
+	animation-duration: 11s;
+	animation-delay: -4s;
+}
+.city ellipse.w2 {
+	fill: #ffd890;
+	animation-duration: 9s;
+	animation-delay: -7s;
+}
+.flood .city .far path {
+	fill: #33241c;
+}
+@keyframes lamps {
+	0%,
+	100% {
+		opacity: 0.75;
+	}
+	50% {
+		opacity: 0.2;
+	}
+}
+.city .shaft {
+	position: absolute;
+	top: -10%;
+	width: 190px;
+	height: 95%;
+	background: linear-gradient(#9fffe03a, transparent 88%);
+	clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
+	transform-origin: 50% 0;
+	animation: lightsway 13s ease-in-out infinite alternate;
+}
+.city .shaft.s2 {
+	animation-duration: 17s;
+	animation-direction: alternate-reverse;
+}
+.flood .city .shaft {
+	background: linear-gradient(#ffb07038, transparent 88%);
+}
+@keyframes lightsway {
+	from {
+		transform: rotate(-7deg);
+	}
+	to {
+		transform: rotate(9deg);
+	}
+}
+.swimmer {
+	position: absolute;
+	left: 0;
+	width: 100%;
+	animation: swim 40s linear infinite;
+}
+.swimmer svg {
+	fill: #02110f;
+	opacity: 0.85;
+	overflow: visible;
+	animation: stroke 2.6s ease-in-out infinite alternate;
+}
+.swimmer.back {
+	animation-name: swimback;
+}
+@keyframes swim {
+	from {
+		transform: translateX(-10%);
+	}
+	to {
+		transform: translateX(110%) translateY(-60px);
+	}
+}
+@keyframes swimback {
+	from {
+		transform: translateX(110%) scaleX(-1) translateX(100%);
+	}
+	to {
+		transform: translateX(-10%) translateY(40px) scaleX(-1) translateX(100%);
+	}
+}
+@keyframes stroke {
+	from {
+		transform: rotate(-5deg) translateY(4px);
+	}
+	to {
+		transform: rotate(5deg) translateY(-4px) scaleX(0.94);
+	}
+}
+.bubble {
+	position: absolute;
+	bottom: -12px;
+	border-radius: 50%;
+	border: 1px solid #bff5e8;
+	animation: bubble 11s linear infinite;
+}
+@keyframes bubble {
+	0% {
+		transform: translate(0, 0);
+		opacity: 0;
+	}
+	12% {
+		opacity: 0.55;
+	}
+	50% {
+		transform: translate(14px, -420px);
+	}
+	100% {
+		transform: translate(-6px, -840px);
+		opacity: 0;
+	}
+}
+/* The Flood: one of them gets up and goes past */
+.leviathan {
+	position: absolute;
+	left: 0;
+	top: 26%;
+	width: 1000px;
+	fill: #01090a;
+	opacity: 0.72;
+	animation: pass 38s linear infinite;
+}
+@keyframes pass {
+	0% {
+		transform: translate(-1050px, 60px) rotate(-4deg);
+	}
+	55%,
+	100% {
+		transform: translate(1400px, -50px) rotate(3deg);
+	}
+}
+.mael-scene .sleeper .eye {
+	top: 57%;
+}
+.mael-scene .sleeper .eye.l {
+	left: 15%;
+}
+.mael-scene .sleeper .eye.r {
+	left: 69%;
+}
+.mael-scene .sleeper .deep-glow {
+	width: 620px;
+	height: 480px;
+	margin: -240px 0 0 -310px;
+	top: 66%;
+	left: 79%;
+}
+.mael-scene .sleeper.hydra .deep-glow {
+	left: 25%;
+	background: radial-gradient(closest-side, #d8604a26, #6a2a4a18 55%, transparent);
+	animation-delay: -4s;
+}
+.mael-scene .sleeper.hydra .eye {
+	animation-delay: -4s;
+}
+.mael-scene .sleeper.hydra .brow {
+	stroke: #c08070;
+}
+.mael-scene .sleeper.hydra.awake .deep-glow {
+	background: radial-gradient(closest-side, #ff8a4a44, #8a1a4a2a 55%, transparent);
+}
+.mael-scene .flood-tide {
+	transition: height 4s ease-in-out;
+}
+/* the map */
+.gate-glow,
+.key-glow {
+	position: absolute;
+	inset: 0;
+	border-radius: 6px;
+	pointer-events: none;
+	box-shadow: 0 0 30px 7px #5fe0b870;
+	animation: slumber 7s ease-in-out infinite;
+}
+.key-glow {
+	box-shadow: 0 0 24px 6px var(--key);
+	animation-duration: 4.5s;
+}
+.lair-breath.hydra {
+	box-shadow: 0 0 34px 8px #d8705a60;
+	animation-delay: -4s;
+}
+.lair-breath.hydra.awake {
+	box-shadow: 0 0 40px 12px #ff8a4a90;
+}
+/* Hydra is shown: her eye, not his */
+.creep.colossus.hydra > * {
+	transform-origin: 50% 42%;
+}
+.fx.eclipse {
+	background: radial-gradient(circle at 54% 30%, #000 0 9%, #fff4d0 10%, #ff9a4a90 17%, #1a0604f2 60%);
+	animation-name: fxhit;
+}
+.fx.drain {
+	background: linear-gradient(#bff5e800, #7fe8d050 45%, #bff5e800 60%);
+	animation-name: draining;
+}
+@keyframes draining {
+	0% {
+		transform: translateY(-60%);
+		opacity: 0;
+	}
+	25% {
+		opacity: 1;
+	}
+	100% {
+		transform: translateY(70%);
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fx.drain {
+		display: none;
+	}
+	.gate-glow,
+	.key-glow {
+		animation: none;
+	}
+	.mael-scene .swimmer,
+	.mael-scene .bubble,
+	.mael-scene .leviathan {
+		display: none;
+	}
+}
+
+/* ---------------------------------------------------------------- Innsmouth's Epilogue: the drive home, and what was on Dawson's desk */
+.homeward {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	background: linear-gradient(#0c1626, #0a0e16 55%, #050608);
+	pointer-events: none;
+}
+.homeward .night-road .trees {
+	bottom: 40%;
+}
+.homeward .lane {
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: 100%;
+	height: 42%;
+}
+.homeward .lane .dash {
+	animation: lanes 0.9s linear infinite;
+}
+.homeward.calm .lane .dash {
+	animation-duration: 2.4s;
+}
+@keyframes lanes {
+	from {
+		stroke-dashoffset: 100;
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+.homeward .mirror {
+	position: absolute;
+	left: 50%;
+	top: 0;
+	width: 330px;
+	height: 58px;
+	margin-left: -165px;
+	border: 5px solid #2c2f35;
+	border-top-width: 2px;
+	border-radius: 6px 6px 30px 30px;
+	background: linear-gradient(#2c3d54, #131a26 70%);
+	overflow: hidden;
+}
+/* once in a while: headlights. No. Just an empty road */
+.homeward .mirror i {
+	position: absolute;
+	left: 45%;
+	top: 26px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #ffefb0;
+	box-shadow: 0 0 14px 4px #ffe08a90;
+	opacity: 0;
+	animation: behind 19s ease-in-out infinite;
+}
+.homeward .mirror i + i {
+	left: 52%;
+}
+@keyframes behind {
+	0%,
+	62%,
+	82%,
+	100% {
+		opacity: 0;
+	}
+	70%,
+	76% {
+		opacity: 0.9;
+	}
+}
+.homeward .sea-chart {
+	position: absolute;
+	inset: -3%;
+	width: 106%;
+	height: 106%;
+	opacity: 0;
+	transition: opacity 2.2s;
+	filter: brightness(0.66) sepia(0.2);
+}
+.homeward.charted .sea-chart {
+	opacity: 1;
+	animation: chart-in 46s ease-out forwards;
+}
+@keyframes chart-in {
+	to {
+		transform: scale(1.12);
+	}
+}
+.sea-chart text {
+	font-family: var(--title);
+	fill: #120d08;
+}
+.sea-chart .mark {
+	opacity: 0;
+}
+.charted .sea-chart .mark {
+	animation: inked 0.7s ease-out forwards;
+}
+@keyframes inked {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+.memory-list {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 5px 22px;
+	margin: 10px 0 4px;
+	text-align: left;
+	font-size: 16px;
+}
+.memory-list div {
+	display: flex;
+	gap: 8px;
+	align-items: baseline;
+	animation: inked 0.6s ease-out both;
+}
+.memory-list b {
+	width: 34px;
+	flex-shrink: 0;
+	text-align: right;
+	color: #7a2a1a;
+	font-weight: 400;
+}
+.memory-list .lost {
+	color: #8a7a5c;
+	font-style: italic;
+}
+.memory-list .lost b {
+	color: #8a7a5c;
+}
+.journey {
+	text-align: left;
+	font-size: 16px;
+}
+.journey > div {
+	display: flex;
+	gap: 9px;
+	padding: 3px 0;
+}
+.journey .dot {
+	flex-shrink: 0;
+	width: 11px;
+	height: 11px;
+	margin-top: 6px;
+	border-radius: 50%;
+	border: 1.5px solid #5c4a2c;
+}
+.journey .dot.good {
+	background: #3f7a5a;
+}
+.journey .dot.bad {
+	background: #8a2a1a;
+}
+@media (prefers-reduced-motion: reduce) {
+	.homeward *,
+	.homeward.charted .sea-chart,
+	.memory-list div {
+		animation: none !important;
+	}
+	.charted .sea-chart .mark {
+		opacity: 1;
+	}
+}

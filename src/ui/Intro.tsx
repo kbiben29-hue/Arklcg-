@@ -3,6 +3,7 @@ import { GUIDE, PCARDS, scenarioRules } from '../data/data'
 import { DEEP, LAIR, MAEL, LIGHT, GEAR, REEF, ELINA, EVE, TRACES, JOB, FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
 import { LairScene } from './LairScene'
+import { MaelScene } from './MaelScene'
 import { useStage } from './Stage'
 
 export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
@@ -44,8 +45,9 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	const road = game.scenario === 'horror_in_high_gear'
 	// A Light in the Fog: the lighthouse on its cliff, and its keeper
 	const light = game.scenario === 'a_light_in_the_fog'
-	// The Lair of Dagon: the masonic hall at night, and a robed figure on the stairs
+	// Into the Maelstrom: the gateway under the reef, the water turning about it, and Hydra
 	const mael = game.scenario === 'into_the_maelstrom'
+	// The Lair of Dagon: the masonic hall at night, and a robed figure on the stairs
 	const lair = game.scenario === 'the_lair_of_dagon' || mael
 	// where the lamp is in the cliff's picture, which fills the screen like object-fit: cover (its crop is 300 × 151)
 	const scale = Math.max(width / 300, height / 150.8)
@@ -55,7 +57,7 @@ export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
 	// One Last Job: Tillinghast Esoterica under a flickering street lamp, and the gangs out in the rain
 	const job = game.scenario === 'one_last_job'
 	const wendy = job && game.invs.some((i) => PCARDS[i.code]?.name === 'Wendy Adams')
-const glow = lair ? '#c8d88a' : light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#ffe08a' : evening ? '#ffb070' : traces ? '#e6c27a' : reef ? '#8fd0c8' : town ? '#9fc7b8' : heath ? '#cfeaff' : morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
+const glow = mael ? '#6fe0c0' : lair ? '#c8d88a' : light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#ffe08a' : evening ? '#ffb070' : traces ? '#e6c27a' : reef ? '#8fd0c8' : town ? '#9fc7b8' : heath ? '#cfeaff' : morning ? '#f6e7b8' : farm ? '#ff8a6a' : house ? '#9fd8b0' : woods ? '#8fe8cf' : mine ? '#8fc8ff' : vale ? '#f0d78a' : '#ff7a3a'
 	const bg = mael ? MAEL.gateway : lair ? LAIR.entryway : light ? LIGHT.cliffside : job ? JOB.shop : road ? GEAR.act : evening ? EVE.crossroads : traces ? TRACES.office : reef ? REEF.churning : deep ? DEEP.coastline : town ? ELINA.square : heath ? HEATH.ruins : morning ? FINAL.crossroads : farm ? NIGHT.farmhouse : house ? HOUSE.foyer : woods ? HOLLOW.hollow : mine ? ROCK.station : vale ? VALE.crossroads : '07042'
 	const face = mael ? MAEL.hydra : lair ? LAIR.apostle : light ? LIGHT.oceiros : job ? JOB.soldier : road ? GEAR.assassin : traces ? TRACES.aziza : reef ? REEF.terrorV1 : deep ? ELINA.harper : town ? ELINA.dawson : heath ? HEATH.queen : farm ? NIGHT.ursine : house ? '10532b' : woods ? HOLLOW.ursine : mine ? ROCK.hybrid : vale ? VALE.rachel : PIT.amalgam
 	const intro = mael ? guide.story.intro?.text : lair ? [guide.story.intro_1?.text, guide.story[game.lair?.flags.includes('mission_succeeded') ? 'intro_2' : 'intro_3']?.text, guide.story[game.lair?.agenda2 === 'v1' ? 'intro_4' : 'intro_5']?.text].filter(Boolean).join('\n\n') : job ? [guide.story.intro?.text, wendy ? guide.story.wendy_story?.text : '', guide.story.intro_continued?.text].filter(Boolean).join('\n\n') : evening ? guide.story.intro_1?.text : reef ? [guide.story.intro_1?.text, guide.story[game.reef?.flags.includes('mission_succeeded') ? 'intro_2' : 'intro_3']?.text].filter(Boolean).join('\n\n') : traces ? [guide.story.intro?.text, guide.story.abducted_rule?.text].filter(Boolean).join('\n\n') : deep ? guide.story.intro?.text : town ? [guide.story.intro_1?.text, [guide.setup.find((x) => x.id === 'info_summary')?.text, ...(guide.setup.find((x) => x.id === 'info_summary')?.bullets ?? []).map((b) => '• ' + b)].join('\n'), guide.story.intro_2?.text].filter(Boolean).join('\n\n') : heath ? [guide.story.intro_day_3?.text, guide.story.intro_3?.text, guide.story.intro_5?.text].filter(Boolean).join('\n\n') : morning ? [guide.story[game.dawn?.log.includes('dr_marquez_has_a_plan') ? 'intro_1' : 'intro_2']?.text, guide.story.intro_3?.text].filter(Boolean).join('\n\n') : farm ? guide.story.intro_1?.text : house ? [guide.story.intro_day_2?.text, guide.story.intro_2?.text].filter(Boolean).join('\n\n') : guide.story.intro?.text
@@ -77,7 +79,7 @@ const glow = lair ? '#c8d88a' : light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#f
 					</div>
 				</div>
 			)}
-			{lair && <LairScene g={game} intro />}
+			{lair && (mael ? <MaelScene g={game} intro /> : <LairScene g={game} intro />)}
 			{(rain || traces || job) && (
 				<div className="rain" aria-hidden>
 					{Array.from({ length: 60 }, (_, k) => (
@@ -128,8 +130,8 @@ const glow = lair ? '#c8d88a' : light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#f
 					width: 170,
 					height: 170,
 					borderRadius: 10,
-					border: `3px solid ${lair ? '#e4ecb0' : road || light ? '#ffe9a8' : reef ? '#bfe8e0' : town ? '#c8e0d4' : heath ? '#e6f4ff' : farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
-					boxShadow: lair ? '0 0 40px #8fa04a, 0 0 90px #4f6a2a99' : road || light ? '0 0 40px #e8c860, 0 0 90px #a0803099' : reef ? '0 0 40px #5fb0a8, 0 0 90px #2f706899' : town ? '0 0 40px #6fa898, 0 0 90px #3f6f6299' : heath ? '0 0 40px #9fd4ff, 0 0 90px #c9a0ff77' : farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					border: `3px solid ${mael ? '#c4f5e0' : lair ? '#e4ecb0' : road || light ? '#ffe9a8' : reef ? '#bfe8e0' : town ? '#c8e0d4' : heath ? '#e6f4ff' : farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
+					boxShadow: mael ? '0 0 40px #4fc0a0, 0 0 90px #1f7a6a99' : lair ? '0 0 40px #8fa04a, 0 0 90px #4f6a2a99' : road || light ? '0 0 40px #e8c860, 0 0 90px #a0803099' : reef ? '0 0 40px #5fb0a8, 0 0 90px #2f706899' : town ? '0 0 40px #6fa898, 0 0 90px #3f6f6299' : heath ? '0 0 40px #9fd4ff, 0 0 90px #c9a0ff77' : farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
 					overflow: 'hidden',
 					opacity: step === 0 ? 1 : 0.4,
 				}}

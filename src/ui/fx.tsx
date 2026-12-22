@@ -2,7 +2,7 @@
 // (shake and red flash on damage, ink flicker on horror, rising water on floods, darkening on monsters).
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { card } from '../data/data'
-import { inBag, lampLit, LAIR, LIGHT, maxSan, totalDoom, type Game } from '../engine/engine'
+import { inBag, lampLit, LAIR, LIGHT, MAEL, maxSan, SANCTUMS, slumbering, totalDoom, type Game } from '../engine/engine'
 import { onSoundChange, play, setHeartbeat, setSoundOn, soundOn, type Sfx } from './sound'
 
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -25,6 +25,13 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (code === LAIR.awake) return ['awaken']
 		if (code === LAIR.apostle) return ['litany']
 		if (code === LAIR.cerenerian) return ['croak', 0, 1.4]
+		// Into the Maelstrom: the father, the mother, and their children
+		if (code === MAEL.dagon) return ['slumber', 0, 1.3]
+		if (code === MAEL.dagonAwake) return ['awaken']
+		if (code === MAEL.hydra) return ['hydraSleeps', 0, 1.3]
+		if (code === MAEL.hydraAwake) return ['hydraWakes']
+		if (code === MAEL.dagonBrood || code === MAEL.hydraBrood) return ['croak', 0, 1.5]
+		if (code === MAEL.abomination) return ['terror']
 		// Horror in High Gear: the Order's cars sound their horns in the dark
 		if (tr.includes('vehicle')) return ['horn']
 		if (tr.includes('cultist')) return ['chant']
@@ -51,6 +58,9 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (code === LAIR.oaths || code === LAIR.gathering || code === LAIR.ritual) return ['litany']
 		if (code === LAIR.heralds) return ['slumber']
 		if (code === LAIR.barrier) return ['stone']
+		if (code === MAEL.depths) return ['whirl']
+		if (code === MAEL.conspiracy) return ['choir', 0, 1.4]
+		if (code === MAEL.thalassophobia) return ['heartbeat']
 		if (name === 'bumpy ride') return ['skid']
 		if (name === "\"i can't see!\"") return ['horror']
 		if (name === 'eyes in the trees') return ['rustle']
@@ -516,6 +526,69 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			}
 		}
 
+		// Into the Maelstrom: the water turning each round, then the city singing; the way in; a key set in its Sanctum; a hall
+		// drained; the sleepers stirring, soothed, waking, hurt; the eclipse; Flashback XIV; an objective done
+		if (g.mael && a.mael) {
+			const city = g.act.stage === 2
+			if (a.phase !== g.phase && g.phase === 'mythos') {
+				play('gong', 0.2, 0.5)
+				if (g.agenda.stage === 3) play('whirl', 1, 1.1)
+				else play(city ? 'choir' : 'whirl', 1, 0.8)
+			}
+			if (city && a.act.stage === 1) {
+				play('stone', 0.1, 1.3)
+				play('whirl', 0.8, 1.3)
+				play('choir', 2.2, 1.4)
+				shake(16)
+				flash('stir', 3000)
+			}
+			const placed = (x: Game) => x.locs.reduce((n, l) => n + l.keys.length, 0)
+			const sanctum = (x: Game) => x.locs.filter((l) => l.keys.some((k) => SANCTUMS[l.code] === k)).length
+			if (city && a.act.stage === 2) {
+				if (sanctum(g) > sanctum(a)) {
+					play('seal', 0.05)
+					play('stone', 0.3)
+					play('choir', 0.9, 1.1)
+					shake(8)
+				} else if (placed(g) > placed(a)) play('seal', 0.1)
+				if (g.locs.some((l) => l.flood < (a.locs.find((x) => x.id === l.id)?.flood ?? 0))) {
+					play('gurgle', 0.1, 1.2)
+					flash('drain', 1700)
+				}
+			}
+			for (const who of ['dagon', 'hydra'] as const) {
+				const asleep = MAEL[who]
+				const awake = who === 'dagon' ? MAEL.dagonAwake : MAEL.hydraAwake
+				const find = (x: Game) => x.enemies.find((e) => e.code === asleep || e.code === awake)
+				const [now, was] = [find(g), find(a)]
+				if (!now || !was) continue
+				if (slumbering(was) && !slumbering(now)) {
+					if (!cardFx) play(who === 'dagon' ? 'awaken' : 'hydraWakes', who === 'dagon' ? 0.1 : 1.6)
+					shake(24)
+					flash('wrath', 2600)
+				} else if (slumbering(now) && now.doom > was.doom) {
+					play(who === 'dagon' ? 'slumber' : 'hydraSleeps', 0.1, 1.3)
+					shake(6)
+					flash('stir', 2400)
+				} else if (slumbering(now) && (now.doom < was.doom || (now.exhausted && !was.exhausted))) play('lullaby', 0.1, 0.8)
+				else if (now.damage > was.damage) {
+					play('terror', 0.2, 0.8)
+					shake(10)
+				}
+			}
+			if (g.agenda.stage > a.agenda.stage) flash('eclipse', g.agenda.stage === 3 ? 3200 : 1800)
+			if (g.mael.used.includes('xiv') && !a.mael.used.includes('xiv')) {
+				play('whispers', 0.1, 0.6, 2.4)
+				flash('ink', 1400)
+			}
+			if (g.mael.done.length > a.mael.done.length) {
+				play('chime', 0.2)
+				play(g.mael.done.at(-1) === 'v3' ? 'collapse' : 'gurgle', 0.5, 1.3)
+				shake(12)
+			}
+			if (g.mael.stalled.length > a.mael.stalled.length) play('gate', 0.1)
+		}
+
 		// One Last Job: gunfire when Criminals turn up, a Thompson gun when the hideout is found and the boss's crew comes
 		// calling, the cash register for a parley that puts a clue on the act, a door slamming (Locked Door)
 		if (g.job && a.job) {
@@ -622,7 +695,8 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 
 		if (g.over && !a.over) {
 			setHeartbeat(false)
-			play(g.over.resolution.includes('no_resolution') || g.invs.every((i) => i.defeated) ? 'defeat' : 'victory', 0.4)
+			if (g.over.log?.includes('#deep_ones_have_flooded_the_earth')) play('drowned', 0.2)
+			else play(g.over.resolution.includes('no_resolution') || g.invs.every((i) => i.defeated) ? 'defeat' : 'victory', 0.4)
 		}
 	}, [g])
 

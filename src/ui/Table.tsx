@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, TIC_STORY, card, hasTrait, scenarioRules, type Skill } from '../data/data'
 import {
 	lampLit,
@@ -129,6 +129,7 @@ import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept 
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
 import { dagonStirs, LairScene } from './LairScene'
+import { ancientStirs, MaelScene } from './MaelScene'
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
@@ -139,7 +140,7 @@ import { TicReinforce } from './Reinforce'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | { kind: 'maelstrom' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer }: { onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue }: { onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -228,7 +229,8 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.reef && <SeaSwell stage={g.agenda.stage} />}
 			{g.gear && <NightRoad g={g} />}
 			{g.light && <FalconPoint g={g} />}
-			{(g.lair || g.mael) && <LairScene g={g} />}
+			{g.lair && <LairScene g={g} />}
+			{g.mael && <MaelScene g={g} />}
 			{g.gear && g.gear.fog > 0 && <TownFog thick={g.gear.fog} />}
 			{isPit(g) && <SeaCave />}
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
@@ -249,7 +251,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} onEpilogue={onEpilogue} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -939,6 +941,7 @@ function MineCart({ g, at, W, dir }: { g: Game; at: { left: number; top: number 
 	)
 }
 
+const KEY_GLOW: Partial<Record<string, string>> = { blue: '#5aa8ff90', green: '#5fe07a90', red: '#ff6a5a90', yellow: '#ffd85a90' }
 /** The name on a compact tile: the side that is up; the three Sunken Grottos by their depth. */
 function tileName(g: Game, l: Location) {
 	const c = card(l.code) as { name: string; sub?: string; backName?: string }
@@ -1027,6 +1030,9 @@ function LocTile({
 			{g.light && l.code === LIGHT.cells && <div className="cell-bars" aria-hidden />}
 			{g.light && l.code === LIGHT.lantern && <div className="lamp-glow" aria-hidden />}
 			{g.lair && l.code === LAIR.doorway && l.revealed && <div className="door-glow" aria-hidden />}
+			{g.mael && l.code === MAEL.gateway && <div className="gate-glow" aria-hidden />}
+			{g.mael && l.keys.some((k) => SANCTUMS[l.code] === k) && <div className="key-glow" style={{ '--key': KEY_GLOW[SANCTUMS[l.code]] } as CSSProperties} aria-hidden />}
+			{g.mael && (l.code === MAEL.dagonLair || l.code === MAEL.hydraLair) && ((x) => x && <div className={'lair-breath' + (l.code === MAEL.hydraLair ? ' hydra' : '') + (x.awake ? ' awake' : '')} aria-hidden />)(ancientStirs(g, l.code === MAEL.hydraLair ? 'hydra' : 'dagon'))}
 			{g.lair && l.code === LAIR.lair && dagonStirs(g) != null && <div className={'lair-breath' + (dagonStirs(g) === 1 ? ' awake' : '')} aria-hidden />}
 			{site && (
 				<div className="site-hp" title={`${card(l.code).name}: fight ${enemyStat(g, site, 'fight')}, evade ${enemyStat(g, site, 'evade')}${site.exhausted ? ' (exhausted)' : ''}`}>
@@ -1609,7 +1615,7 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 }
 
 // ---------------------------------------------------------------- prompts
-function Parch({ title, sub, children, w = 640 }: { title: string; sub?: string; children: ReactNode; w?: number }) {
+export function Parch({ title, sub, children, w = 640 }: { title: string; sub?: string; children: ReactNode; w?: number }) {
 	return (
 		<div className="parch pop" style={{ width: w, maxHeight: 640, display: 'flex', flexDirection: 'column' }}>
 			<div className="head">
@@ -1647,7 +1653,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 					<div className="overlay fade-in" onClick={() => act({ t: 'continue' })}>
 						<div className="duo" style={{ display: 'flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
 							<div className={'v-reveal pop' + (c.type === 'enemy' || c.type === 'enemy_location' ? ' monster' : '')} style={{ width: 560, height: 400, borderRadius: 6, overflow: 'hidden', border: '2px solid #2a2117', boxShadow: '0 10px 40px #000', position: 'relative' }}>
-								<div key={p.code} className={'creep ' + c.type + (p.code === LAIR.dagon || p.code === MAEL.dagon || p.code === MAEL.hydra ? ' colossus' : p.code === LAIR.awake || p.code === MAEL.dagonAwake || p.code === MAEL.hydraAwake ? ' colossus awake' : '')} style={{ position: 'absolute', inset: 0 }}>
+								<div key={p.code} className={'creep ' + c.type + (p.code === LAIR.dagon || p.code === MAEL.dagon || p.code === MAEL.hydra ? ' colossus' : p.code === LAIR.awake || p.code === MAEL.dagonAwake || p.code === MAEL.hydraAwake ? ' colossus awake' : '') + (p.code === MAEL.hydra || p.code === MAEL.hydraAwake ? ' hydra' : '')} style={{ position: 'absolute', inset: 0 }}>
 									<Art code={p.code!} style={{ width: '100%', height: '100%' }} onClick={() => openZoom(p.code!)} />
 								</div>
 								<div className="title" style={{ position: 'absolute', top: 0, left: 0, right: 0, textAlign: 'center', fontSize: 30, padding: '6px 0', background: 'linear-gradient(#efe4cbee, #ddcca8dd)', color: '#2a2117' }}>
@@ -3407,7 +3413,7 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer }: { onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue }: { onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} onOffer={onOffer} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
@@ -3416,7 +3422,7 @@ function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onS
 	if (g.gear) return <GearEnd g={g} onHome={onHome} onNew={onNew} onLight={onLight} />
 	if (g.light) return <LightEnd g={g} onHome={onHome} onNew={onNew} onLair={onLair} />
 	if (g.lair) return <LairEnd g={g} onHome={onHome} onNew={onNew} onTruths={onTruths} />
-	if (g.mael) return <MaelEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.mael) return <MaelEnd g={g} onHome={onHome} onNew={onNew} onEpilogue={onEpilogue} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
@@ -5118,7 +5124,7 @@ function MaelWindow({ g, close }: { g: Game; close: () => void }) {
 }
 /** Into the Maelstrom is over: every resolution in order, the campaign log, saved once. The flood (R8): play it again, or
  * accept the end of the campaign. */
-function MaelEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function MaelEnd({ g, onHome, onNew, onEpilogue }: { g: Game; onHome: () => void; onNew: () => void; onEpilogue?: () => void }) {
 	const o = g.over!
 	const lost = o.resolution === 'R8'
 	const guide = GUIDE[g.scenario]
@@ -5161,7 +5167,7 @@ function MaelEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 					<div className="title" style={{ marginTop: 8, fontSize: 18 }}>{lost ? 'The investigators lose the campaign.' : thwarted ? 'The investigators win the campaign!' : chain.length > 2 ? 'The investigators win the campaign…?' : 'The Innsmouth Conspiracy ends here.'}</div>
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 4 }}>
 						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						{thwarted ? 'The Epilogue is still being built.' : ''}
+						{saved === 'yes' && thwarted ? 'One thing is left: the drive home.' : ''}
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
@@ -5175,9 +5181,14 @@ function MaelEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 							The campaign is lost
 						</button>
 					)}
-					<button className={lost && saved !== 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
+					<button className={saved === 'yes' ? 'btn' : lost ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
+					{saved === 'yes' && onEpilogue && (
+						<button className="btn glow" onClick={onEpilogue}>
+							{thwarted ? 'Epilogue →' : 'The whole campaign →'}
+						</button>
+					)}
 				</div>
 			</Parch>
 		</div>
