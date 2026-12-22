@@ -113,6 +113,11 @@ import {
 	jobThreshold,
 	negotiationsOn,
 	criminalsInPlay,
+	LAIR,
+	lairKnows,
+	dagonWakesAt,
+	inBag,
+	slumbering,
 } from '../engine/engine'
 import { slotsOf } from '../engine/cards'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
@@ -121,13 +126,13 @@ import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './ico
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
-import { addTrauma, gearApply, lightApply, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
+import { addTrauma, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onOffer }: { onOffer?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onOffer }: { onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -221,7 +226,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
 			{g.job && <Gangland g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -236,7 +241,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onOffer={onOffer} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onOffer={onOffer} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -357,6 +362,26 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									then get out{g.light.out.length ? ` · ${g.light.out.length} out` : ''}
 								</span>
 							)
+						) : g.lair ? (
+							g.act.stage === 1 ? (
+								lairKnows(g, 'caves') ? (
+									<span style={{ fontSize: 13 }} title="Objective: every surviving investigator at the Grand Entryway">
+										Gather at the Entryway {g.invs.filter((i) => !i.defeated && !i.resigned && g.locs.find((l) => l.id === i.loc)?.code === LAIR.entryway).length}/{g.invs.filter((i) => !i.defeated && !i.resigned).length}
+									</span>
+								) : (
+									<span style={{ fontSize: 13 }} title="Take the black key (the Apostle of Dagon has it) to Foul Corridors to unlock the third floor, and find the purple key there. Then spend it with the clues at the Grand Entryway">
+										<span style={{ color: '#8c8' }}>◉</span> {have}/{3 * g.invs.length} · <KeyDot k={lairKnows(g, 'third') ? 'purple' : 'black'} size={12} /> {lairKnows(g, 'third') ? 'to the Entryway' : 'opens floor 3'}
+									</span>
+								)
+							) : g.act.stage === 2 ? (
+								<span style={{ fontSize: 13 }} title="Find the Doorway to the Depths among the Tidal Tunnels, then spend the green key and the clues there, as a group">
+									<span style={{ color: '#8c8' }}>◉</span> {have}/{3 * g.invs.length} · <KeyDot k="green" size={12} /> Doorway
+								</span>
+							) : (
+								<span style={{ fontSize: 13 }} title="At the Lair of Dagon, test Willpower or Agility (3) to place your clues on the act">
+									Ritual <span style={{ color: '#8c8' }}>◉</span> {g.act.clues}/{3 * g.invs.length} · you {have}
+								</span>
+							)
 						) : g.reef ? (
 							<span style={{ fontSize: 13 }} title="Objective: control the purple, white and black keys (claimed in the Unfathomable Depths of Y'ha-nthlei) → R1">
 								<span style={{ color: '#8c8' }}>◉</span> {have} ·{' '}
@@ -468,6 +493,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.reef && <ReefMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.gear && <GearMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.light && <LightMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.lair && <LairMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.job && <JobMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
@@ -659,7 +685,7 @@ function nightPick(g: Game): string[] | null {
  * A Light in the Fog: which tunnel to look into, what to flood or drain. */
 function gearPick(g: Game): string[] | null {
 	const p = g.prompt
-	if (!(g.gear || g.light) || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
+	if (!(g.gear || g.light || g.lair) || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
 	return p.options.map((o) => o.id)
 }
 
@@ -693,7 +719,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
 	// the Vale (its four preludes) is drawn as art tiles too, spaced wider so the residents stand beside each tile
 	const vale = isVale(g)
-	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || !!g.light || gear || isPit(g)
+	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || !!g.light || !!g.lair || gear || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * (vale ? 0.62 : 0.78), (area.h / rows) / ratio * 0.86)
 	const W = vertical || gear ? Math.max(fitW, V_MIN_TILE) : fitW
@@ -944,7 +970,7 @@ function LocTile({
 	const enemies = g.enemies.filter((e) => e.loc === l.id && !e.site)
 	const small = W < 70 || compact
 	const tok = small ? 18 : 24
-	const attached = (g.rock?.attached ?? g.hollow?.attached ?? g.house?.attached ?? g.night?.attached ?? g.elina?.attached ?? g.job?.attached ?? []).filter((a) => a.loc === l.id)
+	const attached = (g.rock?.attached ?? g.hollow?.attached ?? g.house?.attached ?? g.night?.attached ?? g.elina?.attached ?? g.job?.attached ?? g.lair?.attached ?? []).filter((a) => a.loc === l.id)
 	const burning = (!!g.house || !!g.night) && attached.some((a) => a.code === HOUSE.fire)
 	// The Longest Night: a decoy or a trap on the location; The Captives at The Farmhouse
 	const decoy = !!g.night?.decoys.includes(l.id)
@@ -980,7 +1006,7 @@ function LocTile({
 					{enemyHp(g, site) - site.damage}♥{site.exhausted ? ' · zZ' : ''}
 				</div>
 			)}
-			{(l.revealed || !!g.deep || !!g.light) && l.flood > 0 && (
+			{(l.revealed || !!g.deep || !!g.light || !!g.lair) && l.flood > 0 && (
 				<>
 					<div className="flood" style={{ height: l.flood === 2 ? '72%' : '36%' }} />
 					{compact && (
@@ -1106,7 +1132,7 @@ function LocTile({
 					})}
 				{lantern && <StoryChip code={lanternCode(g)} w={W * 0.46} hot={myTurn && here} onTap={() => (here && myTurn ? setPop({ kind: 'loc', id: l.id }) : openZoom(lanternCode(g)))} />}
 				{attached.map((a) => (
-					<StoryChip key={a.uid} code={a.code} w={W * 0.46} danger onTap={() => (myTurn && (here || ahead) ? setPop({ kind: 'loc', id: me.loc! }) : openZoom(a.code))} />
+					<StoryChip key={a.uid} code={a.code} w={W * 0.46} danger spent={'exhausted' in a && !!a.exhausted} onTap={() => (myTurn && (here || ahead) ? setPop({ kind: 'loc', id: me.loc! }) : openZoom(a.code))} />
 				))}
 				{enemies.map((e) => (
 					<EnemyChip key={e.uid} g={g} e={e} w={W * 0.46} onTap={() => setPop({ kind: 'enemy', uid: e.uid })} hot={myTurn && fightTargets(g, me).includes(e)} />
@@ -1117,10 +1143,10 @@ function LocTile({
 }
 
 /** A story asset or an attachment sitting on a location (tap: its abilities; hold: read it). */
-function StoryChip({ code, w, onTap, hot, danger }: { code: string; w: number; onTap: () => void; hot?: boolean; danger?: boolean }) {
+function StoryChip({ code, w, onTap, hot, danger, spent }: { code: string; w: number; onTap: () => void; hot?: boolean; danger?: boolean; spent?: boolean }) {
 	const press = usePress(onTap, () => openZoom(code))
 	return (
-		<div {...press} style={{ cursor: 'pointer' }} title={card(code).name}>
+		<div {...press} style={{ cursor: 'pointer', ...(spent ? { transform: 'rotate(12deg)', filter: 'brightness(.6)' } : {}) }} title={card(code).name + (spent ? ' (exhausted)' : '')}>
 			<Art
 				code={code}
 				style={{ width: w, height: w * 0.8, borderRadius: 4, border: `2px solid ${danger ? '#c86' : '#b9a3ff'}`, boxShadow: hot ? '0 0 12px #cbb8ff' : '0 2px 6px #000' }}
@@ -1257,7 +1283,7 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 				}}
 			/>
 			<div style={{ position: 'absolute', left: 2, bottom: 1, fontSize: 11, background: '#000b', padding: '0 3px', borderRadius: 2 }}>
-				{enemyHp(g, e) - e.damage}♥
+				{slumbering(e) ? `zZ ${g.lair?.dagon ?? 0}/${dagonWakesAt(g)}` : `${enemyHp(g, e) - e.damage}♥`}
 			</div>
 			{e.doom > 0 && (
 				<div className="enemy-doom" title={`${e.doom} doom on it`}>
@@ -1492,9 +1518,10 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 								</div>
 							</div>
 							{done ? (
-								<div style={{ display: 'flex', gap: 4 }}>
-									<ChaosToken t={t.token!} size={t.token2 ? 64 : 84} />
-									{t.token2 && <ChaosToken t={t.token2} size={64} />}
+								<div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', maxWidth: 190, gap: 4 }}>
+									<ChaosToken t={t.token!} size={t.seen && t.seen.length > 2 ? 44 : t.token2 ? 64 : 84} />
+									{t.token2 && <ChaosToken t={t.token2} size={t.seen && t.seen.length > 2 ? 44 : 64} />}
+									{(t.seen ?? []).slice(2).map((x, k) => <ChaosToken key={k} t={x} size={44} />)}
 								</div>
 							) : <Bag size={84} glow onClick={() => act({ t: 'reveal' })} />}
 							<div>
@@ -1919,7 +1946,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		code = e.code
 		info = (
 			<div>
-				Fight {enemyStat(g, e, 'fight')} · Evade {enemyStat(g, e, 'evade')} · Health {enemyHp(g, e) - e.damage}/{enemyHp(g, e)}
+				{slumbering(e) ? `Asleep: ${g.lair?.dagon ?? 0} of the ${dagonWakesAt(g)} resources that wake him. He cannot be attacked, evaded or engaged` : <>Fight {enemyStat(g, e, 'fight')} · Evade {enemyStat(g, e, 'evade')} · Health {enemyHp(g, e) - e.damage}/{enemyHp(g, e)}</>}
 				{g.hollow && e.code === HOLLOW.poison ? ` · ${enemyDmg(g, e)} damage (${g.hollow.growth[e.uid] ?? 0} overgrowth)` : ''}
 				{e.engaged != null ? ` · engaged with ${g.invs[e.engaged].name}` : ''}
 				{e.exhausted ? ' · exhausted' : ''}
@@ -1944,7 +1971,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 			)
 		const fightable = fightTargets(g, me).includes(e)
 		const canFight = can || (myTurn && bonusAction(g, me, 'fight'))
-		buttons.push(
+		if (!slumbering(e)) buttons.push(
 			<button key="f" className="btn" disabled={!canFight || !fightable} onClick={() => go({ t: 'fight', enemy: e.uid })}>
 				Fight ({skillValue(g, me, 'c', 'fight')} vs {enemyStat(g, e, 'fight')})
 			</button>,
@@ -1952,7 +1979,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				Evade ({skillValue(g, me, 'a', 'evade')} vs {enemyStat(g, e, 'evade')})
 			</button>,
 		)
-		if (e.loc === me.loc && e.engaged !== me.idx)
+		if (e.loc === me.loc && e.engaged !== me.idx && !slumbering(e))
 			buttons.push(
 				<button key="g" className="btn" disabled={!can} onClick={() => go({ t: 'engage', enemy: e.uid })}>
 					Engage
@@ -3352,14 +3379,15 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onOffer }: { onOffer?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onOffer }: { onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} onOffer={onOffer} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
 	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} onReef={onReef} />
 	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} onGear={onGear} />
 	if (g.gear) return <GearEnd g={g} onHome={onHome} onNew={onNew} onLight={onLight} />
-	if (g.light) return <LightEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.light) return <LightEnd g={g} onHome={onHome} onNew={onNew} onLair={onLair} />
+	if (g.lair) return <LairEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
@@ -4400,7 +4428,7 @@ function LightMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => v
 
 /** A Light in the Fog is over: the resolution, the log (diving suits, the map, the key), who takes each relic — saved
  * once, when the player confirms. Drowned (R3): play it again, or accept the end of the campaign. */
-function LightEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function LightEnd({ g, onHome, onNew, onLair }: { g: Game; onHome: () => void; onNew: () => void; onLair?: () => void }) {
 	const o = g.over!
 	const lost = o.resolution === 'R3'
 	const guide = GUIDE[g.scenario]
@@ -4458,7 +4486,7 @@ function LightEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: ()
 					)}
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
 						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						{lost ? (saved === 'yes' ? 'The Innsmouth Conspiracy ends here.' : 'Play it again, or accept the end of the campaign.') : 'Next in the campaign: Scenario VII, The Lair of Dagon — still being built.'}
+						{lost ? (saved === 'yes' ? 'The Innsmouth Conspiracy ends here.' : 'Play it again, or accept the end of the campaign.') : 'Next in the campaign: Scenario VII, The Lair of Dagon.'}
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
@@ -4472,9 +4500,14 @@ function LightEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: ()
 							{lost ? 'The campaign is lost' : 'Record in the campaign log'}
 						</button>
 					)}
-					<button className={canSave ? 'btn' : 'btn glow'} onClick={onHome}>
+					<button className={canSave || (onLair && saved === 'yes' && !lost) ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
+					{onLair && saved === 'yes' && !lost && (
+						<button className="btn glow" onClick={onLair}>
+							Scenario VII: The Lair of Dagon →
+						</button>
+					)}
 				</div>
 			</Parch>
 		</div>
@@ -4774,3 +4807,106 @@ function JobEnd({ g, onHome, onNew, onOffer }: { g: Game; onHome: () => void; on
 		</div>
 	)
 }
+
+// ---------------------------------------------------------------- The Lair of Dagon
+/** The Lair of Dagon: the spent keys (each one makes the skulls worse), curse and bless tokens in the bag, and how close
+ * Dagon is to waking (tap / hold: the scenario reference card). */
+function LairMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const f = g.lair!
+	const curse = inBag(g, 'curse')
+	const bless = inBag(g, 'bless')
+	const asleep = g.enemies.some(slumbering)
+	const awake = g.enemies.some((e) => e.code === LAIR.awake)
+	return (
+		<div className="frame harper-marker lair-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Keys spent on the scenario card (the skull token) · curse and bless tokens in the chaos bag · Dagon. Tap: the scenario reference card">
+			<div className="title" style={{ color: '#d8e0a8', fontSize: 15, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+				Spent
+				{f.spent.length ? f.spent.map((k) => <KeyDot key={k} k={k} size={12} />) : <span className="muted" style={{ fontSize: 12 }}>no keys yet</span>}
+			</div>
+			<div className="muted" style={{ fontSize: 13, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 5 }}>
+				<ChaosToken t="curse" size={17} /> {curse}
+				<ChaosToken t="bless" size={17} /> {bless}
+				{asleep && <span style={{ color: f.dagon ? '#ffb08a' : undefined }}>· Dagon {f.dagon}/{dagonWakesAt(g)}</span>}
+				{awake && <span style={{ color: '#ff7a5a' }}>· Dagon wakes!</span>}
+			</div>
+		</div>
+	)
+}
+
+/** The Lair of Dagon is over: what happened, then the lead investigator's answer to Oceiros Marsh (one of three), which
+ * adds a token to the bag for the rest of the campaign. Saved once, when the answer is given. */
+function LairEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const guide = GUIDE[g.scenario]
+	const [answer, setAnswer] = useState<'R2' | 'R3' | 'R4' | null>(null)
+	const chain = [...(o.chain ?? [o.resolution]), ...(answer ? [answer] : [])].map((id) => guide.resolutions.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x)
+	const shown = answer ? chain.slice(-1) : chain
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const mine = (() => {
+		const log = loadTicLog()
+		if (!log || log.investigators.length !== g.invs.length || !g.invs.every((i, k) => log.investigators[k] === i.code)) return null
+		return log
+	})()
+	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>(() => (mine?.flags.includes(`lair:${g.seed}`) ? 'yes' : 'none'))
+	const say = (id: 'R2' | 'R3' | 'R4') => {
+		setAnswer(id)
+		if (mine && mine.step === 'the_lair_of_dagon' && saved !== 'yes') setSaved(saveTicLog({ ...lairApply(mine, g, g.invs.map(deckCodes), id), updated: Date.now() }) ? 'yes' : 'no')
+	}
+	const asking = !answer && saved !== 'yes'
+	const token = OCEIROS.find((x) => x.id === answer)?.token
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={chain.at(-1)?.title ?? 'The End'} sub={guide.name} w={860}>
+				<div style={{ maxHeight: 260, overflowY: 'auto' }}>
+					{shown.map((x) => (
+						<div key={x.id} className="story" style={{ whiteSpace: 'pre-line', marginBottom: 8 }}>{strip(x.text)}</div>
+					))}
+				</div>
+				<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+					<b>Campaign log</b>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					<div>Unspent Experience: +{o.xp} each (the victory display) — don’t spend it yet.</div>
+					{g.invs.map((i) => (
+						<div key={i.idx}>
+							{i.name}: {i.resigned ? 'resigned, then captured' : i.defeated ? 'defeated and captured' : 'captured'}
+							{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+						</div>
+					))}
+					{token && (
+						<div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+							Added to the chaos bag for the rest of the campaign: <ChaosToken t={token} size={26} />
+						</div>
+					)}
+					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
+						{!asking && 'Next in the campaign: Interlude IV, Hidden Truths — still being built.'}
+					</div>
+				</div>
+				{asking && <div className="title" style={{ marginTop: 10, fontSize: 18 }}>The lead investigator must decide:</div>}
+				<div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 10 }}>
+					{asking
+						? OCEIROS.map((x) => (
+								<button key={x.id} className="btn glow" onClick={() => say(x.id)}>
+									{x.label}
+								</button>
+							))
+						: (
+								<button className="btn glow" onClick={onHome}>
+									Title screen
+								</button>
+							)}
+					{saved !== 'yes' && (
+						<button className="btn" onClick={onNew}>
+							Play again
+						</button>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+

@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Abducted, Car, GearState, JobState, LightState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, Car, GearState, JobState, LairState, LightState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -130,6 +130,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.reef) return reefConnected(g, l)
 	if (g.gear) return gearConnected(g, l)
 	if (g.light) return lightConnected(g, l)
+	if (g.lair) return lairConnected(g, l)
 	if (g.job) return jobConnected(g, l)
 	return [
 		[0, -1],
@@ -180,6 +181,7 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.deep) return deepHp(g, e)
 	if (g.reef) return reefHp(g, e)
 	if (g.light) return lightHp(g, e)
+	if (g.lair) return lairHp(g, e)
 	if (g.job) return jobHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	// Mother Rachel gets +2 health per investigator
@@ -196,6 +198,8 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (g.traces) return tracesStat(g, e, s, v)
 	if (g.job) return jobStat(g, e, s, v)
 	if (g.light) return lightStat(g, e, s, v)
+	// Initiate of Dagon: +2 fight and +2 evade while it has no doom on it
+	if (g.lair && e.code === ELINA.initiate && !e.doom) return v + 2
 	// Winged One: its evade is the shroud value of its location
 	if (g.gear && e.code === GEAR.winged && s === 'evade') return loc(g, e.loc) ? shroud(g, loc(g, e.loc)!) : 0
 	// Brood Queen: +1 fight for each other Insect enemy in play
@@ -237,7 +241,7 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 	if (g.night) v += nightSkill(g, i, s)
 	// Headdress of Y'ha-nthlei: +1 while investigating a flooded location or attacking/evading an enemy at one
 	if (g.reef && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && holdsRelic(g, i, 'black') && floodFor(g, i) > 0) v += 1
-	if (g.light && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && i.play.some((c) => c.code === REEF.headdress) && (loc(g, i.loc)?.flood ?? 0) > 0) v += 1
+	if ((g.light || g.lair) && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && i.play.some((c) => c.code === REEF.headdress) && (loc(g, i.loc)?.flood ?? 0) > 0) v += 1
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
@@ -416,6 +420,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'a_light_in_the_fog') {
 		setupLight(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'the_lair_of_dagon') {
+		setupLair(g, s)
 		run(g)
 		return g
 	}
@@ -753,6 +762,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('reef')) return reefStep(g, s)
 			if (s.k.startsWith('gear')) return gearStep(g, s)
 			if (s.k.startsWith('light')) return lightStep(g, s)
+			if (s.k.startsWith('lair')) return lairStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			if (s.k.startsWith('job')) return jobStep(g, s)
 			return choice(g, s)
@@ -782,6 +792,8 @@ function phase(g: Game, p: Game['phase']) {
 		for (const i of rotate(g)) later(g, { k: 'mythosDraw', inv: i.idx })
 		// Hemlock House, agendas 2 and 3: when the mythos phase ends, make a predation test
 		if (g.house) later(g, { k: 'houseMythosEnds' })
+		// Wizard of the Order: 1 doom at the end of the mythos phase
+		if (g.lair) later(g, { k: 'lairMythosEnds' })
 		later(g, { k: 'phase', p: 'investigation' })
 	} else if (p === 'investigation') {
 		say(g, `— Round ${g.round}: Investigation phase —`)
@@ -807,6 +819,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.reef ? [{ k: 'reefEnemyEnds' }] : []),
 			...(g.gear ? [{ k: 'gearEnemyEnds' }] : []),
 			...(g.light ? [{ k: 'lightEnemyEnds' }] : []),
+			...(g.lair ? [{ k: 'lairEnemyEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
@@ -838,8 +851,8 @@ function turnStart(g: Game, i: Investigator) {
 	if (g.heath) heathTurnStart(g, i)
 	if (g.traces) tracesTurnStart(g, i)
 	const l = loc(g, i.loc)
-	// the struggle for air is The Pit of Despair's rule (and Devil Reef's agendas')
-	i.gasping = (g.scenario === 'the_pit_of_despair' && !!l && l.flood === 2) || (!!g.reef && floodFor(g, i) === 2)
+	// the struggle for air is The Pit of Despair's rule (and Devil Reef's and The Lair of Dagon's agendas')
+	i.gasping = ((g.scenario === 'the_pit_of_despair' || !!g.lair) && !!l && l.flood === 2) || (!!g.reef && floodFor(g, i) === 2)
 	// Psychic Pull: lose 1 action
 	if (g.reef?.lose.includes(i.idx)) {
 		i.actions -= g.reef.lose.filter((x) => x === i.idx).length
@@ -917,6 +930,7 @@ function upkeep(g: Game) {
 		for (const e of g.enemies) if (g.gear.stalled.includes(e.uid)) e.exhausted = true
 		g.gear.stalled = []
 	}
+	if (g.lair) for (const a of g.lair.attached) a.exhausted = false
 	engageAll(g)
 	const order = rotate(g)
 	now(g,
@@ -933,6 +947,7 @@ function upkeep(g: Game) {
 		...(g.reef ? [{ k: 'reefRoundEnds' }] : []),
 		...(g.gear ? [{ k: 'gearRoundEnds' }] : []),
 		...(g.light ? [{ k: 'lightRoundEnds' }] : []),
+		...(g.lair ? [{ k: 'lairRoundEnds' }] : []),
 		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
 		...(g.job ? [{ k: 'jobRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
@@ -961,6 +976,7 @@ export function agendaCard(g: Game) {
 	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
 	if (isJob(g)) return ENC[JOB.agendas[Math.min(2, g.agenda.stage) - 1]]
 	if (isLight(g)) return ENC[LIGHT.agendas[g.agenda.stage - 1]]
+	if (isLair(g)) return ENC[lairAgendaCode(g)]
 	if (isGear(g)) return ENC[g.agenda.stage === 1 ? (g.gear?.agenda1 === 'v1' ? GEAR.agendaV1 : GEAR.agendaV2) : GEAR.agenda2]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
@@ -976,6 +992,7 @@ export function actCard(g: Game) {
 	if (isReef(g)) return ENC[REEF.act]
 	if (isGear(g)) return ENC[GEAR.act]
 	if (isLight(g)) return ENC[LIGHT.acts[g.act.stage - 1]]
+	if (isLair(g)) return ENC[LAIR.acts[g.act.stage - 1]]
 	if (isJob(g) && g.job) return ENC[g.act.stage === 1 ? JOB.act1[g.job.gang] : g.act.stage === 2 ? JOB.act2[g.job.gang] : JOB.music]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
@@ -989,7 +1006,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g)) return false
+	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -1006,6 +1023,7 @@ function advanceAgenda(g: Game) {
 	if (isReef(g)) return reefAgenda(g)
 	if (isGear(g)) return gearAgenda(g)
 	if (isLight(g)) return lightAgenda(g)
+	if (isLair(g)) return lairAgenda(g)
 	if (isTraces(g)) return tracesAgenda(g)
 	if (isJob(g)) return jobAgenda(g)
 	const a = agendaCard(g)
@@ -1042,6 +1060,7 @@ function advanceAct(g: Game) {
 	if (isElina(g)) return elinaCheckAct(g)
 	if (isJob(g)) return jobAct(g)
 	if (isLight(g)) return lightAct(g)
+	if (isLair(g)) return lairAct(g)
 	if (isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
@@ -1086,9 +1105,9 @@ function raiseFlood(g: Game, l: Location): boolean {
 	const max = floodMax(l)
 	if (l.flood >= max) return false
 	l.flood = (l.flood + 1) as 1 | 2
-	say(g, `${g.light ? lightName(l) : nameOf(l.code)} is now ${l.flood === 2 ? 'fully' : 'partially'} flooded.`)
+	say(g, `${g.light || g.lair ? lightName(l) : nameOf(l.code)} is now ${l.flood === 2 ? 'fully' : 'partially'} flooded.`)
 	if (g.reef) idolWakes(g, l)
-	if (g.light) lightIdol(g, l.id)
+	if (g.light || g.lair) lightIdol(g, l.id)
 	return true
 }
 function setFlood(g: Game, l: Location, lvl: 1 | 2) {
@@ -1096,9 +1115,9 @@ function setFlood(g: Game, l: Location, lvl: 1 | 2) {
 	const to = Math.min(lvl, max) as 1 | 2
 	if (l.flood >= to) return
 	l.flood = to
-	say(g, `${nameOf(l.code)} is now ${to === 2 ? 'fully' : 'partially'} flooded.`)
+	say(g, `${g.lair ? lightName(l) : nameOf(l.code)} is now ${to === 2 ? 'fully' : 'partially'} flooded.`)
 	if (g.reef) idolWakes(g, l)
-	if (g.light) lightIdol(g, l.id)
+	if (g.light || g.lair) lightIdol(g, l.id)
 }
 
 function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
@@ -1116,6 +1135,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isReef(g)) return reefRevealed(g, l)
 	if (isGear(g)) return gearRevealed(g, l)
 	if (isLight(g)) return lightRevealed(g, l)
+	if (isLair(g)) return lairRevealed(g, l, s.inv)
 	if (isTraces(g)) return tracesRevealed(g, l)
 	if (isJob(g)) return
 	if (g.floodMode === 1) raiseFlood(g, l)
@@ -1190,6 +1210,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isReef(g)) return reefLocAbilities(g, i, l)
 	if (isGear(g)) return gearLocAbilities(g, i, l)
 	if (isLight(g)) return lightLocAbilities(g, i, l)
+	if (isLair(g)) return lairLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	if (isJob(g)) return jobLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
@@ -1279,7 +1300,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.gear) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.gear || !!g.lair) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1370,7 +1391,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 		}
 		case 'engage': {
 			const e = enemy(g, it.enemy)
-			if (!needAction() || !e || e.loc !== i.loc || e.engaged === i.idx || e.site) return false
+			if (!needAction() || !e || e.loc !== i.loc || e.engaged === i.idx || e.site || slumbering(e)) return false
 			g.prompt = null
 			spendAction(g, i)
 			later(g, { k: 'engageNow', enemy: e.uid, inv: i.idx })
@@ -1662,7 +1683,7 @@ function choice(g: Game, s: Step) {
 			const e = enemy(g, s.enemy)
 			if (!e) return
 			// Priest of Dagon: when it would be evaded with no doom on it, it heals, readies and takes 1 doom instead
-			if (g.elina && priestRises(g, e)) return
+			if ((g.elina || g.lair) && priestRises(g, e)) return
 			e.exhausted = true
 			e.engaged = null
 			say(g, `${i!.name} evades ${nameOf(e.code)}.`)
@@ -1790,6 +1811,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isReef(g)) return reefLocAbility(g, i, l, what)
 	if (isGear(g)) return gearLocAbility(g, i, l, what)
 	if (isLight(g)) return lightLocAbility(g, i, l, what)
+	if (isLair(g)) return lairLocAbility(g, i, l, what)
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (isJob(g)) return jobLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
@@ -1831,7 +1853,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	const to = loc(g, id)
 	if (!to) return
 	const from = i.loc
-	if (g.light && from !== id && !lightOpen(g, i, id)) return say(g, `${i.name} cannot go there.`)
+	if ((g.light || g.lair) && from !== id && !lightOpen(g, i, id)) return say(g, `${i.name} cannot go there.`)
 	if (g.hollow && from !== id) thorns(g, i, from, id)
 	i.loc = id
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
@@ -1840,13 +1862,14 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// One Last Job: Sadie Sheldon and Naomi O'Bannion cannot move — they stay behind
 	// A Light in the Fog: enemies cannot follow you into the Holding Cells
 	if (g.job || g.light) for (const e of g.enemies) if (e.engaged === i.idx && e.loc !== id) e.engaged = null
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light || g.lair ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
 	if (g.traces) tracesMoved(g, i, from, id)
 	if (g.gear) now(g, { k: 'gearCheckAct' })
 	if (g.light && from !== id) lightEntered(g, i, to)
+	if (g.lair && from !== id) lairEntered(g, i, to)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
@@ -1898,6 +1921,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 	if (g.deep) deepAfterEngage(g, e, i)
 	if (g.reef) reefAfterEngage(g, e, i)
 	if (g.light) lightAfterEngage(g, e, i)
+	if (e.code === LAIR.cerenerian) addTokens(g, 'curse', 2)
 	if (e.code === PIT.amalgam && i.keys.length) {
 		g.prompt = {
 			kind: 'choose',
@@ -1984,6 +2008,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isGear(g) && gearTreachery(g, i, code)) return
 	if (isLight(g) && c.type === 'enemy') return lightEnemyDrawn(g, i, code)
 	if (isLight(g) && lightTreachery(g, i, code, surge)) return
+	if (isLair(g) && c.type === 'enemy') return lairEnemyDrawn(g, i, code)
+	if (isLair(g) && lairTreachery(g, i, code, surge)) return
 	if (isTraces(g) && (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code))) return void storyOut(g, i, code)
 	if (isTraces(g) && c.type === 'enemy') return tracesEnemyDrawn(g, i, code)
 	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
@@ -2204,11 +2230,11 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (g.night) now(g, { k: 'nightAfterAttack', enemy: uid })
 	if (g.heath) heathAfterAttack(g, e)
 	if (ride && !also) now(g, ...ride.crew.filter((x) => x !== i.idx).map((x) => ({ k: 'gearMotorcar', enemy: uid, inv: x })))
-	if (g.elina || g.reef || g.gear) dawsonReacts(g, i)
+	if (g.elina || g.reef || g.gear || g.lair) dawsonReacts(g, i)
 	if (g.traces) tracesAfterAttack(g, e, i)
 	// The Final Evening: an Elusive resident slips away after it attacks (if it was ready)
 	if (g.eve && !e.exhausted && /\bElusive\b/.test(keyText(g, e.code))) now(g, { k: 'eveElusive', enemy: uid })
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef ?? g.gear)!.massive.push(uid)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef ?? g.gear ?? g.lair)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -2331,10 +2357,11 @@ function checkDefeat(g: Game) {
 		if (g.light) g.light.captured = g.light.captured.filter((x) => x !== i.idx)
 	}
 	if (g.gear && active(g).length) now(g, { k: 'gearCheckAct' })
+	if (g.lair && active(g).length) now(g, { k: 'lairCheck' })
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2352,6 +2379,7 @@ function endScenario(g: Game, res: string) {
 	if (isReef(g)) res = reefEnding(g, res)
 	if (isGear(g)) res = gearEnding(g, res)
 	if (isLight(g)) res = lightEnding(g, res)
+	if (isLair(g)) res = lairEnding(g, res)
 	if (isTraces(g)) res = tracesEnding(g, res)
 	if (isJob(g)) res = jobEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
@@ -2361,7 +2389,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isLight(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isLight(g) || isLair(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2402,10 +2430,12 @@ function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 }
 
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
-	for (const slot of new Set(slotsOf(played.code))) {
-		const used = i.play.flatMap((x) => slotsOf(x.code)).filter((s) => s === slot).length
+	// The Lair of Dagon: when he comes in with you, Thomas Dawson takes up the ally slot (his card says so)
+	const slots = (code: string) => (g.lair?.dawsonAlly && code === ELINA.dawson ? ['ally'] : slotsOf(code))
+	for (const slot of new Set(slots(played.code))) {
+		const used = i.play.flatMap((x) => slots(x.code)).filter((s) => s === slot).length
 		if (used <= (SLOT_LIMIT[slot] ?? 1)) continue
-		const opts = i.play.filter((x) => x.uid !== played.uid && slotsOf(x.code).includes(slot) && !PCARDS[x.code]?.permanent)
+		const opts = i.play.filter((x) => x.uid !== played.uid && slots(x.code).includes(slot) && !PCARDS[x.code]?.permanent)
 		if (!opts.length) {
 			discardInPlay(g, i, played)
 			return
@@ -2502,7 +2532,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 				title: `${nameOf(src)}: move to a connecting location`,
 				options: opts.map((id) => {
 					const x = loc(g, id)!
-					return { id, label: g.light ? spot(x) : x.revealed ? nameOf(x.code) : g.gear ? gearName(x) : 'Tidal Tunnel', code: x.revealed ? x.code : undefined }
+					return { id, label: g.light ? spot(x) : g.lair ? lightName(x) : x.revealed ? nameOf(x.code) : g.gear ? gearName(x) : 'Tidal Tunnel', code: x.revealed ? x.code : undefined }
 				}),
 				then: 'pickMove',
 			}
@@ -2658,6 +2688,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = lightToken(g, tok, i, hard)
 		if (v) return v
 	}
+	if (isLair(g)) {
+		const v = lairToken(g, tok, i, hard)
+		if (v) return v
+	}
 	if (isTraces(g)) {
 		const v = tracesToken(g, tok, i, hard)
 		if (v) return v
@@ -2666,8 +2700,9 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = jobToken(g, tok, i, hard)
 		if (v) return v
 	}
-	// a curse token: -2 (it leaves the bag once revealed)
-	if (tok === 'curse') return { v: -2, note: 'Curse: -2. It returns to the token pool.' }
+	// curse and bless tokens: -2 / +2, reveal another token (they leave the bag once revealed)
+	if (tok === 'curse') return { v: -2, note: 'Curse: -2, and reveal another token. It leaves the bag.', again: true }
+	if (tok === 'bless') return { v: 2, note: 'Bless: +2, and reveal another token. It leaves the bag.', again: true }
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -2711,19 +2746,24 @@ function revealToken(g: Game) {
 	t.tokenNote = tv.note
 	let autoWin = !!tv.win
 	let chained: string[] = []
+	// with curse and bless tokens about, revealed tokens wait outside the bag until the test ends: none comes up twice
+	const strict = !!g.lair || !!g.deep
+	const left = [...g.bag]
+	take(left, tok)
+	const drawToken = () => (strict ? left.splice(pick(left.length, rng(g)), 1)[0] : g.bag[pick(g.bag.length, rng(g))])
 	// Hemlock Vale: the elder thing during a parley reveals another token (its value is added)
-	if (tv.again) {
-		const tok2 = g.bag[pick(g.bag.length, rng(g))]
+	if (tv.again && (!strict || left.length)) {
+		const tok2 = drawToken()
 		const tv2 = tokenValue(g, tok2, i, false)
 		t.token2 = tok2
 		t.tokenValue += tv2.v
 		t.tokenNote = `${tv.note} Second token: ${tok2.replace('_', ' ')} (${tv2.v >= 0 ? '+' : ''}${tv2.v}).${tv2.note ? ' ' + tv2.note : ''}`
 		if (tv2.auto) tv.auto = true
 		// A Light in the Fog: each skull at a flooded location reveals yet another token
-		let more = !!g.light && !!tv2.again
+		let more = (!!g.light || strict) && !!tv2.again
 		const seen = [tok2]
-		while (more && seen.length < 12) {
-			const x = g.bag[pick(g.bag.length, rng(g))]
+		while (more && (strict ? left.length > 0 : seen.length < 12)) {
+			const x = drawToken()
 			const xv = tokenValue(g, x, i, false)
 			seen.push(x)
 			t.tokenValue += xv.v
@@ -2731,7 +2771,13 @@ function revealToken(g: Game) {
 			if (xv.auto) tv.auto = true
 			more = !!xv.again
 		}
-		if (g.light) chained = seen
+		if (g.light || strict) chained = seen
+	}
+	t.seen = [tok, ...chained]
+	// The Lair of Dagon, cultist: a curse token revealed during the same test means automatic failure
+	if (g.lair && t.seen.includes('cultist') && t.seen.includes('curse')) {
+		tv.auto = true
+		t.tokenNote += ' Cultist and curse: you fail automatically.'
 	}
 	t.autoFail = !!tv.auto || (t.autoFailOn != null && tok === t.autoFailOn)
 	if (t.autoFailOn && tok === t.autoFailOn) t.tokenNote = `${tv.note ? tv.note + ' ' : ''}Revealing this token makes you fail automatically.`
@@ -2751,10 +2797,11 @@ function revealToken(g: Game) {
 	else if (isNight(g)) t.after.push(...nightTokenAfter(g, tok, t.success!, hard, i))
 	else if (isHeath(g)) t.after.push(...heathTokenAfter(g, tok, t.success!, hard, i))
 	else if (isElina(g)) t.after.push(...elinaTokenAfter(g, tok, t.success!, hard, i))
-	else if (isDeep(g)) t.after.push(...deepTokenAfter(g, tok, t.success!, i))
+	else if (isDeep(g)) t.after.push(...t.seen.flatMap((x) => deepTokenAfter(g, x, t.success!, i)))
 	else if (isReef(g)) t.after.push(...reefTokenAfter(g, tok, t.success!, hard, i))
 	else if (isGear(g)) t.after.push(...gearTokenAfter(g, tok, t.success!, hard, i))
 	else if (isLight(g)) t.after.push(...[tok, ...chained].flatMap((x) => lightTokenAfter(g, x, t.success!, hard, i)))
+	else if (isLair(g)) t.after.push(...t.seen.flatMap((x) => lairTokenAfter(x, t.success!, hard, i)))
 	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
 	else if (isJob(g)) t.after.push(...jobTokenAfter(g, tok, t.success!, hard, i))
 	else {
@@ -2762,7 +2809,7 @@ function revealToken(g: Game) {
 		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
 		if (tok === 'elder_thing' && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
 	}
-	if (tok === 'curse') take(g.bag, 'curse')
+	for (const x of t.seen) if (x === 'curse' || x === 'bless') take(g.bag, x)
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 
@@ -2796,7 +2843,8 @@ function testDone(g: Game) {
 		if (isRock(g)) steps.push(...rockFailed(g, t))
 		if (isHouse(g)) steps.push(...houseFailed(g, t))
 		if (isHeath(g)) steps.push(...heathFailed(g, t))
-		if (isReef(g) || isGear(g) || isLight(g)) steps.push(...reefFailed(g, t))
+		if (isReef(g) || isGear(g) || isLight(g) || isLair(g)) steps.push(...reefFailed(g, t))
+		if (isLair(g)) steps.push(...lairFailed(g, t))
 		// The Hemlock Curse: if this skill test fails, discard each card in your hand
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
@@ -2827,15 +2875,18 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.traces && tracesHit(g, i, e, n)) return
 	// Caught in the Crossfire: the damage waits for its test
 	if (g.job && src !== 'xf' && jobCrossfire(g, i, e, n, src)) return
+	if (slumbering(e)) return say(g, 'Dagon slumbers: nothing you do can harm him.')
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (g.job) jobDamaged(g, e)
+	// Apostle of Dagon: when an investigator damages it, 1 curse token
+	if (n > 0 && e.code === LAIR.apostle) addTokens(g, 'curse', 1)
 	// Mother Rachel, Forced: after you deal damage to her, a different Resident enemy at her location attacks you
 	if (g.eve && e.code === EVE.rachel && src !== 'move' && e.damage < enemyHp(g, e)) now(g, { k: 'eveRachelHits', inv: i.idx })
 	if (e.damage < enemyHp(g, e)) return
 	if (g.hollow && hollowDefeat(g, e)) return
 	if (g.house && e.site) return houseLocDefeated(g, e)
-	if (g.elina && priestRises(g, e)) return
+	if ((g.elina || g.lair) && priestRises(g, e)) return
 	if (g.reef && terrorSurvives(g, e)) return
 	if (g.gear && gearTerror(g, e)) return
 	say(g, `${nameOf(e.code)} is defeated!`)
@@ -2852,7 +2903,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (pc) {
 		const owner = g.invs.find((x) => x.idx === i.idx)!
 		owner.discard.push({ uid: e.uid, code: e.code })
-	} else if (ENC[e.code]?.victory || (g.heath && ENC[e.code]?.victory === 0)) g.victory.push(e.code)
+	} else if (ENC[e.code]?.victory || ((g.heath || g.lair) && ENC[e.code]?.victory === 0)) g.victory.push(e.code)
 	// The Longest Night: enemies go to the Enemy deck's own discard pile
 	else if (g.night && NIGHT.deck.includes(e.code)) g.night.enemyDiscard.push(e.code)
 	else g.encDiscard.push(e.code)
@@ -6961,7 +7012,7 @@ export const siteEnemy = (g: Game, l: Location) => g.enemies.find((e) => e.site 
 export const houseSeals = (g: Game) => g.locs.reduce((n, l) => n + (l.seal ?? 0), 0)
 /** Can this location be investigated (a Locked Door)? */
 export function canInvestigate(g: Game, l: Location) {
-	return l.revealed && !g.house?.attached.some((a) => a.code === HOUSE.locked && a.loc === l.id) && !g.elina?.attached.some((a) => a.code === ELINA.locked && a.loc === l.id) && !g.job?.attached.some((a) => a.code === JOB.locked && a.loc === l.id)
+	return l.revealed && !g.lair?.attached.some((a) => a.code === LAIR.locked && a.loc === l.id) && !g.house?.attached.some((a) => a.code === HOUSE.locked && a.loc === l.id) && !g.elina?.attached.some((a) => a.code === ELINA.locked && a.loc === l.id) && !g.job?.attached.some((a) => a.code === JOB.locked && a.loc === l.id)
 }
 /** Is Fungal Rot blanking this asset's text box? */
 export function blanked(g: Game, uid: number) {
@@ -9572,7 +9623,11 @@ export function soakOf(code: string): { hp?: number; san?: number; name: string 
 export function isAloof(g: Game, e: Enemy) {
 	// One Last Job: each enemy with clues on it is aloof (it is on your side)
 	if (g.job && (e.clues ?? 0) > 0) return true
+	// Dagon (Deep in Slumber) cannot attack, engage or be attacked
+	if (slumbering(e)) return true
 	if (!/\bAloof\b/.test(keyText(g, e.code))) return false
+	// The Lair of Dagon's acts: Suspects lose aloof
+	if (g.lair) return false
 	// The Rescue: the kidnapper loses aloof
 	if (g.elina && g.act.stage === 2 && e.code === g.elina.kidnapper) return false
 	// Lloigor loses aloof while an investigator at its location has no cards in hand
@@ -10997,7 +11052,8 @@ function priestRises(g: Game, en: Enemy): boolean {
 	en.exhausted = false
 	en.doom = 1
 	say(g, 'The Priest of Dagon rises again, chanting (1 doom on it).')
-	later(g, { k: 'checkDoom' })
+	// doom is only counted in the mythos phase (Elina Harper's table counts it at once)
+	if (!g.lair) later(g, { k: 'checkDoom' })
 	return true
 }
 /** An enemy defeated in Innsmouth: Suspects, the Jail, Winged One. Returns true if it was dealt with here. */
@@ -17543,6 +17599,7 @@ function lightConnected(g: Game, l: Location): string[] {
 }
 /** May this investigator move there? Captives can't move; the locked Lighthouse Basement asks for the blue key. */
 export function lightOpen(g: Game, i: Investigator, to: string) {
+	if (g.lair) return lairOpen(g, i, to)
 	if (!g.light) return true
 	if (captive(g, i)) return false
 	const t = loc(g, to)
@@ -18315,3 +18372,918 @@ function lightStep(g: Game, s: Step) {
 			return now(g, { k: 'lightTide', left: s.data.left - 1, done: [...s.data.done, s.choice] })
 	}
 }
+
+// ================================================================ The Lair of Dagon (The Innsmouth Conspiracy, Scenario VII)
+// The masonic hall of the Esoteric Order of Dagon, one week earlier. Act 1: the hall — Grand Entryway, two halls on each
+// floor behind Foul Corridors, and the locked third floor; find the purple key and open the way down. Act 2: only the
+// Entryway is left, with the seven Tidal Tunnels around it; find the Doorway to the Depths and the green key. Act 3: the
+// Lair, where Dagon sleeps; put 3 clues per investigator on the act before he wakes. Keys are spent onto the scenario card
+// (each makes the skulls worse) and nearly everything adds curse tokens to the bag.
+export const LAIR = {
+	scenario: '07274',
+	agenda1: { v1: '07275', v2: '07276' },
+	agenda2: { v1: '07277', v2: '07278' },
+	agenda3: '07279',
+	acts: ['07280', '07281', '07282'],
+	entryway: '07283',
+	blood: '07284',
+	deep: '07285',
+	foul: '07286',
+	loyalty: '07287',
+	rebirth: '07288',
+	silence: '07289',
+	doorway: '07290',
+	lair: '07291',
+	/** Deep in Slumber / Awakened and Enraged */
+	dagon: '07292a',
+	awake: '07292b',
+	apostle: '07293',
+	cerenerian: '07294',
+	oaths: '07295',
+	gathering: '07296',
+	ritual: '07297',
+	heralds: '07298',
+	barrier: '07299',
+	statue: '07300',
+	blessed: '07300b',
+	acolyte: '01169',
+	wizard: '01170',
+	chanting: '01171',
+	locked: '01174',
+	tidal: '07100',
+	syzygy: '07101',
+}
+export const isLair = (g: Game) => g.scenario === 'the_lair_of_dagon'
+const LAIR_SETS = ['the_lair_of_dagon', 'agents_of_dagon', 'pentagram', 'locked_doors']
+/** The hall as in the guide: the third floor on top, the Grand Entryway at the bottom. The pairs of halls are shuffled. */
+const LAIR_ENTRY: [number, number] = [1, 2]
+const LAIR_FIRST: [number, number][] = [[0, 2], [2, 2]]
+const LAIR_SECOND: [number, number][] = [[0, 1], [2, 1]]
+/** The seven caves around the Grand Entryway (each connects to it, none to another). */
+export const LAIR_CAVES: [number, number][] = [[0, 1], [1, 1], [2, 1], [0, 2], [2, 2], [0, 3], [2, 3]]
+/** The connections printed on the cards (both sides agree); "Grand Entryway is connected to each Cave" is text. */
+export const LAIR_LINKS: [string, string][] = [
+	[LAIR.entryway, LAIR.blood],
+	[LAIR.entryway, LAIR.deep],
+	[LAIR.entryway, LAIR.foul],
+	[LAIR.foul, LAIR.loyalty],
+	[LAIR.foul, LAIR.rebirth],
+	[LAIR.foul, LAIR.silence],
+	[LAIR.doorway, LAIR.lair],
+]
+/** The crests four abilities ask for ("the blue, red, white, or yellow key"). */
+const CRESTS: Key[] = ['blue', 'red', 'white', 'yellow']
+const MAX_CURSE = 10
+export const inBag = (g: Game, tok: string) => g.bag.filter((t) => t === tok).length
+/** Add curse or bless tokens to the chaos bag (never more than 10 of a kind); returns how many went in. */
+function addTokens(g: Game, tok: 'curse' | 'bless', n: number) {
+	const k = Math.max(0, Math.min(n, MAX_CURSE - inBag(g, tok)))
+	for (let x = 0; x < k; x++) g.bag.push(tok)
+	if (k) say(g, `${k} ${tok} token${k > 1 ? 's are' : ' is'} added to the chaos bag (${inBag(g, tok)} in it).`)
+	return k
+}
+function dropTokens(g: Game, tok: 'curse' | 'bless', n: number) {
+	const k = Math.min(n, inBag(g, tok))
+	for (let x = 0; x < k; x++) take(g.bag, tok)
+	if (k) say(g, `${k} ${tok} token${k > 1 ? 's leave' : ' leaves'} the chaos bag (${inBag(g, tok)} left).`)
+	return k
+}
+/** Has an investigator remembered this ("unlocked the third floor", "…the entrance to the caves", "…the final depths")? */
+export const lairKnows = (g: Game, what: 'third' | 'caves' | 'depths') => !!g.lair?.unlocked.includes(what)
+/** How many resources wake Dagon. */
+export const dagonWakesAt = (g: Game) => players(g) + 2
+export const slumbering = (e: Enemy) => e.code === LAIR.dagon
+const caveLoc = (l: Location) => hasTrait(l.code, 'cave')
+
+function lairConnected(g: Game, l: Location): string[] {
+	return g.locs
+		.filter((o) => o !== l && ((l.code === LAIR.entryway && caveLoc(o)) || (o.code === LAIR.entryway && caveLoc(l)) || LAIR_LINKS.some(([a, b]) => (a === l.code && b === o.code) || (b === l.code && a === o.code))))
+		.map((o) => o.id)
+}
+/** May this investigator move there? A ready Stone Barrier keeps everyone in; the Third Floor Hall is locked. */
+export function lairOpen(g: Game, i: Investigator, to: string) {
+	const f = g.lair!
+	if (f.attached.some((a) => a.code === LAIR.barrier && a.loc === i.loc && !a.exhausted)) return false
+	const t = loc(g, to)
+	return !(t?.code === LAIR.silence && !t.revealed && !lairKnows(g, 'third'))
+}
+function lairHp(g: Game, e: Enemy) {
+	const base = (card(e.code) as { hp?: number }).hp ?? 1
+	if (e.code === LAIR.awake) return base + 6 * players(g)
+	// the acts: each Suspect enemy gets +1 health per investigator; so does the Apostle
+	return base + (e.code === LAIR.apostle || isSuspect(e.code) ? players(g) : 0)
+}
+
+function setupLair(g: Game, s: Setup) {
+	const flags = s.tic?.flags ?? []
+	const memories = [...(s.tic?.memories ?? [])]
+	const together = memories.includes('a decision to stick together')
+	const guard = memories.includes('a jailbreak') ? SUSPECT_BY_KEY[flags.find((x) => x.startsWith('kidnapper:'))?.slice(10) ?? ''] : undefined
+	const f: LairState = {
+		agenda1: memories.includes('an encounter with a secret cult') ? 'v1' : 'v2',
+		agenda2: together ? 'v1' : 'v2',
+		unlocked: [],
+		spent: [],
+		attached: [],
+		dagon: 0,
+		massive: [],
+		guard: guard ?? null,
+		dawsonAlly: together,
+		how: null,
+		teachings: flags.filter((x) => x.startsWith('teachings:')).map((x) => x.slice(10)),
+		notes: [],
+		memories,
+		flags: [...flags],
+	}
+	g.lair = f
+	for (const t of s.tic?.added ?? []) g.bag.push(t)
+	// Investigator setup: Elina Harper sits this one out; Teachings of the Order is permanent (it starts in play)
+	for (const i of g.invs) {
+		i.deck = i.deck.filter((c) => c.code !== ELINA.harper)
+		for (const c of i.deck.filter((c) => c.code === DEEP.teachings)) i.play.push(inPlay(g, c, i.idx))
+		i.deck = i.deck.filter((c) => c.code !== DEEP.teachings)
+	}
+	g.keysAside = { up: ['black', 'blue', 'green', 'purple', 'red'], down: shuffle<Key>(['white', 'yellow'], rng(g)) }
+	const entry = addLoc(g, LAIR.entryway, ...LAIR_ENTRY)
+	shuffle([LAIR.blood, LAIR.deep], rng(g)).forEach((c, k) => addLoc(g, c, ...LAIR_FIRST[k]))
+	addLoc(g, LAIR.foul, 1, 1)
+	shuffle([LAIR.loyalty, LAIR.rebirth], rng(g)).forEach((c, k) => addLoc(g, c, ...LAIR_SECOND[k]))
+	addLoc(g, LAIR.silence, 1, 0)
+	for (const i of g.invs) i.loc = entry.id
+	g.setAside = [LAIR.syzygy, LAIR.syzygy, LAIR.tidal, LAIR.tidal, LAIR.apostle, LAIR.dagon, LAIR.statue, ELINA.dawson]
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!LAIR_SETS.includes(c.set) || !['enemy', 'treachery'].includes(c.type) || [LAIR.apostle, LAIR.dagon, LAIR.awake].includes(c.code)) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		i.damage = s.trauma?.[k]?.physical ?? 0
+		i.horror = s.trauma?.[k]?.mental ?? 0
+		drawOpening(g, i)
+	})
+	say(g, 'Thursday, September 15, 1927. One week earlier: the masonic hall of the Esoteric Order of Dagon.')
+	const n = memories.length
+	say(g, `${n} ${n === 1 ? 'memory' : 'memories'} recovered:`)
+	if (n <= 4) addTokens(g, 'bless', 5)
+	else addTokens(g, 'curse', n <= 7 ? 2 : 5)
+	g.steps = []
+	if (together) later(g, { k: 'lairDawsonAsk' })
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'revealLoc', loc: entry.id }, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- locations
+function lairRevealed(g: Game, l: Location, who?: number) {
+	switch (l.code) {
+		case LAIR.blood:
+			return keyOut(g, l, 'red')
+		case LAIR.silence:
+			return keyOut(g, l, 'purple')
+		case LAIR.deep:
+		case PIT.undergroundRiver:
+			raiseFlood(g, l)
+			return
+		case PIT.underwaterCavern:
+			return setFlood(g, l, 2)
+		case PIT.tidalPool:
+			return placeKeyFacedown(g, l)
+		case LAIR.rebirth:
+			// the investigator who revealed it draws the set-aside Apostle of Dagon
+			if (!g.setAside.includes(LAIR.apostle)) return
+			take(g.setAside, LAIR.apostle)
+			return now(g, { k: 'revealEnc', inv: who ?? leader(g).idx, code: LAIR.apostle })
+		case LAIR.doorway: {
+			// the green key goes on the location with the most clues
+			const most = Math.max(...g.locs.map((x) => x.clues))
+			const at = g.locs.filter((x) => x.clues === most)
+			if (at.length === 1) return keyOut(g, at[0], 'green')
+			return now(g, { k: 'lairAsk', p: { kind: 'choose', inv: leader(g).idx, title: 'Doorway to the Depths: the green key goes on the location with the most clues. Which one?', options: at.map(locOpt), then: 'lairGreen' } })
+		}
+	}
+}
+function lairEntered(g: Game, i: Investigator, l: Location) {
+	if (g.act.stage === 1 && l.code === LAIR.entryway) now(g, { k: 'lairCheck' })
+	if (l.code === LAIR.lair) now(g, { k: 'lairDread', inv: i.idx })
+}
+const crests = (i: Investigator) => i.keys.filter((k) => CRESTS.includes(k))
+const statueOf = (i: Investigator) => i.play.find((c) => c.code === LAIR.statue || c.code === LAIR.blessed)
+const humanoidsAt = (g: Game, id: string | null) => g.enemies.filter((e) => e.loc === id && !slumbering(e) && hasTrait(e.code, 'humanoid'))
+const obstacles = (g: Game, id: string) => g.lair!.attached.filter((a) => a.loc === id)
+
+function lairLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typeof locAbilities> {
+	const f = g.lair!
+	const out: ReturnType<typeof locAbilities> = []
+	const price = 3 * players(g)
+	const holds = (k: Key) => active(g).some((x) => x.loc === l.id && x.keys.includes(k))
+	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
+	if (l.code === LAIR.entryway && !lairKnows(g, 'caves') && holds('purple') && cluesAt(g, l.id) >= price) out.push({ what: 'caves', label: `Spend the purple key and ${price} clues, as a group: unlock the entrance to the caves`, action: true })
+	if (l.code === LAIR.deep && i.keys.includes('red')) out.push({ what: 'statue', label: 'Spend the red key: set the crest of blood into the altar and take the Y’ha-nthlei Statue', action: true, code: LAIR.statue })
+	if (l.code === LAIR.foul && !lairKnows(g, 'third') && i.keys.includes('black')) out.push({ what: 'third', label: 'Spend the black key: unlock the third floor', action: true })
+	if (l.code === LAIR.loyalty && crests(i).length) out.push({ what: 'loyalty', label: 'Spend the blue, red, white or yellow key: choose 3 boons', action: false })
+	if (l.code === LAIR.doorway && !lairKnows(g, 'depths') && holds('green') && cluesAt(g, l.id) >= price) out.push({ what: 'depths', label: `Spend the green key and ${price} clues, as a group: unlock the final depths`, action: true })
+	if (l.code === LAIR.lair && g.act.stage === 3 && i.clues) out.push({ what: 'ritual', label: 'Disrupt the ritual: test Willpower or Agility (3) to place 1 of your clues on the act', action: true })
+	if (f.dagon > 0 && i.keys.length && g.enemies.some((e) => slumbering(e) && e.loc === l.id)) out.push({ what: 'calm', label: 'Spend 1 key: remove 1 resource from Dagon', action: true, code: LAIR.dagon })
+	if (l.code === PIT.underwaterCavern && caverns(g, i, l).length) out.push({ what: 'cavern', label: 'Swim to a flooded cave', action: true })
+	for (const a of obstacles(g, l.id)) {
+		if (a.code === LAIR.locked) out.push({ what: `locked:${a.uid}`, label: 'Locked Door: test Combat or Agility (4) to discard it', action: true, code: a.code })
+		else if (!a.exhausted) out.push({ what: `barrier:${a.uid}`, label: 'Stone Barrier: test Agility (1), Combat (2) or Intellect (3) to exhaust it', action: true, code: a.code })
+	}
+	if (obstacles(g, l.id).length && crests(i).length) out.push({ what: 'clear', label: 'Spend the blue, red, white or yellow key: discard each Obstacle attached here', action: false })
+	const st = statueOf(i)
+	if (st && !st.exhausted) {
+		const cursed = st.code === LAIR.statue
+		if (humanoidsAt(g, l.id).length && (!cursed || inBag(g, 'curse') <= MAX_CURSE - 2)) out.push({ what: 'strike', label: `Y’ha-nthlei Statue: exhaust it${cursed ? ' and add 2 curse tokens' : ''} to deal 1 damage to a Humanoid enemy here`, action: false, code: st.code })
+		if (!cursed && inBag(g, 'curse')) out.push({ what: 'purify', label: 'Y’ha-nthlei Statue: exhaust it to replace 2 curse tokens in the bag with bless tokens', action: false, code: st.code })
+	}
+	if (st?.code === LAIR.statue && crests(i).length) out.push({ what: 'turn', label: 'Spend the blue, white, red or yellow key: ready the Y’ha-nthlei Statue and flip it to its Blessed side', action: true, code: LAIR.blessed })
+	if (i.keys.length && active(g).some((x) => x !== i && x.loc === l.id)) out.push({ what: 'give', label: 'Give keys to another investigator here', action: true })
+	if (i.play.some((c) => c.code === DEEP.teachings && !c.exhausted) && TEACHINGS.some((t) => !f.teachings.includes(t.id))) out.push({ what: 'teachings', label: 'Teachings of the Order: exhaust it for an effect not yet chosen this campaign', action: false, code: DEEP.teachings })
+	if (i.play.some((c) => c.code === REEF.mantle && !c.exhausted) && l.flood > 0 && flooded(g, i, l).length) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
+	if (l.code === LAIR.entryway) out.push({ what: 'resign', label: 'Resign: you’ve had enough of this place', action: true })
+	return out
+}
+function spendKey(g: Game, i: Investigator, k: Key) {
+	take(i.keys, k)
+	g.lair!.spent.push(k)
+	say(g, `${i.name} spends the ${k} key (${g.lair!.spent.length} on the scenario card).`)
+}
+/** Spend one of these keys (asking which, if there is a choice), then go on with `next`. */
+function lairPay(g: Game, i: Investigator, keys: Key[], next: string, title: string) {
+	if (keys.length === 1) return now(g, { k: 'lairPaid', inv: i.idx, choice: keys[0], data: { next } })
+	g.prompt = { kind: 'choose', inv: i.idx, title: `${title}: spend which key?`, options: keys.map((k) => ({ id: k, label: `The ${k} key` })), then: 'lairPaid', data: { next } }
+}
+function lairLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const f = g.lair!
+	const [verb, arg] = what.split(':')
+	const group = (k: Key) => {
+		const holder = [i, ...active(g).filter((x) => x !== i && x.loc === l.id)].find((x) => x.keys.includes(k))!
+		spendKey(g, holder, k)
+		gearSpend(g, l.id, 3 * players(g), i.idx)
+	}
+	switch (verb) {
+		case 'keys':
+			return takeKeys(g, i, l)
+		case 'caves':
+			group('purple')
+			f.unlocked.push('caves')
+			say(g, 'The entrance to the caves is unlocked. Gather at the Grand Entryway.')
+			return now(g, { k: 'lairCheck' })
+		case 'depths':
+			group('green')
+			f.unlocked.push('depths')
+			say(g, 'The final depths are unlocked.')
+			return now(g, { k: 'lairCheck' })
+		case 'third':
+			spendKey(g, i, 'black')
+			f.unlocked.push('third')
+			return say(g, 'The third floor is unlocked.')
+		case 'statue': {
+			spendKey(g, i, 'red')
+			take(g.setAside, LAIR.statue)
+			i.play.push(inPlay(g, { uid: g.uid++, code: LAIR.statue }, i.idx))
+			say(g, `The crest fits the altar with a click: ${i.name} takes the Y’ha-nthlei Statue.`)
+			return notice(g, { kind: 'notice', style: 'card', title: 'Y’ha-nthlei Statue', code: LAIR.statue, text: card(LAIR.statue).text })
+		}
+		case 'loyalty':
+			return lairPay(g, i, crests(i), 'loyalty', 'Hall of Loyalty')
+		case 'clear':
+			return lairPay(g, i, crests(i), 'clear', 'Clear the way')
+		case 'turn':
+			return lairPay(g, i, crests(i), 'turn', 'Y’ha-nthlei Statue')
+		case 'calm':
+			return lairPay(g, i, [...i.keys], 'calm', 'Dagon stirs')
+		case 'ritual':
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Disrupt the ritual: which skill?', options: (['w', 'a'] as Skill[]).map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i, x)}) vs 3` })), then: 'lairTry', data: { diff: { w: 3, a: 3 }, label: 'Lair of Dagon', won: { k: 'lairPlace', inv: i.idx } } }
+			return
+		case 'locked':
+		case 'barrier': {
+			const diff: Partial<Record<Skill, number>> = verb === 'locked' ? { c: 4, a: 4 } : { a: 1, c: 2, i: 3 }
+			const name = verb === 'locked' ? 'Locked Door' : 'Stone Barrier'
+			g.prompt = { kind: 'choose', inv: i.idx, title: `${name}: which skill?`, options: (Object.keys(diff) as Skill[]).map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i, x)}) vs ${diff[x]}` })), then: 'lairTry', data: { diff, label: name, won: { k: verb === 'locked' ? 'lairUnlock' : 'lairPush', uid: Number(arg) } } }
+			return
+		}
+		case 'strike': {
+			const st = statueOf(i)
+			if (!st) return
+			st.exhausted = true
+			if (st.code === LAIR.statue) addTokens(g, 'curse', 2)
+			const at = humanoidsAt(g, l.id)
+			if (at.length === 1) return now(g, { k: 'hitEnemy', inv: i.idx, enemy: at[0].uid, n: 1, src: st.code })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Y’ha-nthlei Statue: deal 1 damage to which Humanoid enemy?', options: at.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), then: 'lairStrike', data: st.code }
+			return
+		}
+		case 'purify': {
+			const st = statueOf(i)
+			if (!st) return
+			st.exhausted = true
+			addTokens(g, 'bless', dropTokens(g, 'curse', 2))
+			return
+		}
+		case 'give':
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Give which keys to whom?',
+				options: active(g).filter((x) => x !== i && x.loc === l.id).flatMap((x) => [...(i.keys.length > 1 ? [{ id: `${x.idx}:all`, label: `All ${i.keys.length} keys to ${x.name}` }] : []), ...i.keys.map((k) => ({ id: `${x.idx}:${k}`, label: `The ${k} key to ${x.name}` }))]),
+				then: 'lairGive',
+			}
+			return
+		case 'teachings':
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Teachings of the Order: choose an effect you have not yet chosen this campaign',
+				options: TEACHINGS.map((t) => ({ id: t.id, label: t.label, disabled: f.teachings.includes(t.id), code: DEEP.teachings })), then: 'lairTeachings', optional: true,
+			}
+			return
+		case 'cavern':
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Underwater Cavern: swim to which flooded cave?', options: caverns(g, i, l).map(locOpt), then: 'pickMove' }
+			return
+		case 'mantle': {
+			const c = i.play.find((c) => c.code === REEF.mantle && !c.exhausted)
+			if (!c) return
+			c.exhausted = true
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Awakened Mantle: move to which connecting flooded location?', options: flooded(g, i, l).map(locOpt), then: 'pickMove' }
+			return
+		}
+		case 'resign':
+			i.resigned = true
+			for (const k of i.keys) (l.keys.push(k), l.hiddenKeys.push(k))
+			i.keys = []
+			l.clues += i.clues
+			i.clues = 0
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			say(g, `${i.name} slips out of the front doors (resigned).`)
+			if (!active(g).length) {
+				g.steps = []
+				return later(g, { k: 'end', res: 'no_resolution' })
+			}
+			engageAll(g)
+			return now(g, { k: 'endTurn', inv: i.idx }, { k: 'lairCheck' })
+	}
+}
+
+// ---------------------------------------------------------------- enemies
+/** An empty location has no investigators and no enemies. */
+const emptyLocs = (g: Game) => g.locs.filter((l) => !active(g).some((i) => i.loc === l.id) && !g.enemies.some((e) => e.loc === l.id))
+function lairSpawn(g: Game, code: string, at: string, exhausted = false) {
+	const e: Enemy = { uid: g.uid++, code, damage: 0, doom: code === LAIR.acolyte ? 1 : 0, exhausted, engaged: null, loc: at, keys: [] }
+	g.enemies.push(e)
+	say(g, `${nameOf(code)} ${code === LAIR.dagon ? 'sleeps' : 'spawns'} at ${lightName(loc(g, at)!)}${e.doom ? ' with 1 doom' : ''}.`)
+	engageAll(g)
+	return e
+}
+function lairEnemyDrawn(g: Game, i: Investigator, code: string) {
+	if (/Spawn<\/b> - Any empty location/.test(ENC[code]?.text ?? '')) {
+		const at = emptyLocs(g)
+		if (!at.length) {
+			g.encDiscard.push(code)
+			return say(g, `There is no empty location: ${nameOf(code)} is discarded.`)
+		}
+		if (at.length === 1) return void lairSpawn(g, code, at[0].id)
+		g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(code)} spawns at any empty location: choose one`, options: at.map(locOpt), then: 'lairSpawnAt', data: { code } }
+		return
+	}
+	spawnEngaged(g, code, i)
+	if (code === LAIR.apostle && g.keysAside.up.includes('black')) {
+		take(g.keysAside.up, 'black')
+		g.enemies.at(-1)!.keys.push('black')
+		say(g, 'The Apostle of Dagon wears the black key.')
+	}
+	if (hasTrait(code, 'deep one')) lightIdol(g, i.loc)
+}
+/** Dagon (Deep in Slumber) turns over: Awakened and Enraged. */
+function dagonWakes(g: Game, e: Enemy) {
+	e.code = LAIR.awake
+	e.damage = 0
+	e.exhausted = false
+	g.lair!.dagon = 0
+	say(g, 'DAGON AWAKENS.')
+	notice(g, { kind: 'notice', style: 'card', title: 'Dagon', code: LAIR.awake, text: card(LAIR.awake).text })
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function lairToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; again?: boolean } | null {
+	const n = g.lair!.spent.length
+	switch (tok) {
+		case 'skull':
+			return { v: -(hard ? 2 : 1) * n, note: `${n} spent key${n === 1 ? '' : 's'} on the scenario card.` }
+		case 'cultist':
+			return { v: hard ? -2 : 0, note: 'Reveal another token: a curse token during this test makes you fail automatically.', again: true }
+		case 'tablet':
+			return { v: -3, note: hard ? 'Place each key you control on your location and take 1 damage.' : i.keys.length ? 'If you fail, place each key you control on your location.' : '' }
+		case 'elder_thing':
+			return { v: -4, note: hard ? 'Add 2 curse tokens to the chaos bag.' : 'If you fail, add 1 curse token to the chaos bag.' }
+	}
+	return null
+}
+function lairTokenAfter(tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (!hard && success) return []
+	if (tok === 'tablet') return [{ k: 'lairDrop', inv: i.idx }, ...(hard ? [{ k: 'tokenDamage', inv: i.idx, dmg: 1 }] : [])]
+	if (tok === 'elder_thing') return [{ k: 'lairCurse', n: hard ? 2 : 1 }]
+	return []
+}
+/** What failing a test sets off where you stand: the Halls of Blood and Silence, and Dagon. */
+function lairFailed(g: Game, t: SkillTest): Step[] {
+	const i = g.invs[t.inv]
+	const l = loc(g, i.loc)
+	if (!l?.revealed) return []
+	const out: Step[] = []
+	if (l.code === LAIR.silence) out.push({ k: 'lairCurse', n: 1 })
+	if (l.code === LAIR.blood && t.kind === 'investigate') out.push({ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Hall of Blood' })
+	const d = g.enemies.find((e) => (e.code === LAIR.dagon || e.code === LAIR.awake) && e.loc === l.id)
+	if (d) out.push({ k: slumbering(d) ? 'lairStir' : 'lairWrath', inv: i.idx, enemy: d.uid })
+	return out
+}
+const cursedTest = (g: Game) => !!g.test?.seen?.includes('curse')
+
+// ---------------------------------------------------------------- encounter cards
+function lairTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const f = g.lair!
+	const name = nameOf(code)
+	switch (code) {
+		case LAIR.oaths: {
+			g.encDiscard.push(code)
+			const tests: [Skill, number][] = ([['a', 3], ['c', 2], ['i', 2]] as [Skill, number][]).slice(0, g.act.stage)
+			now(g, ...tests.map(([s, d]) => ({ k: 'lairOath', inv: i.idx, skill: s, diff: d })))
+			return true
+		}
+		case LAIR.gathering:
+			g.encDiscard.push(code)
+			addTokens(g, 'curse', 1)
+			now(g, testStep(g, i, 'w', 4, 'treachery', name, { onFail: [{ k: 'lairGather', inv: i.idx }] }))
+			return true
+		case LAIR.ritual:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 4, 'treachery', name, { onFail: [{ k: 'lairEsoteric', inv: i.idx }] }))
+			return true
+		case LAIR.heralds:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', (loc(g, i.loc)?.flood ?? 0) > 0 ? 5 : 3, 'treachery', name, { onFail: [{ k: 'lairHeralds', inv: i.idx }] }))
+			return true
+		case LAIR.barrier:
+		case LAIR.locked: {
+			let at = g.locs.filter((l) => !f.attached.some((a) => a.code === code && a.loc === l.id))
+			if (code === LAIR.locked) {
+				const most = Math.max(...at.map((l) => l.clues))
+				at = at.filter((l) => l.clues === most)
+			} else {
+				const d = distances(g, i.loc!)
+				const near = Math.min(...at.map((l) => d[l.id] ?? 99))
+				at = at.filter((l) => (d[l.id] ?? 99) === near)
+			}
+			if (!at.length) {
+				g.encDiscard.push(code)
+				return true
+			}
+			if (at.length === 1) now(g, { k: 'lairAttach', inv: i.idx, choice: at[0].id, data: code })
+			else g.prompt = { kind: 'choose', inv: leader(g).idx, title: `${name}: attach it to which location (${code === LAIR.locked ? 'the most clues' : 'the nearest'})?`, options: at.map(locOpt), then: 'lairAttach', data: code }
+			return true
+		}
+		case LAIR.chanting: {
+			g.encDiscard.push(code)
+			const cult = g.enemies.filter((e) => e.loc && hasTrait(e.code, 'cultist'))
+			if (cult.length) {
+				const d = distances(g, i.loc!)
+				const near = Math.min(...cult.map((e) => d[e.loc!] ?? 99))
+				const at = cult.filter((e) => (d[e.loc!] ?? 99) === near)
+				if (at.length === 1) now(g, { k: 'lairChant', choice: String(at[0].uid) })
+				else g.prompt = { kind: 'choose', inv: leader(g).idx, title: 'Mysterious Chanting: 2 doom on which of the nearest Cultists?', options: at.map((e) => ({ id: String(e.uid), label: `${nameOf(e.code)} at ${lightName(loc(g, e.loc)!)}`, code: e.code })), then: 'lairChant' }
+				return true
+			}
+			const found = cultistsIn([...g.encDeck, ...g.encDiscard])
+			if (!found.length) return true
+			if (found.length === 1) now(g, { k: 'lairSummon', inv: i.idx, choice: found[0] })
+			else g.prompt = { kind: 'choose', inv: i.idx, title: 'Mysterious Chanting: no Cultist is in play. Search the encounter deck and discard pile for one and draw it', options: found.map((c) => ({ id: c, label: nameOf(c), code: c })), then: 'lairSummon' }
+			return true
+		}
+		case LAIR.tidal:
+			g.encDiscard.push(code)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Tidal Alignment (Peril): choose a location with an investigator — its flood level rises and each investigator there takes 1 damage', options: g.locs.filter((l) => active(g).some((x) => x.loc === l.id)).map(locOpt), then: 'lairTidal' }
+			return true
+		case LAIR.syzygy:
+			g.encDiscard.push(code)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Syzygy (Peril): you must decide',
+				options: [
+					{ id: 'res', label: 'Each investigator loses 3 resources' },
+					{ id: 'hor', label: 'Each investigator takes 2 horror' },
+					{ id: 'doom', label: 'Place 1 doom on the current agenda (it may advance)' },
+				],
+				then: 'lairSyzygy',
+			}
+			return true
+	}
+	void surge
+	return false
+}
+const cultistsIn = (pile: string[]) => [...new Set(pile.filter((c) => ENC[c]?.type === 'enemy' && hasTrait(c, 'cultist')))]
+
+// ---------------------------------------------------------------- agendas and acts
+function lairAgendaCode(g: Game) {
+	const f = g.lair!
+	return g.agenda.stage === 1 ? LAIR.agenda1[f.agenda1] : g.agenda.stage === 2 ? LAIR.agenda2[f.agenda2] : LAIR.agenda3
+}
+function lairAgenda(g: Game) {
+	const f = g.lair!
+	const stage = g.agenda.stage
+	lightNotice(g, lairAgendaCode(g), 'agenda')
+	clearDoom(g)
+	g.agenda.doom = 0
+	if (stage === 1) {
+		g.agenda.stage = 2
+		if (f.agenda1 === 'v1') addTokens(g, 'curse', 2)
+		else dropTokens(g, 'curse', 2)
+		if (f.guard) {
+			const at = byCode(g, LAIR.silence) ?? byCode(g, LAIR.entryway)!
+			const e = lairSpawn(g, f.guard, at.id, f.agenda1 === 'v2')
+			if (f.agenda1 === 'v1' && g.keysAside.up.includes('blue')) {
+				take(g.keysAside.up, 'blue')
+				e.keys.push('blue')
+				say(g, `${nameOf(e.code)} carries the blue key.`)
+			}
+			return notice(g, { kind: 'notice', style: 'card', title: nameOf(e.code), code: e.code, text: `The one who held Agent Harper guards the Order’s hall${e.keys.length ? ', with the blue key' : ''}. Here they are not aloof, cannot be parleyed with, and have +1 health per investigator.` })
+		}
+		if (f.agenda1 === 'v2') return
+		const found = cultistsIn(g.encDeck)
+		if (!found.length) return
+		return now(g, { k: 'lairAsk', p: { kind: 'choose', inv: leader(g).idx, title: 'Search the encounter deck for a Cultist enemy: it spawns at a location connecting to yours', options: found.map((c) => ({ id: c, label: nameOf(c), code: c })), then: 'lairLurk' } })
+	}
+	if (stage === 2) {
+		g.agenda.stage = 3
+		if (f.agenda2 === 'v1') return void addTokens(g, 'curse', 4)
+		dropTokens(g, 'curse', 4)
+		return now(g, { k: 'lairDawsonAsk' }, { k: 'lairSpentAsk' })
+	}
+	f.how = 'agenda'
+	for (const i of active(g)) {
+		i.defeated = true
+		i.mental++
+		say(g, `${i.name} is defeated and suffers 1 mental trauma.`)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: 'R1' })
+}
+/** Each act's Objective: it advances by itself as soon as it is met. */
+export function lairReady(g: Game) {
+	if (!g.lair || !active(g).length) return false
+	if (g.act.stage === 1) return lairKnows(g, 'caves') && active(g).every((i) => loc(g, i.loc)?.code === LAIR.entryway)
+	if (g.act.stage === 2) return lairKnows(g, 'depths')
+	return g.act.clues >= 3 * players(g)
+}
+function lairAct(g: Game) {
+	if (!lairReady(g) || g.over) return
+	const f = g.lair!
+	lightNotice(g, LAIR.acts[g.act.stage - 1], 'act')
+	if (g.act.stage === 1) {
+		g.act.stage = 2
+		const entry = byCode(g, LAIR.entryway)!
+		// a Suspect in play is removed from the game (the keys on it stay behind)
+		for (const e of g.enemies.filter((e) => isSuspect(e.code))) {
+			const l = loc(g, e.loc)
+			if (l) for (const k of e.keys) (l.keys.push(k), l.hiddenKeys.push(k))
+			g.enemies = g.enemies.filter((x) => x !== e)
+			f.guard = null
+			say(g, `${nameOf(e.code)} is removed from the game.`)
+		}
+		for (const l of g.locs.filter((l) => l !== entry)) {
+			if (l.revealed && !l.clues && ENC[l.code]?.victory) g.victory.push(l.code)
+			for (const e of g.enemies.filter((e) => e.loc === l.id)) if (ENC[e.code] && e.code !== LAIR.apostle) g.encDiscard.push(e.code)
+			g.enemies = g.enemies.filter((e) => e.loc !== l.id)
+			for (const a of obstacles(g, l.id)) g.encDiscard.push(a.code)
+			f.attached = f.attached.filter((a) => a.loc !== l.id)
+			// keys left behind are out of reach for good
+			for (const k of [...l.hiddenKeys]) f.lost = [...(f.lost ?? []), k]
+		}
+		g.locs = [entry]
+		const caves = shuffle([LAIR.doorway, PIT.underwaterCavern, PIT.underwaterCavern, PIT.tidalPool, PIT.tidalPool, PIT.undergroundRiver, PIT.undergroundRiver], rng(g))
+		caves.forEach((c, k) => addLoc(g, c, ...LAIR_CAVES[k]))
+		say(g, 'The trapdoor opens: seven Tidal Tunnels under the hall.')
+		for (const l of g.locs) raiseFlood(g, l)
+		const extra = [LAIR.syzygy, LAIR.syzygy, LAIR.tidal, LAIR.tidal]
+		for (const c of extra) take(g.setAside, c)
+		g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, ...extra], rng(g))
+		g.encDiscard = []
+		return
+	}
+	if (g.act.stage === 2) {
+		g.act.stage = 3
+		g.act.clues = 0
+		const door = byCode(g, LAIR.doorway)!
+		// beyond the Doorway, on the side away from the Grand Entryway
+		const l = addLoc(g, LAIR.lair, door.x === 1 ? 1 : door.x === 0 ? -1 : 3, door.x === 1 ? 0 : door.y)
+		setFlood(g, l, 2)
+		take(g.setAside, LAIR.dagon)
+		lairSpawn(g, LAIR.dagon, l.id)
+		notice(g, { kind: 'notice', style: 'card', title: 'Dagon', code: LAIR.dagon, text: card(LAIR.dagon).text })
+		if (g.agenda.stage < 3) addTokens(g, 'curse', g.agenda.stage === 1 ? 10 : 5)
+		return
+	}
+	f.how = 'act'
+	g.steps = []
+	g.test = null
+	later(g, { k: 'end', res: 'R1' })
+}
+function lairEnding(g: Game, res: string) {
+	const f = g.lair!
+	const log: string[] = []
+	if (f.how === 'act') {
+		log.push('The Order’s ritual was disrupted.', '#orders_ritual_was_disrupted')
+		if (g.enemies.some(slumbering)) log.push('Dagon still slumbers.', '#dagon_still_slumbers')
+		else log.push('Dagon has awakened.', '#dagon_has_awakened')
+	} else log.push('Dagon has awakened.', '#dagon_has_awakened')
+	if (f.memories.includes('a jailbreak') && g.victory.some(isSuspect)) log.push('The gatekeeper has been defeated.', '#gatekeeper_has_been_defeated')
+	log.push(...f.notes)
+	g.over = { resolution: 'R1', xp: 0, trauma: {}, log, chain: res === 'no_resolution' ? ['no_resolution', 'R1'] : ['R1'] }
+	return 'R1'
+}
+
+// ---------------------------------------------------------------- steps
+function lairStep(g: Game, s: Step) {
+	const f = g.lair!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const l = loc(g, i?.loc ?? null)
+	const there = loc(g, s.choice ?? null)
+	const gone = !i || isOut(i)
+	switch (s.k) {
+		case 'lairAsk':
+			// a choice that comes after a story window
+			g.prompt = s.p as Prompt
+			return
+		case 'lairCheck':
+			return lairAct(g)
+		case 'lairGreen':
+			if (there) keyOut(g, there, 'green')
+			return
+		case 'lairCurse':
+			return void addTokens(g, 'curse', s.n)
+		case 'lairDrop':
+			if (!gone) dropKeys(g, i, l)
+			return
+		case 'lairDawsonAsk': {
+			const who = active(g)
+			if (!who.length || !g.setAside.includes(ELINA.dawson)) return
+			if (who.length === 1) return now(g, { k: 'lairDawson', choice: String(who[0].idx) })
+			g.prompt = { kind: 'choose', inv: leader(g).idx, title: `Thomas Dawson: who takes control of him?${f.dawsonAlly ? '' : ' (He does not take up an ally slot.)'}`, options: who.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'lairDawson' }
+			return
+		}
+		case 'lairDawson': {
+			const x = g.invs[Number(s.choice)]
+			if (!x || !g.setAside.includes(ELINA.dawson)) return
+			take(g.setAside, ELINA.dawson)
+			x.play.push(inPlay(g, { uid: g.uid++, code: ELINA.dawson }, x.idx))
+			say(g, `Thomas Dawson sticks with ${x.name} (+1 willpower, +1 combat${f.dawsonAlly ? '; an ally' : '; no ally slot'}).`)
+			// Dawson Returns: that investigator may also take 1 spent key
+			for (const t of g.steps) if (t.k === 'lairSpentAsk') t.inv = x.idx
+			return
+		}
+		case 'lairSpentAsk':
+			if (gone || !f.spent.length) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Dawson has something for you: take control of 1 spent key', options: [...new Set(f.spent)].map((k) => ({ id: k, label: `The ${k} key` })), then: 'lairSpentBack', optional: true }
+			return
+		case 'lairSpentBack':
+			if (gone || !f.spent.includes(s.choice)) return
+			take(f.spent, s.choice)
+			i.keys.push(s.choice)
+			return say(g, `${i.name} takes back the ${s.choice} key.`)
+		case 'lairPaid':
+			if (gone || !i.keys.includes(s.choice)) return
+			spendKey(g, i, s.choice)
+			return now(g, { k: 'lairThen', inv: i.idx, next: s.data.next })
+		case 'lairThen':
+			if (gone) return
+			switch (s.next) {
+				case 'loyalty':
+					return now(g, { k: 'lairLoyalty', inv: i.idx, done: [] })
+				case 'clear': {
+					const obs = l ? obstacles(g, l.id) : []
+					f.attached = f.attached.filter((a) => !obs.includes(a))
+					for (const a of obs) g.encDiscard.push(a.code)
+					return say(g, `${obs.map((a) => nameOf(a.code)).join(' and ')} ${obs.length > 1 ? 'are' : 'is'} discarded.`)
+				}
+				case 'turn': {
+					const st = statueOf(i)
+					if (!st) return
+					st.exhausted = false
+					st.code = LAIR.blessed
+					say(g, 'The Y’ha-nthlei Statue turns to its Blessed side.')
+					return notice(g, { kind: 'notice', style: 'card', title: 'Y’ha-nthlei Statue', code: LAIR.blessed, text: card(LAIR.blessed).text })
+				}
+				case 'calm':
+					f.dagon = Math.max(0, f.dagon - 1)
+					return say(g, `Dagon settles (${f.dagon} of ${dagonWakesAt(g)}).`)
+				case 'place':
+					return now(g, { k: 'lairPlace', inv: i.idx, more: true })
+			}
+			return
+		case 'lairLoyalty': {
+			const done = s.done as string[]
+			if (gone || done.length >= 3) return
+			const all = [
+				{ id: 'heal', label: `Heal 1 damage${i.damage ? '' : ' (you have none)'}` },
+				{ id: 'draw', label: 'Draw 2 cards' },
+				{ id: 'res', label: 'Gain 3 resources' },
+				{ id: 'bless', label: 'Add 4 bless tokens to the chaos bag' },
+			]
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Hall of Loyalty: choose ${3 - done.length} more`, options: all.filter((o) => !done.includes(o.id)), then: 'lairBoon', data: done }
+			return
+		}
+		case 'lairBoon':
+			if (gone) return
+			now(g, { k: 'lairLoyalty', inv: i.idx, done: [...s.data, s.choice] })
+			if (s.choice === 'heal') i.damage = Math.max(0, i.damage - 1)
+			else if (s.choice === 'draw') now(g, { k: 'draw', inv: i.idx, n: 2 })
+			else if (s.choice === 'res') now(g, { k: 'gain', inv: i.idx, n: 3 })
+			else addTokens(g, 'bless', 4)
+			return
+		case 'lairTry':
+			if (!gone) now(g, testStep(g, i, s.choice as Skill, s.data.diff[s.choice], 'other', s.data.label, { onWin: [s.data.won] }))
+			return
+		case 'lairUnlock':
+		case 'lairPush': {
+			const a = f.attached.find((x) => x.uid === s.uid)
+			if (!a) return
+			if (s.k === 'lairPush') {
+				a.exhausted = true
+				return say(g, 'The Stone Barrier grinds aside (exhausted: the way out is open until it readies).')
+			}
+			f.attached = f.attached.filter((x) => x !== a)
+			g.encDiscard.push(a.code)
+			return say(g, 'The Locked Door gives way.')
+		}
+		case 'lairPlace':
+			if (gone || g.act.stage !== 3 || !i.clues) return
+			i.clues--
+			g.act.clues++
+			say(g, `${i.name} disrupts the ritual: ${g.act.clues} of ${3 * players(g)} clues on the act.`)
+			if (lairReady(g)) return now(g, { k: 'lairCheck' })
+			// "You may spend 1 key to place 1 more of your clues"
+			if (!s.more && i.clues && i.keys.length) g.prompt = { kind: 'choose', inv: i.idx, title: 'Spend 1 key to place 1 more of your clues on the act?', options: i.keys.map((k) => ({ id: k, label: `Spend the ${k} key` })), then: 'lairPaid', data: { next: 'place' }, optional: true }
+			return
+		case 'lairDread': {
+			// after you enter Lair of Dagon: test your lowest skill (3)
+			if (gone || l?.code !== LAIR.lair) return
+			const low = Math.min(...SKILLS.map((x) => skillValue(g, i, x)))
+			const at = SKILLS.filter((x) => skillValue(g, i, x) === low)
+			if (at.length === 1) return now(g, { k: 'lairDreadTest', inv: i.idx, choice: at[0] })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Lair of Dagon: test your lowest skill (3)', options: at.map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${low})` })), then: 'lairDreadTest' }
+			return
+		}
+		case 'lairDreadTest':
+			if (!gone) now(g, testStep(g, i, s.choice as Skill, 3, 'other', 'Lair of Dagon', { onFail: [{ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Lair of Dagon' }] }))
+			return
+		case 'lairStir': {
+			const e = enemy(g, s.enemy)
+			if (!e || !slumbering(e)) return
+			f.dagon++
+			say(g, `Dagon stirs in his sleep (${f.dagon} of ${dagonWakesAt(g)}).`)
+			if (f.dagon >= dagonWakesAt(g)) dagonWakes(g, e)
+			return
+		}
+		case 'lairWrath': {
+			const e = enemy(g, s.enemy)
+			if (!e || gone) return
+			e.exhausted = false
+			return now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+		}
+		case 'lairStrike':
+			return now(g, { k: 'hitEnemy', inv: s.inv, enemy: Number(s.choice), n: 1, src: s.data })
+		case 'lairGive': {
+			if (gone) return
+			const [to, what] = String(s.choice).split(':')
+			const x = g.invs[Number(to)]
+			const keys = what === 'all' ? [...i.keys] : [what as Key]
+			for (const k of keys) (take(i.keys, k), x.keys.push(k))
+			return say(g, `${i.name} gives ${x.name} the ${keys.join(', ')} key${keys.length > 1 ? 's' : ''}.`)
+		}
+		case 'lairTeachings': {
+			const tea = i?.play.find((c) => c.code === DEEP.teachings && !c.exhausted)
+			if (gone || s.choice === 'skip' || !tea || f.teachings.includes(s.choice)) return
+			tea.exhausted = true
+			f.teachings.push(s.choice)
+			f.notes.push(`#teachings:${s.choice}`)
+			if (s.choice === 'curse') return void dropTokens(g, 'curse', MAX_CURSE)
+			if (s.choice === 'flood') {
+				const wet = g.locs.filter((x) => x.flood > 0)
+				if (wet.length) g.prompt = { kind: 'choose', inv: i.idx, title: 'Teachings of the Order: lower which location’s flood level?', options: wet.map(locOpt), then: 'lairDrain' }
+				return
+			}
+			const at = g.enemies.filter((e) => e.loc === i.loc && !hasTrait(e.code, 'elite'))
+			if (!at.length) return say(g, 'There is no non-Elite enemy here.')
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Teachings of the Order: defeat which enemy?', options: at.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), then: 'lairSmite' }
+			return
+		}
+		case 'lairDrain':
+			if (there) drain(g, there)
+			return
+		case 'lairSmite':
+			return now(g, { k: 'hitEnemy', inv: s.inv, enemy: Number(s.choice), n: 99, src: 'enc' })
+		case 'lairSpawnAt':
+			return void lairSpawn(g, s.data.code, s.choice)
+		case 'lairLurk': {
+			// Encounter in the Deep: the Cultist found spawns at a location connecting to the lead investigator's
+			const lead = leader(g)
+			if (!lead?.loc || !g.encDeck.includes(s.choice)) return
+			take(g.encDeck, s.choice)
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			const at = connected(g, lead.loc).map((id) => loc(g, id)!)
+			if (at.length === 1) return void lairSpawn(g, s.choice, at[0].id)
+			g.prompt = { kind: 'choose', inv: lead.idx, title: `${nameOf(s.choice)} spawns at which connecting location?`, options: at.map(locOpt), then: 'lairSpawnAt', data: { code: s.choice } }
+			return
+		}
+		case 'lairChant': {
+			const e = enemy(g, Number(s.choice))
+			if (e) (e.doom += 2), say(g, `The chanting swells: 2 doom on ${nameOf(e.code)}.`)
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			return
+		}
+		case 'lairSummon':
+			take(g.encDeck.includes(s.choice) ? g.encDeck : g.encDiscard, s.choice)
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			return now(g, { k: 'revealEnc', inv: s.inv, code: s.choice })
+		case 'lairOath':
+			if (!gone) now(g, testStep(g, i, s.skill, s.diff, 'treachery', 'Fulfill the Oaths', { onFail: [{ k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: 'Fulfill the Oaths' }] }))
+			return
+		case 'lairGather': {
+			const cult = g.enemies.filter((e) => hasTrait(e.code, 'cultist'))
+			for (const e of cult) e.doom++
+			if (cult.length) say(g, `Secret Gathering: 1 doom on ${cult.length > 1 ? `each of ${cult.length} Cultists` : nameOf(cult[0].code)}.`)
+			return now(g, { k: 'damage', inv: s.inv, dmg: 0, hor: cursedTest(g) ? 2 : 1, direct: false, src: 'Secret Gathering' })
+		}
+		case 'lairEsoteric': {
+			if (gone) return
+			const hand = i.hand.length > 0
+			const assets = lairAssets(i).length > 0
+			if (cursedTest(g)) return now(g, ...['cards', 'asset'].map((c) => ({ k: 'lairPrice', inv: i.idx, choice: c })))
+			if (!hand || !assets) return hand || assets ? now(g, { k: 'lairPrice', inv: i.idx, choice: hand ? 'cards' : 'asset' }) : undefined
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Esoteric Ritual: what do you give up?', options: [{ id: 'cards', label: `Discard 2 cards from your hand${i.hand.length < 2 ? ' (you have 1)' : ''}` }, { id: 'asset', label: 'Discard an asset you control' }], then: 'lairPrice' }
+			return
+		}
+		case 'lairPrice': {
+			if (gone) return
+			if (s.choice === 'cards') {
+				const n = Math.min(2, i.hand.length)
+				if (n) g.prompt = { kind: 'pickHand', inv: i.idx, title: `Esoteric Ritual: discard ${n} card${n > 1 ? 's' : ''}`, count: n, then: 'discardPicked' }
+				return
+			}
+			const at = lairAssets(i)
+			if (at.length) g.prompt = { kind: 'choose', inv: i.idx, title: 'Esoteric Ritual: discard which asset?', options: at.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'lairSacrifice' }
+			return
+		}
+		case 'lairSacrifice': {
+			const c = i?.play.find((x) => x.uid === Number(s.choice))
+			if (!i || !c) return
+			say(g, `${i.name} gives up ${nameOf(c.code)}.`)
+			// the Statue belongs to nobody's deck
+			if (statueOf(i) === c) i.play = i.play.filter((x) => x !== c)
+			else discardInPlay(g, i, c)
+			return
+		}
+		case 'lairHeralds': {
+			const n = g.test?.by ?? 1
+			if (addTokens(g, 'curse', n) < n) {
+				say(g, 'The bag can hold no more curses: Heralds of the Deep surges.')
+				now(g, { k: 'surge', inv: s.inv })
+			}
+			return
+		}
+		case 'lairAttach':
+			if (!there) return
+			f.attached.push({ uid: g.uid++, code: s.data, loc: there.id, exhausted: false })
+			say(g, `${nameOf(s.data)} is attached to ${lightName(there)}.`)
+			if (s.data === LAIR.barrier && there.flood > 0) {
+				say(g, 'Its location is flooded: Stone Barrier surges.')
+				now(g, { k: 'surge', inv: s.inv })
+			}
+			return
+		case 'lairTidal':
+			if (!there) return
+			if (!raiseFlood(g, there)) now(g, { k: 'surge', inv: s.inv })
+			return now(g, ...active(g).filter((x) => x.loc === there.id).map((x) => ({ k: 'damage', inv: x.idx, dmg: 1, hor: 0, direct: false, src: 'Tidal Alignment' })))
+		case 'lairSyzygy':
+			if (s.choice === 'res') {
+				for (const x of active(g)) x.resources = Math.max(0, x.resources - 3)
+				return say(g, 'Syzygy: each investigator loses 3 resources.')
+			}
+			if (s.choice === 'hor') return now(g, ...active(g).map((x) => ({ k: 'damage', inv: x.idx, dmg: 0, hor: 2, direct: false, src: 'Syzygy' })))
+			g.agenda.doom++
+			say(g, 'Syzygy: 1 doom on the agenda.')
+			return now(g, { k: 'checkDoom' })
+		case 'lairMythosEnds':
+			for (const e of g.enemies) if (e.code === LAIR.wizard) (e.doom++, say(g, 'The Wizard of the Order takes 1 doom.'))
+			return
+		case 'lairEnemyEnds':
+			for (const uid of f.massive) {
+				const e = enemy(g, uid)
+				if (e) e.exhausted = true
+			}
+			f.massive = []
+			return
+		case 'lairRoundEnds':
+			for (const e of g.enemies)
+				if ((e.code === ELINA.priest || e.code === ELINA.initiate) && !e.exhausted && !e.doom) {
+					e.doom = 1
+					say(g, `${nameOf(e.code)} takes 1 doom.`)
+				}
+			return
+	}
+}
+/** Assets an effect can make you discard: anything that isn't permanent. */
+const lairAssets = (i: Investigator) => i.play.filter((c) => !PCARDS[c.code]?.permanent && c.code !== DEEP.teachings)

@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, and Scenario VI, A Light in the Fog, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, Scenario VI, A Light in the Fog, and Scenario VII, The Lair of Dagon, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
 Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
@@ -268,7 +268,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   (after every move and defeat) → R1. `gearEnding`: `#reached_falcon_point_before_sunrise` / `_after_sunrise`. Steps named
   `gear*` go to `gearStep`. `enemyAttacksFor` carries `done` (all scenarios): a Massive enemy no longer attacks the same
   investigator twice when other enemies attack too.
-  A Light in the Fog (Innsmouth Scenario VI) is the very last section of engine.ts (`isLight(g)`, `LIGHT` codes, `g.light`).
+  A Light in the Fog (Innsmouth Scenario VI) comes just before The Lair of Dagon at the end of engine.ts (`isLight(g)`, `LIGHT` codes, `g.light`).
   `y` is the row: 0 Lantern Room, 1 the lighthouse, 2–4 the depths; `lightConnected` = everything on the same row + `LIGHT_LINKS`
   (the printed symbols). `LIGHT_AT`: the Stairwell/Grotto column is the last one, so the Holding Cells (x 4.2, no row) link
   without crossing a tunnel; the map draws a row as one line. `floodMax(l)` (all scenarios) is a location's highest flood
@@ -284,7 +284,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   location chain tokens in `revealToken`. The relics are real cards here (`TIC_STORY`, `RELICS`, `f.aside`/`f.relics`), with
   `lightIdol` and the 'mantle' loc ability. `lightOutcome` → R1–R4, `lightEnding`: `#possesses_a_diving_suit:<code>`,
   `#possess_a_map_of_yhanthlei` (black key), `#possess_the_key_to_yhanthlei` (red), `#lost_the_campaign`. `LightEnd` (Table.tsx)
-  lets the players pass the relics around, then `lightApply` (store.ts): xp stays unspent, step `the_lair_of_dagon` (not built) or
+  lets the players pass the relics around, then `lightApply` (store.ts): xp stays unspent, step `the_lair_of_dagon` or
   `campaign_ended`. Its cards use arkham.build only (ArkhamDB swaps the sides). Steps named `light*` go to `lightStep`.
   The table: `FalconPoint` (Table.tsx; `.falcon-point` in styles.css) draws the lighthouse, `.lamp` and `.beam` (one long strip turning
   about the lantern: keep it a strip, a full-screen square would cost a phone too much memory), the sea rising with the agenda; `lightBelow(g)`
@@ -292,6 +292,23 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `lightBelow` picks the ambience: `lighthouse` / `grotto`. `LightMarker` (Oceiros's face and keys, flooded count, captives behind bars),
   `.cell-bars`, `.lamp-glow`; the intro's beam turns about the lamp in the cliff's picture (`lamp` in Intro.tsx). Sounds `foghorn`, `gate`,
   `chains`, `lullaby`, `lamp`; the `sweep` flash each mythos phase while the lamp is lit.
+  The Lair of Dagon (Innsmouth Scenario VII) is the very last section of engine.ts (`isLair(g)`, `LAIR` codes, `g.lair`; it shares
+  A Light in the Fog's helpers: `keyOut`, `dropKeys`, `lightNotice`, `clearDoom`, `locOpt`, `lightName`, `caverns`, `leader`,
+  `lightIdol`, and `lightOpen` → `lairOpen`). The memories decide the setup: bless/curse tokens by their number, `agenda1` (an
+  encounter with a secret cult), `agenda2` and Dawson with the ally slot (`dawsonAlly`: a decision to stick together), `guard` (a
+  jailbreak: the Suspect of `kidnapper:<key>`, spawned by agenda 1b). `lairConnected` = `LAIR_LINKS` + Grand Entryway ↔ each Cave;
+  the caves (`LAIR_CAVES`) stand in a ring around the Entryway and never touch each other, and the Lair goes beyond the Doorway.
+  `f.spent` = keys on the scenario card (skulls); `lairPay` asks which key → `lairPaid` → `lairThen`; `f.unlocked` third / caves /
+  depths; `lairReady`/`lairAct`: acts advance by themselves (`lairCheck` after moves, defeats, resigning). `f.attached` = Locked Doors
+  and Stone Barriers (an exhausted barrier lets you out; it readies in upkeep). Dagon is one Enemy whose code turns from `LAIR.dagon` to
+  `LAIR.awake`; `slumbering(e)`, `f.dagon` = resources, `lairFailed` = what a failed test sets off where you stand. `addTokens`/
+  `dropTokens` (10 of a kind at most). The Statue is an InPlay with an ENC code (its two sides are two codes); Teachings of the
+  Order starts in play; `give` hands keys over (only in this scenario). `lairEnding` always ends in R1 (`f.how`: act / agenda / null),
+  flags `orders_ritual_was_disrupted`, `dagon_still_slumbers` / `dagon_has_awakened`, `gatekeeper_has_been_defeated`; `LairEnd` asks what
+  to tell Oceiros (`OCEIROS`: R2 elder thing, R3 tablet, R4 cultist) → `lairApply` (store.ts): xp stays unspent, step `hidden_truths`
+  (not built). `LairMarker`: spent keys, curses and blesses, Dagon. No ambience, atmosphere or effects of its own yet (step 5).
+  Steps named `lair*` go to `lairStep`. Curse and bless tokens (`revealToken`, In Too Deep and The Lair of Dagon): each reveals another
+  token, drawn without putting any back; `t.seen` lists every token of the test, and curses and blesses leave the bag.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
   data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
   `TRACES_LINKS` are the real connections (Kris read them off the symbols on the cards: 13 in Arkham, 2 in the
@@ -552,7 +569,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Scenario VII, The Lair of Dagon, and the rest of the campaign, reading `ark.tic` (memories, flags such as
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: The Lair of Dagon's look and sound, Interlude IV, Hidden Truths, and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
@@ -569,7 +586,10 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    get in); Full Tide "cannot" only when nothing at all can flood; Totality looks at the flood level before the entered cave is
    revealed; the elder thing's "nearest" may be an aloof enemy already at your location (then nothing moves); a Hatchling's lost
    action outside your turn comes off your next one; the Waveworn Idol only works on your own turn. The key-passing action
-   (give keys to an investigator at your location) isn't built in any scenario.
+   (give keys to an investigator at your location) is only built in The Lair of Dagon. The Lair of Dagon's guesses: Heralds of the
+   Deep surges if any of its curses doesn't fit in the bag; Dagon doesn't also attack on the failure that wakes him; keys on
+   locations removed by act 1b are lost; doom is only counted in the mythos phase; Dawson is discarded to the deck like a player
+   card. The bot rarely leaves act 1 (tests start some games in act 2 or 3).
 2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
    culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
    abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even

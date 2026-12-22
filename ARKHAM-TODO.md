@@ -27,10 +27,12 @@ list). One step per chat.
   encounter card, acts, agendas and resolutions written to `ark.tic`.
 - [x] (2026-12-21) **3. A Light in the Fog, look and sound.** Intro picture, ambience (foghorn, waves, the lighthouse beam sweeping
   over the table), atmosphere layer, marker, effects. Both modes.
-- [ ] **4. The Lair of Dagon, rules.** Scenario VII: setup from the log, the lair's locations, the Order's cultists and
+- [x] (2026-12-21) **4. The Lair of Dagon, rules.** Scenario VII: setup from the log, the lair's locations, the Order's cultists and
   Dagon's servants, every encounter card, acts, agendas and resolutions.
 - [ ] **5. The Lair of Dagon, look and sound.** Chanting, dripping stone, a slow zoom on the big monsters. Both modes.
-- [ ] **6. Into the Maelstrom, rules.** Scenario VIII, the finale: setup from the whole campaign log (memories,
+- [ ] **6. Interlude IV and Into the Maelstrom, rules.** First Interlude IV, Hidden Truths (the log's step after The Lair
+  of Dagon is `hidden_truths`; its branches are in arkham-cards-data's `campaigns/tic/hidden_truths.json`): the guardian,
+  the story assets, Thomas Dawson leaves, all unspent experience becomes spendable. Then Scenario VIII, the finale: setup from the whole campaign log (memories,
   teachings, story assets, flags), Y'ha-nthlei's locations, Dagon and Hydra, every encounter card, acts, agendas,
   every resolution.
 - [ ] **7. Into the Maelstrom, look and sound, and the ending.** It is the finale: the most dramatic table in Innsmouth.
@@ -39,7 +41,9 @@ list). One step per chat.
   leaving play), Devil Reef (Waveworn Idol, Thomas Dawson's slot, event moves and the swim cost, Salt Marshes errata),
   Elina Harper (Suspects as Victory 0, who picks "any empty location"), Horror in High Gear (three or four starting
   locations, Desolate Road, Falcon Point Approach, who pays clues), A Light in the Fog (hunters and the Holding Cells,
-  when Full Tide "cannot", Totality on a freshly revealed cave). The full list is in CLAUDE.md "Next steps".
+  when Full Tide "cannot", Totality on a freshly revealed cave), The Lair of Dagon (Heralds of the Deep with a nearly full
+  bag, whether Dagon also attacks on the failure that wakes him, keys left behind when the hall is removed). "Any empty
+  location" means no enemies either: Elina Harper only checks for investigators. The full list is in CLAUDE.md "Next steps".
   *Kris: photos of the cards or guide pages in question help here.*
 - [ ] **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the
   decks, experience and the sounds. Fix what is small, add a step here for anything big.

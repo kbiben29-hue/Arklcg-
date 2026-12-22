@@ -145,6 +145,8 @@ export interface SkillTest {
 	parley?: boolean
 	/** a second token revealed by the elder thing during a parley */
 	token2?: string
+	/** every token revealed during the test, in order (curse and bless tokens chain) */
+	seen?: string[]
 }
 
 /** The Feast of Hemlock Vale: the day, the residents and the codex. */
@@ -549,6 +551,34 @@ export interface LightState {
 	/** chaos tokens removed for the rest of the campaign */
 	removed: string[]
 }
+/** The Lair of Dagon: what has been unlocked, the spent keys, Dagon's sleep. */
+export interface LairState {
+	/** which agenda 1 and 2 (the Memories Recovered decide) */
+	agenda1: 'v1' | 'v2'
+	agenda2: 'v1' | 'v2'
+	unlocked: ('third' | 'caves' | 'depths')[]
+	/** keys spent, on the scenario reference card */
+	spent: Key[]
+	/** Locked Doors and Stone Barriers attached to locations (an exhausted barrier lets you out) */
+	attached: { uid: number; code: string; loc: string; exhausted: boolean }[]
+	/** resources on Dagon (Deep in Slumber) */
+	dagon: number
+	massive: number[]
+	/** a jailbreak: the Suspect who held Agent Harper, set aside until agenda 1 advances */
+	guard: string | null
+	/** Thomas Dawson came in with you: he takes up the ally slot */
+	dawsonAlly: boolean
+	/** what led to Resolution 1 (null: everyone resigned or was defeated) */
+	how: 'act' | 'agenda' | null
+	/** keys left in the hall when the caves opened */
+	lost?: Key[]
+	/** Teachings of the Order: effects already chosen this campaign */
+	teachings: string[]
+	notes: string[]
+	memories: string[]
+	/** the campaign log's flags (the intro reads mission_succeeded) */
+	flags: string[]
+}
 export interface GearState {
 	/** the Road deck, top card first */
 	road: string[]
@@ -658,7 +688,7 @@ export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'traces_to_nowhere' | 'one_last_job'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'the_lair_of_dagon' | 'traces_to_nowhere' | 'one_last_job'
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
 	/** One Last Job (The Drowned City, Scenario I) */
@@ -681,6 +711,8 @@ export interface Game {
 	gear?: GearState
 	/** A Light in the Fog (The Innsmouth Conspiracy, Scenario VI) */
 	light?: LightState
+	/** The Lair of Dagon (The Innsmouth Conspiracy, Scenario VII) */
+	lair?: LairState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */

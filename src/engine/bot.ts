@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -191,6 +191,37 @@ export function botMove(g: Game, r: () => number): Intent {
 					const leave = g.act.stage === 3 && (prize || g.agenda.stage === 4 || g.agenda.doom >= 7)
 					const goals = g.locs.filter((x) => x.id !== l.id && (leave ? (x.code === LIGHT.moon && x.revealed) || x.code === LIGHT.gatehouse || (g.agenda.stage === 4 && !x.revealed) : g.act.stage === 2 ? (i.keys.includes('blue') ? x.code === LIGHT.upper : x.id === o?.loc || x.hiddenKeys.includes('blue')) : !x.revealed || x.clues > 0 || x.keys.length > 0))
 					if (goals.length && r() < (l.clues > 0 && !leave && g.act.stage !== 2 ? 0.25 : 0.85)) {
+						const dist: Record<string, number> = {}
+						const q = goals.map((x) => x.id)
+						for (const x of q) dist[x] = 0
+						while (q.length) {
+							const c = q.shift()!
+							for (const n of connected(g, c)) if (dist[n] == null) (dist[n] = dist[c] + 1), q.push(n)
+						}
+						const next = connected(g, l.id).filter((n) => lightOpen(g, i, n) && dist[n] != null && dist[n] < (dist[l.id] ?? 99)).sort((a, b) => dist[a] - dist[b])
+						if (next.length) return { t: 'move', loc: next[0] }
+					}
+				}
+			}
+			// The Lair of Dagon: open the hall floor by floor, gather at the Entryway, find the Doorway, disrupt the ritual
+			if (g.lair) {
+				const ok = (x: { action: boolean }) => !x.action || i.actions >= 1
+				const go = (w: string) => la.find((x) => x.what.startsWith(w) && ok(x))
+				for (const [w, p] of [['caves', 1], ['depths', 1], ['third', 1], ['ritual', 0.95], ['statue', 0.7], ['strike', 0.4], ['purify', 0.3], ['calm', 0.5], ['teachings', 0.1], ['give', 0.05], ['turn', 0.1], ['loyalty', 0.3], ['clear', 0.3], ['barrier', 0.8], ['locked', 0.6], ['mantle', 0.05], ['resign', 0.0005]] as const) {
+					const x = go(w)
+					if (x && r() < p) return { t: 'loc', loc: l.id, what: x.what }
+				}
+				if (!g.enemies.some((e) => e.engaged === i.idx)) {
+					const mates = g.invs.filter((x) => !x.defeated && !x.resigned)
+					const has = (k: string) => mates.some((x) => x.keys.includes(k as never))
+					const clues = mates.reduce((n, x) => n + x.clues, 0)
+					const at = (code: string) => g.locs.find((x) => x.code === code && (x.revealed || code === LAIR.silence))
+					const home = g.act.stage === 1 && (lairKnows(g, 'caves') || (has('purple') && clues >= 3 * g.invs.length))
+					const door = g.act.stage === 2 && has('green') && clues >= 3 * g.invs.length
+					const meet = home ? at(LAIR.entryway) : door ? at(LAIR.doorway) : g.act.stage === 3 && i.clues ? at(LAIR.lair) ?? g.locs.find((x) => x.code === LAIR.lair) : i.keys.includes('black') ? at(LAIR.foul) : undefined
+					if (meet?.id === l.id && (home || door)) return { t: 'endTurn' }
+					const goals = meet ? [meet] : g.locs.filter((x) => x.id !== l.id && (x.code !== LAIR.silence || x.revealed || lairKnows(g, 'third')) && (!x.revealed || x.clues > 0 || x.keys.length > 0))
+					if (goals.length && r() < (l.clues > 0 && !meet ? 0.15 : 0.9)) {
 						const dist: Record<string, number> = {}
 						const q = goals.map((x) => x.id)
 						for (const x of q) dist[x] = 0

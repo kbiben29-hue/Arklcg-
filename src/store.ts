@@ -313,6 +313,30 @@ export function lightApply(log: TicLog, g: Game, decks: string[][], relics: { co
 		step: lost ? 'campaign_ended' : 'the_lair_of_dagon',
 	}
 }
+/** What the lead investigator tells Oceiros Marsh at the end of The Lair of Dagon, and the token it adds to the bag. */
+export const OCEIROS: { id: 'R2' | 'R3' | 'R4'; label: string; token: string }[] = [
+	{ id: 'R2', label: 'Tell Oceiros nothing', token: 'elder_thing' },
+	{ id: 'R3', label: 'Lie to Oceiros', token: 'tablet' },
+	{ id: 'R4', label: 'Tell Oceiros everything', token: 'cultist' },
+]
+/** Scenario VII (The Lair of Dagon) in the campaign log: its experience stays unspent (Interlude IV frees it), what
+ * happened to Dagon and the ritual, trauma, and the token the answer to Oceiros adds. Recording it twice changes nothing. */
+export function lairApply(log: TicLog, g: Game, decks: string[][], answer: 'R2' | 'R3' | 'R4'): TicLog {
+	const mark = `lair:${g.seed}`
+	if (log.flags.includes(mark)) return log
+	const lines = g.over?.log ?? []
+	const said = OCEIROS.find((o) => o.id === answer)!
+	return {
+		...log,
+		decks,
+		xp: log.investigators.map((_, k) => (log.xp[k] ?? 0) + (g.over?.xp ?? 0)),
+		added: [...(log.added ?? []), said.token],
+		trauma: addTrauma({ trauma: log.trauma } as never, log.investigators.length, g.over?.trauma ?? {}),
+		notes: [...log.notes, ...lines.filter((l) => !l.startsWith('#'))],
+		flags: [...new Set([...log.flags, ...lines.filter((l) => l.startsWith('#')).map((l) => l.slice(1)), 'the_lair_of_dagon', mark])],
+		step: 'hidden_truths',
+	}
+}
 /** Trauma equal to an investigator's health kills them, equal to their sanity drives them insane: note it in the log's
  * flags, so a replacement is chosen before anything else happens. Logs saved before this are caught on load. */
 export function ticSettle(l: TicLog): TicLog {

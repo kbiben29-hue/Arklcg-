@@ -405,6 +405,31 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** Scenario VII, The Lair of Dagon: the decks with the story assets (Elina Harper sits out); the memories decide the
+	 * tokens, the agendas, Thomas Dawson and the guard. */
+	const lairReady = tic?.step === 'the_lair_of_dagon'
+	const startLair = () => {
+		const l = loadTicLog()
+		if (!l) return
+		if (needsReinforcements(l).length) return setScreen('ticReinforce')
+		const decks = l.investigators.map((code, k) => {
+			const m = party.members.find((x) => x.code === code)
+			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
+			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
+		})
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'the_lair_of_dagon',
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			tic: { memories: l.memories, flags: l.flags, added: l.added },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	/** After a replacement investigator has joined: on to whatever the Innsmouth log says is next. */
 	const ticNext = () => {
 		const step = loadTicLog()?.step
@@ -415,6 +440,7 @@ export default function App() {
 		else if (step === 'beneath_the_waves') setScreen('beneath')
 		else if (step === 'horror_in_high_gear') startGear()
 		else if (step === 'a_light_in_the_fog') startLight()
+		else if (step === 'the_lair_of_dagon') startLair()
 		else setScreen('home')
 	}
 	const startSurvey = () => {
@@ -501,6 +527,7 @@ export default function App() {
 				onReef={reefReady && !(game?.scenario === 'devil_reef' && !game.over) ? startReef : undefined}
 				onGear={gearReady && !(game?.scenario === 'horror_in_high_gear' && !game.over) ? startGear : undefined}
 				onLight={lightReady && !(game?.scenario === 'a_light_in_the_fog' && !game.over) ? startLight : undefined}
+				onLair={lairReady && !(game?.scenario === 'the_lair_of_dagon' && !game.over) ? startLair : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				drowned={tdc ? { log: tdc, onContinue: () => tdcNext(tdc), onLog: () => setTdcLogOpen(true) } : undefined}
@@ -561,6 +588,7 @@ export default function App() {
 				onReef={startReef}
 				onGear={startGear}
 				onLight={startLight}
+				onLair={startLair}
 			/>
 		)
 	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} />
