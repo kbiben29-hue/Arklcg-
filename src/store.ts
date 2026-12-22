@@ -291,6 +291,28 @@ export function gearApply(log: TicLog, g: Game, notes: string[], flags: string[]
 		step: 'a_light_in_the_fog',
 	}
 }
+/** Scenario VI (A Light in the Fog) in the campaign log: its experience stays unspent (the guide says when), the relics
+ * go into the decks of whoever takes them, tokens and memories, diving suits, the map and the key. Drowned (R3): the
+ * campaign is over. Recording the same game twice changes nothing. */
+export function lightApply(log: TicLog, g: Game, decks: string[][], relics: { code: string; inv: number }[]): TicLog {
+	const mark = `light:${g.seed}`
+	if (log.flags.includes(mark)) return log
+	const n = log.investigators.length
+	const lines = g.over?.log ?? []
+	const lost = g.over?.resolution === 'R3'
+	return {
+		...log,
+		decks,
+		xp: log.investigators.map((_, k) => (log.xp[k] ?? 0) + (g.over?.xp ?? 0)),
+		memories: [...new Set([...log.memories, ...g.light!.memories])],
+		removed: [...log.removed, ...g.light!.removed],
+		trauma: addTrauma({ trauma: log.trauma } as never, n, g.over?.trauma ?? {}),
+		story: log.investigators.map((_, k) => [...new Set([...(log.story?.[k] ?? []), ...relics.filter((r) => r.inv === k).map((r) => r.code)])]),
+		notes: [...log.notes, ...lines.filter((l) => !l.startsWith('#'))],
+		flags: [...new Set([...log.flags, ...lines.filter((l) => l.startsWith('#')).map((l) => l.slice(1)), 'a_light_in_the_fog', mark])],
+		step: lost ? 'campaign_ended' : 'the_lair_of_dagon',
+	}
+}
 /** Trauma equal to an investigator's health kills them, equal to their sanity drives them insane: note it in the log's
  * flags, so a replacement is chosen before anything else happens. Logs saved before this are caught on load. */
 export function ticSettle(l: TicLog): TicLog {

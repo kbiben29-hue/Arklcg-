@@ -164,6 +164,12 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   encounter card, Malfunctions, the chaos tokens, both endings (before or after sunrise) and the campaign log. The road
   runs left to right, or up the screen when you hold the phone upright. Its own sounds: engine and tyres, gear changes,
   skids, wind, an owl, and a horn somewhere behind you.
+- **Scenario VI: A Light in the Fog** (rules complete; its own look and sounds come next): the lighthouse at Falcon Point
+  and three rows of tunnels beneath it. Gather clues before Oceiros Marsh finds you, evade him or beat him for the blue
+  key to the basement, and don't let him catch you: captives lose their keys and wait in the Holding Cells until someone
+  breaks them out. Look into the tunnels from the Grottos, pump the water from one place to another, and find the black
+  and red keys while the tide climbs from the bottom up. Get out by the Gatehouse, or through the Moon Room in a diving
+  suit — or drown, and lose the campaign. The relics of Devil Reef wait at the Stairwell and can join your decks.
 - **Innsmouth replacements**: an investigator whose trauma reaches their health (killed) or sanity (driven insane) is
   replaced before the campaign goes on. Pick someone new and a starter or saved deck; they begin with no experience,
   no trauma and none of the old investigator's story cards.

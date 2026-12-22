@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, card, hasTrait, scenarioRules, type Skill } from '../data/data'
+import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, TIC_STORY, card, hasTrait, scenarioRules, type Skill } from '../data/data'
 import {
 	canCancel,
 	abilityOptions,
@@ -7,6 +7,9 @@ import {
 	actClues,
 	agendaCard,
 	canAdvanceAct,
+	captive,
+	LIGHT,
+	lightOpen,
 	canCommit,
 	connected,
 	enemyHp,
@@ -116,13 +119,13 @@ import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './ico
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
-import { addTrauma, gearApply, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
+import { addTrauma, gearApply, lightApply, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onOffer }: { onOffer?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onOffer }: { onOffer?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -215,7 +218,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
 			{g.job && <Gangland g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -230,7 +233,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onOffer={onOffer} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onOffer={onOffer} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -254,7 +257,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 					<div className="title" style={{ fontSize: a.name.length > 18 ? 13 : 16, whiteSpace: 'nowrap' }}>
 						{a.name}
 					</div>
-					<div style={{ fontSize: 15 }}>
+					<div style={{ fontSize: 15, whiteSpace: g.light ? 'nowrap' : undefined }}>
 						<span style={{ color: '#e57' }}>◉</span> {doom} / {a.doom}
 						<span className="muted" style={{ fontSize: 12 }}>
 							{'  '}doom · agenda {g.agenda.stage}
@@ -336,6 +339,21 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									return fp ? `Falcon Point: ${on.filter((i) => i.loc === fp.id).length}/${on.length} there` : 'Drive to Falcon Point ⇢'
 								})()}
 							</span>
+						) : g.light && g.act.stage > 1 ? (
+							g.act.stage === 2 ? (
+								<span style={{ fontSize: 13 }} title="Objective: enter the Lighthouse Basement, below the Stairwell. You need the blue key Oceiros Marsh carries: evade him (a key for each point you succeed by) or defeat him">
+									<KeyDot k="blue" size={12} /> {g.invs.some((i) => i.keys.includes('blue')) ? 'Go to the basement' : 'Oceiros has it'}
+								</span>
+							) : (
+								<span style={{ fontSize: 13 }} title="Find the black and red keys, then resign at the Falcon Point Gatehouse or in the Moon Room (while it is unflooded). At the end of the investigation phase a fully flooded location deals 3 damage or sweeps you down one level">
+									{(['black', 'red'] as const).map((k) => (
+										<span key={k} style={{ opacity: g.light!.actKeys.includes(k) || g.invs.some((i) => !i.defeated && i.keys.includes(k)) ? 1 : 0.35 }}>
+											<KeyDot k={k} size={12} />
+										</span>
+									))}{' '}
+									then get out{g.light.out.length ? ` · ${g.light.out.length} out` : ''}
+								</span>
+							)
 						) : g.reef ? (
 							<span style={{ fontSize: 13 }} title="Objective: control the purple, white and black keys (claimed in the Unfathomable Depths of Y'ha-nthlei) → R1">
 								<span style={{ color: '#8c8' }}>◉</span> {have} ·{' '}
@@ -446,6 +464,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.deep && <DeepMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.reef && <ReefMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.gear && <GearMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.light && <LightMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.job && <JobMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
@@ -633,10 +652,11 @@ function nightPick(g: Game): string[] | null {
 	return ids
 }
 
-/** Horror in High Gear: where to drive, where to look, where a pursuer appears — chosen by tapping the road. */
+/** Horror in High Gear: where to drive, where to look, where a pursuer appears — chosen by tapping the road.
+ * A Light in the Fog: which tunnel to look into, what to flood or drain. */
 function gearPick(g: Game): string[] | null {
 	const p = g.prompt
-	if (!g.gear || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
+	if (!(g.gear || g.light) || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
 	return p.options.map((o) => o.id)
 }
 
@@ -670,7 +690,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
 	// the Vale (its four preludes) is drawn as art tiles too, spaced wider so the residents stand beside each tile
 	const vale = isVale(g)
-	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || gear || isPit(g)
+	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || !!g.light || gear || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * (vale ? 0.62 : 0.78), (area.h / rows) / ratio * 0.86)
 	const W = vertical || gear ? Math.max(fitW, V_MIN_TILE) : fitW
@@ -680,7 +700,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	const ch = gear ? Math.max(H * 1.3, Math.min(H * 1.6, area.h / rows)) : vertical ? Math.max(H * 1.15, Math.min(H * 1.4, area.h / rows)) : Math.min(H * 1.1, area.h / rows)
 	const ox = area.x + Math.max(0, area.w - cw * cols) / 2
 	const oy = area.y + Math.max(0, area.h - ch * rows) / 2
-	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.gear || (gearMoveCost(g, me, id) ?? 99) <= me.actions)) : [])
+	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && lightOpen(g, me, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.gear || (gearMoveCost(g, me, id) ?? 99) <= me.actions)) : [])
 	const at = (x: number, y: number) => ({ left: ox + (x - minX) * cw + (cw - W) / 2, top: oy + (y - minY) * ch + (ch - H) / 2 })
 	const pos = (l: Location) => at(...flat(l))
 	const pick = mapPick(g)
@@ -705,6 +725,8 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 					g.locs.flatMap((l) =>
 						connected(g, l.id)
 							.filter((o) => o > l.id)
+							// a whole row is connected: draw it as one line, from neighbour to neighbour
+							.filter((o) => { const x = g.locs.find((y) => y.id === o)!; return !g.light || x.y !== l.y || Math.abs(x.x - l.x) < 1.5 })
 							.map((o) => {
 								const a = pos(l)
 								const other = g.locs.find((x) => x.id === o)!
@@ -863,6 +885,13 @@ function MineCart({ g, at, W, dir }: { g: Game; at: { left: number; top: number 
 	)
 }
 
+/** The name on a compact tile: the side that is up; the three Sunken Grottos by their depth. */
+function tileName(g: Game, l: Location) {
+	const c = card(l.code) as { name: string; sub?: string; backName?: string }
+	if (g.light && c.sub?.endsWith('Depths') && (l.revealed || !c.backName)) return `Grotto · ${c.sub.split(' ')[0]}`
+	return l.revealed ? c.name : (c.backName ?? c.name)
+}
+
 function LocTile({
 	g,
 	l,
@@ -923,7 +952,7 @@ function LocTile({
 	// The Twisted Hollow: Dark locations sink into shadow; the lantern lies where it fell; what you peeked at
 	const dark = !!g.hollow && isDark(g, l)
 	const lantern = !!g.hollow && g.hollow.lantern.owner == null && g.hollow.lantern.loc === l.id
-	const peeked = ((!!g.hollow && g.hollow.peeked.includes(l.id)) || !!g.reef?.peeked.includes(l.id) || !!g.gear?.peeked.includes(l.id)) && !l.revealed
+	const peeked = ((!!g.hollow && g.hollow.peeked.includes(l.id)) || !!g.reef?.peeked.includes(l.id) || !!g.gear?.peeked.includes(l.id) || !!g.light?.peeked.includes(l.id)) && !l.revealed
 	// Devil Reef: the Fishing Vessel moored here, and who is in it
 	const vessel = g.reef?.vessel === l.id
 	return (
@@ -934,7 +963,7 @@ function LocTile({
 			<div {...press}>
 				{compact ? (
 					<Art code={l.code} back={!l.revealed} crop={CROP.location} className="rail-tile" style={{ width: W, height: H }}>
-						<div className="rail-name">{g.night ? spotName(g, l, true) : l.revealed ? card(l.code).name : ((card(l.code) as { backName?: string }).backName ?? card(l.code).name)}</div>
+						<div className="rail-name">{g.night ? spotName(g, l, true) : tileName(g, l)}</div>
 					</Art>
 				) : (
 					<CardView code={l.code} back={!l.revealed} w={W} zoom={false} />
@@ -946,11 +975,11 @@ function LocTile({
 					{enemyHp(g, site) - site.damage}♥{site.exhausted ? ' · zZ' : ''}
 				</div>
 			)}
-			{(l.revealed || !!g.deep) && l.flood > 0 && (
+			{(l.revealed || !!g.deep || !!g.light) && l.flood > 0 && (
 				<>
 					<div className="flood" style={{ height: l.flood === 2 ? '72%' : '36%' }} />
 					{compact && (
-						<div className="rail-name wet">{l.revealed ? card(l.code).name : ((card(l.code) as { backName?: string }).backName ?? card(l.code).name)}</div>
+						<div className="rail-name wet">{tileName(g, l)}</div>
 					)}
 					<div className={'flood-status' + (compact ? ' slim' : '')} title={l.flood === 2 ? 'Fully flooded' : 'Partially flooded'}>
 						<FloodToken full={l.flood === 2} size={compact ? Math.min(22, W * 0.24) : Math.min(30, W * 0.36)} />
@@ -1044,12 +1073,13 @@ function LocTile({
 			{/* the Vale's tiles keep their name clear: investigators stand on the top of the picture */}
 			<div style={{ position: 'absolute', left: 0, right: 0, ...(isVale(g) && compact ? { top: 3 } : { bottom: small ? -8 : -12 }), display: 'flex', justifyContent: 'center', gap: 2 }}>
 				{invs.filter((i) => !aboard(g, i) && !carOf(g, i)).map((i) => (
-					<Art
-						key={i.idx}
-						code={i.code}
-						crop={CROP.portrait}
-						style={{ width: small ? 22 : 30, height: small ? 22 : 30, borderRadius: '50%', border: `2px solid ${i.idx === g.active ? '#e8cf8f' : '#9ad'}`, boxShadow: '0 2px 6px #000' }}
-					/>
+					<div key={i.idx} style={captive(g, i) ? { transform: 'rotate(90deg)' } : undefined} title={captive(g, i) ? `${i.name} is a captive` : i.name}>
+						<Art
+							code={i.code}
+							crop={CROP.portrait}
+							style={{ width: small ? 22 : 30, height: small ? 22 : 30, borderRadius: '50%', border: `2px solid ${captive(g, i) ? '#e07a6a' : i.idx === g.active ? '#e8cf8f' : '#9ad'}`, boxShadow: '0 2px 6px #000' }}
+						/>
+					</div>
 				))}
 			</div>
 			<div style={{ position: 'absolute', right: isVale(g) && compact ? -W * 0.52 : -W * 0.24, top: g.gear?.cars.some((c) => c.loc === l.id) ? H * 0.36 : 4, display: 'flex', flexDirection: 'column', gap: 3, ...(g.job ? { flexWrap: 'wrap', maxHeight: H + 4, alignContent: 'flex-start', right: 'auto', left: W * 0.78 } : {}) }}>
@@ -3317,13 +3347,14 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onOffer }: { onOffer?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onOffer }: { onOffer?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} onOffer={onOffer} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
 	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} onReef={onReef} />
 	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} onGear={onGear} />
-	if (g.gear) return <GearEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.gear) return <GearEnd g={g} onHome={onHome} onNew={onNew} onLight={onLight} />
+	if (g.light) return <LightEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
@@ -3457,7 +3488,7 @@ function HarperNotebook({ g, close }: { g: Game; close: () => void }) {
 
 /** Every card in an investigator's deck (for the campaign log): deck, hand, discard and play. */
 function deckCodes(i: Investigator) {
-	return [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code).filter((c) => !!PCARDS[c] && !['07082', '07083'].includes(c))
+	return [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code).filter((c) => !!PCARDS[c] && !TIC_STORY.includes(c))
 }
 
 const PIECES: [string, string][] = [
@@ -4238,7 +4269,7 @@ function CarChip({ g, c, w, onTap, hot }: { g: Game; c: Car; w: number; onTap: (
 }
 
 /** Horror in High Gear is over: the resolution, before or after sunrise, the experience (free to spend) — saved once. */
-function GearEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function GearEnd({ g, onHome, onNew, onLight }: { g: Game; onHome: () => void; onNew: () => void; onLight?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const res = guide.resolutions.find((x) => x.id === o.resolution)
@@ -4274,14 +4305,122 @@ function GearEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () 
 					))}
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
 						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						Next in the campaign: Scenario VI, A Light in the Fog — still being built.
+						Next in the campaign: Scenario VI, A Light in the Fog.
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
 					<button className="btn" onClick={onNew}>
 						Play again
 					</button>
-					<button className="btn glow" onClick={onHome}>
+					<button className={onLight && saved === 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
+						Title screen
+					</button>
+					{onLight && saved === 'yes' && (
+						<button className="btn glow" onClick={onLight}>
+							Scenario VI: A Light in the Fog →
+						</button>
+					)}
+				</div>
+			</Parch>
+		</div>
+	)
+}
+
+// ---------------------------------------------------------------- A Light in the Fog
+/** A Light in the Fog: where Oceiros Marsh is and what he carries, the captives (tap / hold: the scenario reference card). */
+function LightMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const f = g.light!
+	const o = g.enemies.find((e) => e.code === LIGHT.oceiros)
+	const held = f.captured.filter((k) => !g.invs[k].defeated)
+	return (
+		<div className="frame harper-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Oceiros Marsh: the keys on him, and Worth His Salt (+1 damage and horror each on his next attack) · captives in the Holding Cells. Tap: the scenario reference card">
+			<div className="title" style={{ color: '#f0d890', fontSize: 15, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+				Oceiros {o ? o.keys.map((k) => <KeyDot key={k} k={k} size={12} />) : <span className="muted" style={{ fontSize: 12 }}>{g.victory.includes(LIGHT.oceiros) ? 'defeated… for now' : 'unseen'}</span>}
+				{f.salt.length ? <span style={{ color: '#ff9a70', fontSize: 12 }}>salt ×{f.salt.length}</span> : null}
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+				{held.length ? <span style={{ color: '#e0a090' }}>⛓ {held.map((k) => g.invs[k].name.split(' ')[0]).join(', ')}</span> : g.agenda.stage === 4 ? <span style={{ color: '#8fd0e0' }}>The tide keeps rising</span> : 'No captives'}
+			</div>
+		</div>
+	)
+}
+
+/** A Light in the Fog is over: the resolution, the log (diving suits, the map, the key), who takes each relic — saved
+ * once, when the player confirms. Drowned (R3): play it again, or accept the end of the campaign. */
+function LightEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+	const o = g.over!
+	const lost = o.resolution === 'R3'
+	const guide = GUIDE[g.scenario]
+	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x)
+	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
+	const newMem = g.light!.flashbacks.map((f) => (f === 'xii' ? 'a conversation with Mr. Moore' : 'the lifecycle of a “Deep One”'))
+	const [relics, setRelics] = useState(o.adds ?? [])
+	const mine = (() => {
+		const log = loadTicLog()
+		if (!log || log.investigators.length !== g.invs.length || !g.invs.every((i, k) => log.investigators[k] === i.code)) return null
+		return log
+	})()
+	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>(() => (mine?.flags.includes(`light:${g.seed}`) ? 'yes' : 'none'))
+	const canSave = !!mine && mine.step === 'a_light_in_the_fog' && saved !== 'yes'
+	const record = () => mine && setSaved(saveTicLog({ ...lightApply(mine, g, g.invs.map(deckCodes), relics.filter((r) => r.inv >= 0)), updated: Date.now() }) ? 'yes' : 'no')
+	// nothing to decide: record it at once
+	useEffect(() => {
+		if (canSave && !lost && !relics.length) record()
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [g])
+	return (
+		<div className="overlay fade-in" style={{ zIndex: 50 }}>
+			<Parch title={chain.at(-1)?.title ?? 'The End'} sub={guide.name} w={860}>
+				<div style={{ maxHeight: 260, overflowY: 'auto' }}>
+					{chain.map((x) => (
+						<div key={x.id} className="story" style={{ whiteSpace: 'pre-line', marginBottom: 8 }}>{strip(x.text) || `${x.title}. ${x.description ?? ''}`}</div>
+					))}
+				</div>
+				<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
+					<b>Campaign log</b>
+					{lines.map((l) => (
+						<div key={l}>{l}</div>
+					))}
+					{!lost && newMem.length > 0 && <div>Memories recovered: {newMem.join('; ')}.</div>}
+					{!lost && <div>Unspent Experience: +{o.xp} each (the victory display) — don’t spend it yet.</div>}
+					{!lost && g.invs.map((i) => (
+						<div key={i.idx}>
+							{i.name}: {i.defeated ? 'defeated' : g.light!.out.find((x) => x.inv === i.idx)?.moon ? 'escaped through the Moon Room' : 'fled into the woods'}
+							{o.trauma[i.idx]?.physical ? ` · ${o.trauma[i.idx].physical} physical trauma` : ''}
+							{o.trauma[i.idx]?.mental ? ` · ${o.trauma[i.idx].mental} mental trauma` : ''}
+						</div>
+					))}
+					{!lost && relics.length > 0 && (
+						<div style={{ marginTop: 8 }}>
+							{saved === 'yes' ? 'The relics:' : `Each relic you found may join a deck${g.invs.length > 1 ? ' (tap a relic to pass it on, or to leave it)' : ' (tap a relic to leave it or take it)'}:`}
+							<div style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 6 }}>
+								{relics.map((r) => (
+									<div key={r.code} style={{ cursor: canSave ? 'pointer' : 'default', textAlign: 'center', opacity: r.inv < 0 ? 0.45 : 1 }} onClick={() => canSave && setRelics(relics.map((x) => (x === r ? { ...x, inv: x.inv + 1 >= g.invs.length ? -1 : x.inv + 1 } : x)))}>
+										<CardView code={r.code} w={78} zoom={false} />
+										<div style={{ fontSize: 13 }}>{r.inv < 0 ? 'Left behind' : g.invs[r.inv].name}</div>
+									</div>
+								))}
+							</div>
+						</div>
+					)}
+					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
+						{saved === 'yes' ? 'Saved to your Innsmouth campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
+						{lost ? (saved === 'yes' ? 'The Innsmouth Conspiracy ends here.' : 'Play it again, or accept the end of the campaign.') : 'Next in the campaign: Scenario VII, The Lair of Dagon — still being built.'}
+					</div>
+				</div>
+				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
+					{saved !== 'yes' && (
+						<button className={lost ? 'btn glow' : 'btn'} onClick={onNew}>
+							Play again
+						</button>
+					)}
+					{canSave && (lost || relics.length > 0) && (
+						<button className={lost ? 'btn' : 'btn glow'} onClick={record}>
+							{lost ? 'The campaign is lost' : 'Record in the campaign log'}
+						</button>
+					)}
+					<button className={canSave ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
 				</div>

@@ -3,7 +3,7 @@
 import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Abducted, Car, GearState, JobState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, Car, GearState, JobState, LightState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -129,6 +129,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.traces) return tracesConnected(g, l)
 	if (g.reef) return reefConnected(g, l)
 	if (g.gear) return gearConnected(g, l)
+	if (g.light) return lightConnected(g, l)
 	if (g.job) return jobConnected(g, l)
 	return [
 		[0, -1],
@@ -162,6 +163,8 @@ export function shroud(g: Game, l: Location): number {
 	if (g.elina) s = elinaShroud(g, l, s)
 	if (g.traces) s = tracesShroud(g, l, s)
 	if (g.job) s = jobShroud(g, l, s)
+	// Shrine to Hydra: -3 shroud while an investigator there controls the green key
+	if (g.light && l.code === LIGHT.shrine && active(g).some((i) => i.loc === l.id && i.keys.includes('green'))) s -= 3
 	// Fog over Innsmouth: each location gets +1 shroud (each copy)
 	if (g.gear) s += g.gear.fog
 	// Fish Street Bridge: +1 shroud for each barrier between it and any connecting location
@@ -176,6 +179,7 @@ export function enemyHp(g: Game, e: Enemy) {
 	if (g.elina) return elinaHp(g, e)
 	if (g.deep) return deepHp(g, e)
 	if (g.reef) return reefHp(g, e)
+	if (g.light) return lightHp(g, e)
 	if (g.job) return jobHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	// Mother Rachel gets +2 health per investigator
@@ -191,6 +195,7 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (g.deep) return deepStat(g, e, v)
 	if (g.traces) return tracesStat(g, e, s, v)
 	if (g.job) return jobStat(g, e, s, v)
+	if (g.light) return lightStat(g, e, s, v)
 	// Winged One: its evade is the shroud value of its location
 	if (g.gear && e.code === GEAR.winged && s === 'evade') return loc(g, e.loc) ? shroud(g, loc(g, e.loc)!) : 0
 	// Brood Queen: +1 fight for each other Insect enemy in play
@@ -232,12 +237,13 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 	if (g.night) v += nightSkill(g, i, s)
 	// Headdress of Y'ha-nthlei: +1 while investigating a flooded location or attacking/evading an enemy at one
 	if (g.reef && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && holdsRelic(g, i, 'black') && floodFor(g, i) > 0) v += 1
+	if (g.light && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && i.play.some((c) => c.code === REEF.headdress) && (loc(g, i.loc)?.flood ?? 0) > 0) v += 1
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
 
 function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
-	if (n < 1 || isOut(i)) return
+	if (n < 1 || isOut(i) || brined(g, i, 'draw cards')) return
 	const steps: Step[] = []
 	if (!cont && (g.rock || g.heath)) chromaBlight(g, i)
 	if (!cont && g.hollow) spores(g, i)
@@ -405,6 +411,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'horror_in_high_gear') {
 		setupGear(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'a_light_in_the_fog') {
+		setupLight(g, s)
 		run(g)
 		return g
 	}
@@ -670,7 +681,7 @@ function exec(g: Game, s: Step) {
 		case 'gain':
 			// Hunting Deep One: while it is engaged with you, you cannot gain resources
 			if (i && g.reef && g.enemies.some((e) => e.code === REEF.hunting && e.engaged === i.idx)) return say(g, `The Hunting Deep One keeps ${i.name} from gaining resources.`)
-			if (i && !isOut(i)) i.resources += s.n
+			if (i && !isOut(i) && !brined(g, i, 'gain resources')) i.resources += s.n
 			return
 		case 'discover':
 			if (i) discover(g, i, s.n)
@@ -741,6 +752,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('deep')) return deepStep(g, s)
 			if (s.k.startsWith('reef')) return reefStep(g, s)
 			if (s.k.startsWith('gear')) return gearStep(g, s)
+			if (s.k.startsWith('light')) return lightStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			if (s.k.startsWith('job')) return jobStep(g, s)
 			return choice(g, s)
@@ -754,6 +766,7 @@ function phase(g: Game, p: Game['phase']) {
 	for (const i of g.invs) i.used = i.used.filter((u) => !u.endsWith('@phase'))
 	if (g.rock) g.rock.switchUses = 0
 	if (g.gear) g.gear.chased = []
+	if (g.light) g.light.held = []
 	if (p === 'mythos') {
 		g.round++
 		say(g, `— Round ${g.round}: Mythos phase —`)
@@ -781,6 +794,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.hollow ? [{ k: 'hollowInvEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesInvEnds' }] : []),
 			...(g.gear ? [{ k: 'gearInvEnds' }] : []),
+			...(g.light ? [{ k: 'lightInvEnds' }] : []),
 			{ k: 'enemyMoves' },
 			{ k: 'enemyAttacks' },
 			...(g.night ? [{ k: 'nightCaptives' }, { k: 'nightEnemyEnds' }] : []),
@@ -792,6 +806,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.deep ? [{ k: 'deepEnemyEnds' }] : []),
 			...(g.reef ? [{ k: 'reefEnemyEnds' }] : []),
 			...(g.gear ? [{ k: 'gearEnemyEnds' }] : []),
+			...(g.light ? [{ k: 'lightEnemyEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
@@ -831,6 +846,10 @@ function turnStart(g: Game, i: Investigator) {
 		g.reef.lose = g.reef.lose.filter((x) => x !== i.idx)
 		i.actions = Math.max(0, i.actions)
 	}
+	if (g.light?.lose.includes(i.idx)) {
+		i.actions = Math.max(0, i.actions - g.light.lose.filter((x) => x === i.idx).length)
+		g.light.lose = g.light.lose.filter((x) => x !== i.idx)
+	}
 	i.breathed = false
 	if (i.gasping) say(g, `${i.name} begins the turn at a fully flooded location and struggles for air!`)
 }
@@ -855,6 +874,7 @@ function endTurn(g: Game, i: Investigator) {
 		}
 		if (canAdvanceAct(g)) later(g, { k: 'askAct', inv: i.idx })
 		if (g.deep) deepTurnEnds(g, i)
+		if (g.light) shed(g, LIGHT.totality, [i])
 		if (i.hand.some((c) => c.code === HEMLOCK_CURSE)) later(g, { k: 'curseTurnEnd', inv: i.idx })
 		// Frozen in Fear: at the end of your turn, test Willpower (3); if you succeed, discard it
 		const fz = i.threat.find((t) => t.code === NIGHT.frozen)
@@ -912,6 +932,7 @@ function upkeep(g: Game) {
 		...(g.deep ? [{ k: 'deepRoundEnds' }] : []),
 		...(g.reef ? [{ k: 'reefRoundEnds' }] : []),
 		...(g.gear ? [{ k: 'gearRoundEnds' }] : []),
+		...(g.light ? [{ k: 'lightRoundEnds' }] : []),
 		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
 		...(g.job ? [{ k: 'jobRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
@@ -939,6 +960,7 @@ export function agendaCard(g: Game) {
 	if (isReef(g)) return ENC[g.agenda.stage === 1 ? (g.reef?.terror === 'v1' ? REEF.agendaV1 : REEF.agendaV2) : REEF.agenda2]
 	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
 	if (isJob(g)) return ENC[JOB.agendas[Math.min(2, g.agenda.stage) - 1]]
+	if (isLight(g)) return ENC[LIGHT.agendas[g.agenda.stage - 1]]
 	if (isGear(g)) return ENC[g.agenda.stage === 1 ? (g.gear?.agenda1 === 'v1' ? GEAR.agendaV1 : GEAR.agendaV2) : GEAR.agenda2]
 	return ENC[(isDawn(g) ? [DAWN.agenda] : isVale(g) ? [VALE.agenda] : isRock(g) ? ROCK.agendas : isHollow(g) ? HOLLOW.agendas : isHouse(g) ? HOUSE.agendas : PIT.agendas)[g.agenda.stage - 1]]
 }
@@ -953,6 +975,7 @@ export function actCard(g: Game) {
 	if (isDeep(g)) return ENC[DEEP.acts[0]]
 	if (isReef(g)) return ENC[REEF.act]
 	if (isGear(g)) return ENC[GEAR.act]
+	if (isLight(g)) return ENC[LIGHT.acts[g.act.stage - 1]]
 	if (isJob(g) && g.job) return ENC[g.act.stage === 1 ? JOB.act1[g.job.gang] : g.act.stage === 2 ? JOB.act2[g.job.gang] : JOB.music]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
@@ -982,6 +1005,7 @@ function advanceAgenda(g: Game) {
 	if (isDeep(g)) return deepAgenda(g)
 	if (isReef(g)) return reefAgenda(g)
 	if (isGear(g)) return gearAgenda(g)
+	if (isLight(g)) return lightAgenda(g)
 	if (isTraces(g)) return tracesAgenda(g)
 	if (isJob(g)) return jobAgenda(g)
 	const a = agendaCard(g)
@@ -1017,6 +1041,7 @@ function advanceAct(g: Game) {
 	if (isHeath(g)) return heathAct(g)
 	if (isElina(g)) return elinaCheckAct(g)
 	if (isJob(g)) return jobAct(g)
+	if (isLight(g)) return lightAct(g)
 	if (isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
@@ -1058,20 +1083,22 @@ const take = (arr: string[], code: string) => {
 
 // ---------------------------------------------------------------- locations, floods and keys
 function raiseFlood(g: Game, l: Location): boolean {
-	const max = l.code === PIT.undergroundRiver ? 1 : 2
+	const max = floodMax(l)
 	if (l.flood >= max) return false
 	l.flood = (l.flood + 1) as 1 | 2
-	say(g, `${nameOf(l.code)} is now ${l.flood === 2 ? 'fully' : 'partially'} flooded.`)
+	say(g, `${g.light ? lightName(l) : nameOf(l.code)} is now ${l.flood === 2 ? 'fully' : 'partially'} flooded.`)
 	if (g.reef) idolWakes(g, l)
+	if (g.light) lightIdol(g, l.id)
 	return true
 }
 function setFlood(g: Game, l: Location, lvl: 1 | 2) {
-	const max = l.code === PIT.undergroundRiver ? 1 : 2
+	const max = floodMax(l)
 	const to = Math.min(lvl, max) as 1 | 2
 	if (l.flood >= to) return
 	l.flood = to
 	say(g, `${nameOf(l.code)} is now ${to === 2 ? 'fully' : 'partially'} flooded.`)
 	if (g.reef) idolWakes(g, l)
+	if (g.light) lightIdol(g, l.id)
 }
 
 function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
@@ -1088,6 +1115,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isDeep(g)) return deepRevealed(g, l)
 	if (isReef(g)) return reefRevealed(g, l)
 	if (isGear(g)) return gearRevealed(g, l)
+	if (isLight(g)) return lightRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
 	if (isJob(g)) return
 	if (g.floodMode === 1) raiseFlood(g, l)
@@ -1161,6 +1189,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isDeep(g)) return deepLocAbilities(g, i, l)
 	if (isReef(g)) return reefLocAbilities(g, i, l)
 	if (isGear(g)) return gearLocAbilities(g, i, l)
+	if (isLight(g)) return lightLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	if (isJob(g)) return jobLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
@@ -1278,6 +1307,8 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			if (!needAction(1 + frozen(g, i)) || !connected(g, l.id).includes(it.loc)) return false
 			// In Too Deep: barriers block the way
 			if (g.deep && !deepOpen(g, l.id, it.loc)) return false
+			// A Light in the Fog: captives can't move; the locked basement asks for the blue key
+			if (!lightOpen(g, i, it.loc)) return false
 			// Devil Reef: no moving on your own in the vessel; swimming between Ocean locations costs 2 more actions
 			// Horror in High Gear: no moving on your own in a car; on foot the agenda asks for 2 more actions
 			if (g.reef || g.gear) {
@@ -1560,7 +1591,7 @@ function choice(g: Game, s: Step) {
 				kind: 'choose',
 				inv: s.inv,
 				title: `Advance the act? (spend ${actClues(g)} clues as a group)`,
-				text: 'Advancing brings The Amalgam into play engaged with the lead investigator and opens the Tidal Tunnel deck.',
+				text: g.light ? 'Advancing brings Oceiros Marsh into play, exhausted, at the Keeper’s Cottage with the blue key, and opens the way to the Lighthouse Basement.' : 'Advancing brings The Amalgam into play engaged with the lead investigator and opens the Tidal Tunnel deck.',
 				options: [
 					{ id: 'yes', label: 'Advance', code: actCard(g).code },
 					{ id: 'no', label: 'Not yet' },
@@ -1641,6 +1672,8 @@ function choice(g: Game, s: Step) {
 					then: 'amalgamEvadeKey', data: e.uid, optional: true }
 			}
 			if (g.reef) predatorLoot(g, i!, e)
+			// Oceiros Marsh: for each point you succeeded by, take control of 1 key on him
+			if (g.light && e.code === LIGHT.oceiros) now(g, { k: 'lightKeysAsk', inv: i!.idx, enemy: e.uid, n: g.test?.by ?? 0 })
 			// Naomi O'Bannion, Forced: the first time she is evaded each round
 			if (g.job && e.code === JOB.naomi && !g.job.used.includes('naomi@round')) {
 				g.job.used.push('naomi@round')
@@ -1732,7 +1765,7 @@ function choice(g: Game, s: Step) {
 			const l = loc(g, s.loc)
 			if (!l) return
 			if (g.traces && tracesInvestigated(g, i!, l, s.extra ?? 0)) return
-			discover(g, i!, 1 + (s.extra ?? 0))
+			discover(g, i!, 1 + (s.extra ?? 0), true)
 			if (g.rock) fogLifts(g, l)
 			if (g.night) nightFogLifts(g, l)
 			return
@@ -1756,6 +1789,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isDeep(g)) return deepLocAbility(g, i, l, what)
 	if (isReef(g)) return reefLocAbility(g, i, l, what)
 	if (isGear(g)) return gearLocAbility(g, i, l, what)
+	if (isLight(g)) return lightLocAbility(g, i, l, what)
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (isJob(g)) return jobLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
@@ -1797,19 +1831,22 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	const to = loc(g, id)
 	if (!to) return
 	const from = i.loc
+	if (g.light && from !== id && !lightOpen(g, i, id)) return say(g, `${i.name} cannot go there.`)
 	if (g.hollow && from !== id) thorns(g, i, from, id)
 	i.loc = id
 	// the struggle for air counts the level when you enter (an unrevealed tunnel has no flood token)
 	if (to.flood < 2) i.breathed = true
-	for (const e of g.enemies) if (e.engaged === i.idx && !e.site && !(g.job && jobFixed(e))) e.loc = id
+	for (const e of g.enemies) if (e.engaged === i.idx && !e.site && !(g.job && jobFixed(e)) && !(g.light && to.code === LIGHT.cells)) e.loc = id
 	// One Last Job: Sadie Sheldon and Naomi O'Bannion cannot move — they stay behind
-	if (g.job) for (const e of g.enemies) if (e.engaged === i.idx && e.loc !== id) e.engaged = null
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	// A Light in the Fog: enemies cannot follow you into the Holding Cells
+	if (g.job || g.light) for (const e of g.enemies) if (e.engaged === i.idx && e.loc !== id) e.engaged = null
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
 	if (g.traces) tracesMoved(g, i, from, id)
 	if (g.gear) now(g, { k: 'gearCheckAct' })
+	if (g.light && from !== id) lightEntered(g, i, to)
 	if (!to.revealed) now(g, { k: 'revealLoc', loc: id, ignore, inv: i.idx, from })
 	// Undertow: after you move
 	const u = i.threat.find((t) => t.code === UNDERTOW)
@@ -1860,6 +1897,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 	if (e.code === DEEP_ONE_BULL) now(g, { k: 'bullDiscard', inv: idx })
 	if (g.deep) deepAfterEngage(g, e, i)
 	if (g.reef) reefAfterEngage(g, e, i)
+	if (g.light) lightAfterEngage(g, e, i)
 	if (e.code === PIT.amalgam && i.keys.length) {
 		g.prompt = {
 			kind: 'choose',
@@ -1879,6 +1917,7 @@ function hunters(g: Game) {
 	if (isHeath(g)) return heathMoves(g)
 	if (isDeep(g)) return deepHunters(g)
 	if (isReef(g)) return reefHunters(g)
+	if (isLight(g)) return lightHunters(g)
 	if (g.gear) {
 		g.gear.chased = []
 		gearHunt(g)
@@ -1913,6 +1952,7 @@ function drawEncounter(g: Game, i: Investigator) {
 		g.encDiscard = []
 	}
 	const code = g.encDeck.shift()
+	if (g.light) g.light.noSurge = null
 	if (!code) return
 	now(g, { k: 'revealEnc', inv: i.idx, code })
 }
@@ -1923,6 +1963,7 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
 	const l = loc(g, i.loc)
 	const surge = () => {
+		if (g.light) return lightSurge(g, i, code)
 		say(g, `${c.name} gains surge.`)
 		now(g, { k: 'surge', inv: i.idx })
 	}
@@ -1941,6 +1982,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isReef(g) && reefTreachery(g, i, code, surge)) return
 	if (isGear(g) && c.type === 'enemy') return gearEnemyDrawn(g, i, code)
 	if (isGear(g) && gearTreachery(g, i, code)) return
+	if (isLight(g) && c.type === 'enemy') return lightEnemyDrawn(g, i, code)
+	if (isLight(g) && lightTreachery(g, i, code, surge)) return
 	if (isTraces(g) && (TRACES_WITNESSES.includes(code) || TRACES_SUSPECTS.includes(code))) return void storyOut(g, i, code)
 	if (isTraces(g) && c.type === 'enemy') return tracesEnemyDrawn(g, i, code)
 	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
@@ -1959,7 +2002,7 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 			return
 		case RISING: {
 			const d = distances(g, i.loc!)
-			const cand = g.locs.filter((x) => d[x.id] != null && x.flood < (x.code === PIT.undergroundRiver ? 1 : 2))
+			const cand = g.locs.filter((x) => d[x.id] != null && x.flood < floodMax(x))
 			g.encDiscard.push(code)
 			if (!cand.length) return surge()
 			const distance = Math.min(...cand.map((x) => d[x.id]))
@@ -1967,7 +2010,7 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 			if (nearest.length === 1) raiseFlood(g, nearest[0])
 			else g.prompt = {
 				kind: 'choose', inv: g.lead, title: 'Rising Tides: choose the nearest location to flood',
-				options: nearest.map((x) => ({ id: x.id, label: x.revealed ? nameOf(x.code) : `Tidal Tunnel (${x.x}, ${x.y})` })),
+				options: nearest.map((x) => ({ id: x.id, label: g.light ? spot(x) : x.revealed ? nameOf(x.code) : `Tidal Tunnel (${x.x}, ${x.y})` })),
 				then: 'risingTides',
 			}
 			return
@@ -2100,6 +2143,7 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 	}
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
 	if (c.type === 'enemy') {
+		if (g.light && loc(g, i.loc)?.code === LIGHT.cells) return spawnByCells(g, i, code, uid)
 		const e: Enemy = { uid, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [] }
 		g.enemies.push(e)
 		engage(g, e, i)
@@ -2145,12 +2189,15 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	const e = enemy(g, uid)
 	const i = g.invs[idx]
 	if (!e || isOut(i) || (!force && !engagedWith(g, e, i)) || ((exhaust || aoo) && e.exhausted)) return
-	if (vanHeld(g, e)) return say(g, `Hit Van is still bearing down on ${i.name}: it cannot attack this phase.`)
-	const c = card(e.code) as { dmg?: number; hor?: number }
+	if (vanHeld(g, e)) return say(g, `${nameOf(e.code)} is still bearing down on ${i.name} and cannot attack this phase.`)
+	const salt = g.light && e.code === LIGHT.oceiros ? g.light.salt.length : 0
+	const c = { hor: ((card(e.code) as { hor?: number }).hor ?? 0) + salt }
 	const ride = g.gear && e.code === GEAR.motorcar ? carOf(g, i) : undefined
 	// Pursuing Motorcar: +2 damage if you are not in a vehicle
-	const dmg = enemyDmg(g, e) + (g.gear && e.code === GEAR.motorcar && !ride ? 2 : 0)
+	const dmg = enemyDmg(g, e) + (g.gear && e.code === GEAR.motorcar && !ride ? 2 : 0) + salt
 	say(g, `${nameOf(e.code)} attacks ${i.name}: ${dmg} damage, ${c.hor ?? 0} horror.`)
+	if (salt) saltOff(g)
+	if (g.light && e.code === LIGHT.oceiros && g.phase === 'enemy') now(g, { k: 'lightSeized', enemy: uid, inv: idx })
 	if (g.hollow) now(g, { k: 'hollowAfterAttack', enemy: uid, inv: idx })
 	// a Massive enemy attacks everyone it is engaged with, then exhausts at the end of the enemy phase
 	if (g.house && e.site) now(g, { k: 'houseAfterAttack', enemy: uid, inv: idx })
@@ -2281,12 +2328,13 @@ function checkDefeat(g: Game) {
 		if (g.heath) heathGone(g, i)
 		if (g.reef) g.reef.aboard = g.reef.aboard.filter((x) => x !== i.idx)
 		if (g.gear) gearOut(g, i)
+		if (g.light) g.light.captured = g.light.captured.filter((x) => x !== i.idx)
 	}
 	if (g.gear && active(g).length) now(g, { k: 'gearCheckAct' })
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) ? 'no_resolution' : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2303,6 +2351,7 @@ function endScenario(g: Game, res: string) {
 	if (isDeep(g)) res = deepEnding(g, res)
 	if (isReef(g)) res = reefEnding(g, res)
 	if (isGear(g)) res = gearEnding(g, res)
+	if (isLight(g)) res = lightEnding(g, res)
 	if (isTraces(g)) res = tracesEnding(g, res)
 	if (isJob(g)) res = jobEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
@@ -2312,14 +2361,16 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isLight(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
 // ---------------------------------------------------------------- clues
-function discover(g: Game, i: Investigator, n: number) {
+function discover(g: Game, i: Investigator, n: number, investigating = false) {
 	const l = loc(g, i.loc)
 	if (!l) return
+	if (g.light && l.code === LIGHT.archives && l.flood > 0) return say(g, 'Sunken Archives is flooded: no clues can be discovered here.')
+	if (g.light && l.code === LIGHT.shrine && !investigating) return say(g, 'Clues at the Shrine to Hydra can only be discovered by investigating.')
 	// Heavy Rain: no more than 1 clue at a time may be discovered from the attached location
 	const k = Math.min(g.traces?.rain.includes(l.id) ? 1 : n, l.clues)
 	if (!k) return
@@ -2397,6 +2448,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 	const l = loc(g, i.loc)!
 	switch (e.k) {
 		case 'gain':
+			if (brined(g, i, 'gain resources')) return
 			i.resources += e.n
 			say(g, `${i.name} gains ${e.n} resource${e.n > 1 ? 's' : ''}.`)
 			return
@@ -2437,7 +2489,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			return
 		}
 		case 'move': {
-			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id))
+			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id) && lightOpen(g, i, id))
 			if (!opts.length) return
 			// Horror in High Gear: no moving on your own in a car; on foot the agenda's 2 actions are part of the cost
 			if (g.gear) {
@@ -2450,7 +2502,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 				title: `${nameOf(src)}: move to a connecting location`,
 				options: opts.map((id) => {
 					const x = loc(g, id)!
-					return { id, label: x.revealed ? nameOf(x.code) : g.gear ? gearName(x) : 'Tidal Tunnel', code: x.revealed ? x.code : undefined }
+					return { id, label: g.light ? spot(x) : x.revealed ? nameOf(x.code) : g.gear ? gearName(x) : 'Tidal Tunnel', code: x.revealed ? x.code : undefined }
 				}),
 				then: 'pickMove',
 			}
@@ -2602,6 +2654,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = gearToken(g, tok, hard)
 		if (v) return v
 	}
+	if (isLight(g)) {
+		const v = lightToken(g, tok, i, hard)
+		if (v) return v
+	}
 	if (isTraces(g)) {
 		const v = tracesToken(g, tok, i, hard)
 		if (v) return v
@@ -2654,6 +2710,7 @@ function revealToken(g: Game) {
 	t.tokenValue = tv.v
 	t.tokenNote = tv.note
 	let autoWin = !!tv.win
+	let chained: string[] = []
 	// Hemlock Vale: the elder thing during a parley reveals another token (its value is added)
 	if (tv.again) {
 		const tok2 = g.bag[pick(g.bag.length, rng(g))]
@@ -2662,6 +2719,19 @@ function revealToken(g: Game) {
 		t.tokenValue += tv2.v
 		t.tokenNote = `${tv.note} Second token: ${tok2.replace('_', ' ')} (${tv2.v >= 0 ? '+' : ''}${tv2.v}).${tv2.note ? ' ' + tv2.note : ''}`
 		if (tv2.auto) tv.auto = true
+		// A Light in the Fog: each skull at a flooded location reveals yet another token
+		let more = !!g.light && !!tv2.again
+		const seen = [tok2]
+		while (more && seen.length < 12) {
+			const x = g.bag[pick(g.bag.length, rng(g))]
+			const xv = tokenValue(g, x, i, false)
+			seen.push(x)
+			t.tokenValue += xv.v
+			t.tokenNote += ` Then: ${x.replace('_', ' ')} (${xv.v >= 0 ? '+' : ''}${xv.v}).${xv.note ? ' ' + xv.note : ''}`
+			if (xv.auto) tv.auto = true
+			more = !!xv.again
+		}
+		if (g.light) chained = seen
 	}
 	t.autoFail = !!tv.auto || (t.autoFailOn != null && tok === t.autoFailOn)
 	if (t.autoFailOn && tok === t.autoFailOn) t.tokenNote = `${tv.note ? tv.note + ' ' : ''}Revealing this token makes you fail automatically.`
@@ -2684,6 +2754,7 @@ function revealToken(g: Game) {
 	else if (isDeep(g)) t.after.push(...deepTokenAfter(g, tok, t.success!, i))
 	else if (isReef(g)) t.after.push(...reefTokenAfter(g, tok, t.success!, hard, i))
 	else if (isGear(g)) t.after.push(...gearTokenAfter(g, tok, t.success!, hard, i))
+	else if (isLight(g)) t.after.push(...[tok, ...chained].flatMap((x) => lightTokenAfter(g, x, t.success!, hard, i)))
 	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
 	else if (isJob(g)) t.after.push(...jobTokenAfter(g, tok, t.success!, hard, i))
 	else {
@@ -2725,7 +2796,7 @@ function testDone(g: Game) {
 		if (isRock(g)) steps.push(...rockFailed(g, t))
 		if (isHouse(g)) steps.push(...houseFailed(g, t))
 		if (isHeath(g)) steps.push(...heathFailed(g, t))
-		if (isReef(g) || isGear(g)) steps.push(...reefFailed(g, t))
+		if (isReef(g) || isGear(g) || isLight(g)) steps.push(...reefFailed(g, t))
 		// The Hemlock Curse: if this skill test fails, discard each card in your hand
 		for (const c of t.committed.filter((x) => x.code === HEMLOCK_CURSE)) steps.push({ k: 'curseFailed', inv: c.owner ?? t.inv })
 	}
@@ -2769,6 +2840,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.gear && gearTerror(g, e)) return
 	say(g, `${nameOf(e.code)} is defeated!`)
 	if (g.reef) predatorLoot(g, i, e)
+	if (g.light) lightDefeated(g, i, e)
 	if (g.elina && elinaDefeated(g, i, e)) return
 	if (g.traces && tracesDefeated(g, i, e)) return
 	if (g.job && jobDefeated(g, e)) return
@@ -2789,7 +2861,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 			b.exhausted = false
 			if (b.engaged == null && b.loc && i.loc && b.loc !== i.loc) {
 				const back = distances(g, i.loc)
-				const step = connected(g, b.loc).sort((a, c) => (back[a] ?? 99) - (back[c] ?? 99))[0]
+				const step = connected(g, b.loc).filter((x) => loc(g, x)!.code !== LIGHT.cells).sort((a, c) => (back[a] ?? 99) - (back[c] ?? 99))[0]
 				if (step) b.loc = step
 			}
 			say(g, 'The Deep One Bull bellows and charges.')
@@ -16151,7 +16223,7 @@ function gearHunt(g: Game): number {
 	return moved
 }
 /** Hit Van cannot attack during the phase it moved by its hunter keyword. */
-const vanHeld = (g: Game, e: Enemy) => !!g.gear && e.code === GEAR.van && g.gear.chased.includes(e.uid)
+const vanHeld = (g: Game, e: Enemy) => !!g.light?.held.includes(e.uid) || !!g.gear && e.code === GEAR.van && g.gear.chased.includes(e.uid)
 /** The Terror of Devil Reef (v. I): when it would be defeated, it heals, exhausts and cannot ready this round. */
 function gearTerror(g: Game, e: Enemy) {
 	if (e.code !== GEAR.terror) return false
@@ -17367,4 +17439,871 @@ function jobNaomiReady(g: Game, e: Enemy) {
 	e.exhausted = false
 	say(g, 'Naomi O’Bannion readies.')
 	engageAll(g)
+}
+
+// ================================================================ A Light in the Fog (The Innsmouth Conspiracy, Scenario VI)
+// The lighthouse at Falcon Point and the tunnels under it. Locations stand in rows: everything on a row connects to
+// everything else on it (the agendas say so); between rows only the printed symbols count — Lantern Room, Stairwell and the
+// three Sunken Grottos one below the other, and the Holding Cells, which belong to no row, to every Grotto. Oceiros Marsh
+// hunts you, captures you and carries keys; the water climbs from the bottom row up. Find the black and red keys and get
+// out by the Gatehouse (→R2) or, in a diving suit, through the Moon Room (→R1).
+export const LIGHT = {
+	scenario: '07231',
+	agendas: ['07232', '07233', '07234', '07235'],
+	acts: ['07236', '07237', '07238'],
+	gatehouse: '07239',
+	stairwell: '07240',
+	lantern: '07241',
+	cliffside: '07242',
+	cottage: '07243',
+	/** Sunken Grotto (Upper Depths); its unrevealed side is the Lighthouse Basement */
+	upper: '07244',
+	lower: '07245',
+	final: '07246',
+	shrine: '07247',
+	nursery: '07248',
+	moon: '07249',
+	archives: '07250',
+	pump: '07251',
+	captured: '07252',
+	cells: '07252b',
+	oceiros: '07253',
+	nursemaid: '07254',
+	hatchling: '07255',
+	lullaby: '07256',
+	kiss: '07257',
+	totality: '07258',
+	salt: '07259',
+	taken: '07260',
+	tidal: '07100',
+	syzygy: '07101',
+	remains: '01163',
+	frozen: '01164',
+	voices: '01165',
+}
+export const isLight = (g: Game) => g.scenario === 'a_light_in_the_fog'
+const LIGHT_SETS = ['a_light_in_the_fog', 'creatures_of_the_deep', 'rising_tide', 'syzygy', 'striking_fear']
+const GROTTOS = [LIGHT.upper, LIGHT.lower, LIGHT.final]
+/** The row at the lighthouse and the Lantern Room above the Stairwell. The guide lets the row be in any order; the
+ * Stairwell stands at its end, so that the Grottos (below it) reach the Holding Cells without a line crossing a tunnel. */
+export const LIGHT_AT: Record<string, [number, number]> = {
+	[LIGHT.lantern]: [3, 0],
+	[LIGHT.gatehouse]: [0, 1],
+	[LIGHT.cliffside]: [1, 1],
+	[LIGHT.cottage]: [2, 1],
+	[LIGHT.stairwell]: [3, 1],
+	[LIGHT.upper]: [3, 2],
+	[LIGHT.lower]: [3, 3],
+	[LIGHT.final]: [3, 4],
+	[LIGHT.cells]: [4.2, 3],
+}
+/** The connections printed on the cards (both sides show the same symbols). */
+export const LIGHT_LINKS: [string, string][] = [
+	[LIGHT.lantern, LIGHT.stairwell],
+	[LIGHT.stairwell, LIGHT.upper],
+	[LIGHT.upper, LIGHT.lower],
+	[LIGHT.lower, LIGHT.final],
+	[LIGHT.cells, LIGHT.upper],
+	[LIGHT.cells, LIGHT.lower],
+	[LIGHT.cells, LIGHT.final],
+]
+export const RELICS: { code: string; flag: string }[] = [
+	{ code: REEF.idol, flag: 'idol_brought_to_the_lighthouse' },
+	{ code: REEF.mantle, flag: 'mantle_brought_to_the_lighthouse' },
+	{ code: REEF.headdress, flag: 'headdress_brought_to_the_lighthouse' },
+]
+const LIGHT_FB: Record<string, { story: string; memory: string; title: string }> = {
+	xii: { story: 'flashback_12_story', memory: 'a conversation with Mr. Moore', title: 'Flashback XII' },
+	xiii: { story: 'flashback_13_story', memory: 'the lifecycle of a "Deep One"', title: 'Flashback XIII' },
+}
+/** The name a location shows (its unrevealed side's name while unrevealed). */
+export const lightName = (l: Location) => (l.revealed ? nameOf(l.code) : ((card(l.code) as { backName?: string }).backName ?? nameOf(l.code)))
+const byCode = (g: Game, code: string) => g.locs.find((l) => l.code === code)
+/** Is this investigator a captive in the Holding Cells? They cannot move, fight or be engaged. */
+export const captive = (g: Game, i: Investigator) => !!g.light?.captured.includes(i.idx)
+/** Who decides for the group: the lead investigator, or the next one still in the game. */
+const leader = (g: Game) => active(g).find((i) => i.idx === g.lead) ?? active(g)[0]
+
+function lightConnected(g: Game, l: Location): string[] {
+	const out: string[] = []
+	for (const o of g.locs) {
+		if (o === l) continue
+		const row = o.y === l.y && l.code !== LIGHT.cells && o.code !== LIGHT.cells
+		if (row || LIGHT_LINKS.some(([a, b]) => (a === l.code && b === o.code) || (b === l.code && a === o.code))) out.push(o.id)
+	}
+	return out
+}
+/** May this investigator move there? Captives can't move; the locked Lighthouse Basement asks for the blue key. */
+export function lightOpen(g: Game, i: Investigator, to: string) {
+	if (!g.light) return true
+	if (captive(g, i)) return false
+	const t = loc(g, to)
+	return !(t?.code === LIGHT.upper && !t.revealed && !i.keys.includes('blue'))
+}
+/** The highest flood level a location can have. */
+export function floodMax(l: Location): 0 | 1 | 2 {
+	if (l.code === LIGHT.lantern || l.code === LIGHT.cells) return 0
+	if ([PIT.undergroundRiver, LIGHT.gatehouse, LIGHT.stairwell, LIGHT.cliffside, LIGHT.cottage].includes(l.code)) return 1
+	return 2
+}
+
+function setupLight(g: Game, s: Setup) {
+	const flags = s.tic?.flags ?? []
+	const aside = RELICS.filter((r) => flags.includes(r.flag)).map((r) => r.code)
+	const f: LightState = {
+		// the 9 Tidal Tunnels under the lighthouse (both Underground Rivers are out of the game)
+		tunnels: shuffle([LIGHT.shrine, LIGHT.nursery, LIGHT.moon, LIGHT.archives, LIGHT.pump, PIT.underwaterCavern, PIT.underwaterCavern, PIT.tidalPool, PIT.tidalPool], rng(g)),
+		captured: [],
+		peeked: [],
+		salt: [],
+		held: [],
+		lose: [],
+		noSurge: null,
+		aside,
+		relics: [],
+		actKeys: [],
+		out: [],
+		used: [],
+		flashbacks: [],
+		memories: [...(s.tic?.memories ?? [])],
+		removed: [],
+	}
+	g.light = f
+	for (const t of s.tic?.added ?? []) g.bag.push(t)
+	for (const code of [LIGHT.gatehouse, LIGHT.cliffside, LIGHT.cottage, LIGHT.stairwell, LIGHT.lantern]) addLoc(g, code, ...LIGHT_AT[code])
+	for (const i of g.invs) i.loc = byCode(g, LIGHT.gatehouse)!.id
+	g.keysAside = { up: ['white', 'black', 'blue', 'yellow', 'red'], down: shuffle<Key>(['purple', 'green'], rng(g)) }
+	g.setAside = [LIGHT.oceiros, LIGHT.salt, LIGHT.salt, LIGHT.taken, LIGHT.taken]
+	g.agenda.doom = Number(flags.includes('reached_falcon_point_after_sunrise')) + Number(flags.includes('tide_has_grown_stronger'))
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!LIGHT_SETS.includes(c.set) || !['enemy', 'treachery'].includes(c.type) || g.setAside.includes(c.code)) continue
+		for (let k = 0; k < c.qty; k++) enc.push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	g.invs.forEach((i, k) => {
+		i.damage = s.trauma?.[k]?.physical ?? 0
+		i.horror = s.trauma?.[k]?.mental ?? 0
+		drawOpening(g, i)
+	})
+	say(g, 'Falcon Point. The lighthouse beacon cuts through the crimson fog.')
+	if (g.agenda.doom) say(g, `The agenda begins with ${g.agenda.doom} doom (${[flags.includes('reached_falcon_point_after_sunrise') && 'you arrived after sunrise', flags.includes('tide_has_grown_stronger') && 'the tide has grown stronger'].filter(Boolean).join(', ')}).`)
+	g.steps = []
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'revealLoc', loc: byCode(g, LIGHT.gatehouse)!.id }, { k: 'phase', p: 'investigation' })
+}
+
+// ---------------------------------------------------------------- locations
+function keyOut(g: Game, l: Location, k: Key) {
+	if (!g.keysAside.up.includes(k)) return
+	take(g.keysAside.up, k)
+	l.keys.push(k)
+	l.hiddenKeys.push(k)
+	say(g, `The ${k} key is on ${nameOf(l.code)}.`)
+}
+function lightRevealed(g: Game, l: Location) {
+	switch (l.code) {
+		case LIGHT.lantern:
+			return keyOut(g, l, 'white')
+		case LIGHT.cottage:
+			return keyOut(g, l, 'yellow')
+		case LIGHT.shrine:
+			return keyOut(g, l, 'red')
+		case LIGHT.archives:
+			setFlood(g, l, 2)
+			return keyOut(g, l, 'black')
+		case PIT.underwaterCavern:
+			return setFlood(g, l, 2)
+		case PIT.tidalPool:
+			return placeKeyFacedown(g, l)
+		case LIGHT.nursery:
+		case LIGHT.moon:
+			raiseFlood(g, l)
+	}
+}
+function lightEntered(g: Game, i: Investigator, l: Location) {
+	// Totality: after you enter a flooded location, take 1 horror
+	if (l.flood > 0) for (const t of i.threat) if (t.code === LIGHT.totality) later(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Totality' })
+	if (g.act.stage === 2 && l.code === LIGHT.upper) lightPath(g)
+}
+/** Waveworn Idol in play: after your location's flood level changes or a Deep One spawns there, exhaust it for an action
+ * (automated during your own turn). */
+function lightIdol(g: Game, id: string | null) {
+	const i = active(g).find((x) => x.idx === g.active && x.loc === id)
+	const c = i?.play.find((x) => x.code === REEF.idol && !x.exhausted)
+	if (!i || !c || g.phase !== 'investigation') return
+	c.exhausted = true
+	i.actions++
+	say(g, `The Waveworn Idol stirs: ${i.name} may take an extra action.`)
+}
+function drain(g: Game, l: Location) {
+	if (!l.flood) return
+	l.flood = (l.flood - 1) as 0 | 1
+	say(g, `${lightName(l)} is now ${l.flood ? 'partially flooded' : 'unflooded'}.`)
+	lightIdol(g, l.id)
+}
+const tunnelsOn = (g: Game, y: number) => g.locs.filter((l) => l.y === y && !l.revealed && !GROTTOS.includes(l.code) && y >= 2).sort((a, b) => a.x - b.x)
+const spot = (l: Location) => `${lightName(l)}${l.revealed || GROTTOS.includes(l.code) || l.y < 2 ? '' : ` (${['upper', 'lower', 'final'][l.y - 2]} depths, ${['1st', '2nd', '3rd'][l.x]})`}`
+const locOpt = (l: Location): Option => ({ id: l.id, label: `${spot(l)}${l.flood ? ` — ${l.flood === 2 ? 'fully' : 'partially'} flooded` : ''}`, code: l.code, back: !l.revealed })
+
+function lightLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typeof locAbilities> {
+	const f = g.light!
+	const out: ReturnType<typeof locAbilities> = []
+	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
+	if (l.code === LIGHT.stairwell) for (const code of f.aside) out.push({ what: `relic:${code}`, label: `Add ${nameOf(code)} to your hand`, action: false, code })
+	if (l.code === LIGHT.cliffside && i.keys.includes('white') && !f.flashbacks.includes('xii')) out.push({ what: 'fb:xii', label: 'You control the white key: peer out to sea and read Flashback XII', action: false })
+	if (l.code === LIGHT.nursery && i.keys.includes('purple') && !f.flashbacks.includes('xiii')) out.push({ what: 'fb:xiii', label: 'You control the purple key: compare it to the eggs and read Flashback XIII', action: false })
+	if (GROTTOS.includes(l.code) && cluesAt(g, l.id) >= players(g) && tunnelsOn(g, l.y).some((t) => !f.peeked.includes(t.id))) out.push({ what: 'look', label: `Spend ${players(g)} clue${players(g) > 1 ? 's' : ''} as a group: look at a Tidal Tunnel on this row`, action: false })
+	if (l.code === LIGHT.pump) out.push({ what: 'pump', label: 'Work the pumps: test Intellect or Agility (2) to move the water from one location to another', action: true })
+	if (l.code === LIGHT.cells && f.captured.length) out.push({ what: 'free', label: i.keys.includes('yellow') ? 'Open the cell with the yellow key' : 'Break out: test Combat or Agility (3) to free a captive', action: true })
+	if (l.code === LIGHT.gatehouse) out.push({ what: 'resign', label: 'Resign: flee into the woods (your black and red keys go on the act)', action: true })
+	if (l.code === LIGHT.moon && !l.flood) out.push({ what: 'resign', label: 'Resign: dive into the reflecting pool in a diving suit (your black and red keys go on the act)', action: true })
+	if (l.code === PIT.underwaterCavern && caverns(g, i, l).length) out.push({ what: 'cavern', label: 'Swim to a flooded cave', action: true })
+	// Awakened Mantle: exhaust it to move to a connecting flooded location
+	if (i.play.some((c) => c.code === REEF.mantle && !c.exhausted) && l.flood > 0 && flooded(g, i, l).length) out.push({ what: 'mantle', label: 'Awakened Mantle: exhaust it to move to a connecting flooded location', action: false, code: REEF.mantle })
+	return out
+}
+const caverns = (g: Game, i: Investigator, l: Location) => g.locs.filter((x) => x !== l && x.flood > 0 && hasTrait(x.code, 'cave') && lightOpen(g, i, x.id))
+const flooded = (g: Game, i: Investigator, l: Location) => connected(g, l.id).map((id) => loc(g, id)!).filter((x) => x.flood > 0 && lightOpen(g, i, x.id))
+
+function lightLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const f = g.light!
+	const [verb, arg] = what.split(':')
+	switch (verb) {
+		case 'keys':
+			return takeKeys(g, i, l)
+		case 'relic':
+			if (!f.aside.includes(arg)) return
+			take(f.aside, arg)
+			f.relics.push({ code: arg, inv: i.idx })
+			i.hand.push({ uid: g.uid++, code: arg })
+			return say(g, `${i.name} finds ${nameOf(arg)} and adds it to their hand.`)
+		case 'fb': {
+			const fb = LIGHT_FB[arg]
+			if (f.flashbacks.includes(arg)) return
+			f.flashbacks.push(arg)
+			if (!f.memories.includes(fb.memory)) f.memories.push(fb.memory)
+			const to = leader(g)
+			const clues = arg === 'xii' ? players(g) : 0
+			to.clues += clues
+			say(g, `${fb.title}: ${fb.memory}.${clues ? ` ${to.name} gains ${clues} clue${clues > 1 ? 's' : ''}.` : ''}`)
+			notice(g, { kind: 'notice', style: 'story', title: fb.title, story: fb.story, text: `Memories Recovered: ${fb.memory}.${clues ? ` ${to.name} gains ${clues} clue${clues > 1 ? 's' : ''}.` : ''} Remove 1 token from the chaos bag for the rest of the campaign.` })
+			return now(g, { k: 'lightTokenAsk' })
+		}
+		case 'look':
+			gearSpend(g, l.id, players(g), i.idx)
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Look at the revealed side of which Tidal Tunnel on this row?', options: tunnelsOn(g, l.y).filter((t) => !f.peeked.includes(t.id)).map(locOpt), then: 'lightPeek' }
+			return
+		case 'pump':
+		case 'free': {
+			if (verb === 'free' && i.keys.includes('yellow')) {
+				say(g, `${i.name} finds the right key on the iron ring.`)
+				return now(g, { k: 'lightFreeAsk', inv: i.idx })
+			}
+			const [skills, diff]: [Skill[], number] = verb === 'pump' ? [['i', 'a'], 2] : [['c', 'a'], 3]
+			g.prompt = { kind: 'choose', inv: i.idx, title: verb === 'pump' ? 'Pump Room: which skill?' : 'Holding Cells: break the bars or pick the locks?', options: skills.map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i, x)}) vs ${diff}` })), then: 'lightTry', data: { verb, diff } }
+			return
+		}
+		case 'resign': {
+			i.resigned = true
+			const act: Key[] = i.keys.filter((k) => k === 'black' || k === 'red')
+			f.actKeys.push(...act)
+			for (const k of i.keys.filter((k) => !act.includes(k))) (l.keys.push(k), l.hiddenKeys.push(k))
+			i.keys = []
+			l.clues += i.clues
+			i.clues = 0
+			f.out.push({ inv: i.idx, moon: l.code === LIGHT.moon })
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			say(g, `${i.name} ${l.code === LIGHT.moon ? 'pulls on a diving suit and drops into the reflecting pool' : 'slips back into the woods'} (resigned)${act.length ? `; the ${act.join(' and ')} key${act.length > 1 ? 's go' : ' goes'} on the act` : ''}.`)
+			if (!active(g).length) return lightOver(g)
+			engageAll(g)
+			return now(g, { k: 'endTurn', inv: i.idx })
+		}
+		case 'cavern':
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Underwater Cavern: swim to which flooded cave?', options: caverns(g, i, l).map(locOpt), then: 'pickMove' }
+			return
+		case 'mantle': {
+			const c = i.play.find((c) => c.code === REEF.mantle && !c.exhausted)
+			if (!c) return
+			c.exhausted = true
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Awakened Mantle: move to which connecting flooded location?', options: flooded(g, i, l).map(locOpt), then: 'pickMove' }
+		}
+	}
+}
+
+// ---------------------------------------------------------------- captured
+/** An investigator is captured: out of their location, their hand-slot assets back to hand, into the Holding Cells. */
+function capture(g: Game, i: Investigator) {
+	const f = g.light!
+	if (isOut(i) || captive(g, i)) return
+	let cells = byCode(g, LIGHT.cells)
+	if (!cells) {
+		cells = addLoc(g, LIGHT.cells, ...LIGHT_AT[LIGHT.cells])
+		cells.revealed = true
+		cells.clues = clueValue(g, cells.code)
+		notice(g, { kind: 'notice', style: 'story', title: 'Captured!', code: LIGHT.captured, text: `${strip(card(LIGHT.captured).text).split('\n')[1] ?? ''}\n\nCaptives cannot move, fight or be engaged. In the Holding Cells, test Combat or Agility (3) to free one — the yellow key opens them for sure.` })
+	}
+	for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+	for (const c of i.play.filter((c) => slotsOf(c.code).includes('hand') && !PCARDS[c.code]?.permanent)) {
+		i.play = i.play.filter((x) => x !== c)
+		i.hand.push({ uid: c.uid, code: c.code })
+	}
+	i.loc = cells.id
+	f.captured.push(i.idx)
+	say(g, `${i.name} is captured and thrown into the Holding Cells!`)
+}
+function dropKeys(g: Game, i: Investigator, l: Location | undefined) {
+	if (!l || !i.keys.length) return
+	say(g, `${i.name}'s key${i.keys.length > 1 ? 's' : ''} (${i.keys.join(', ')}) ${i.keys.length > 1 ? 'are' : 'is'} placed on ${nameOf(l.code)}.`)
+	for (const k of i.keys) (l.keys.push(k), l.hiddenKeys.push(k))
+	i.keys = []
+}
+/** Unchanging as the Sea, Forced: when an investigator is captured, advance this agenda. */
+function captureCheck(g: Game) {
+	if (g.agenda.stage === 2) now(g, { k: 'advanceAgenda' })
+	else engageAll(g)
+}
+
+// ---------------------------------------------------------------- enemies
+const lightHp = (g: Game, e: Enemy) => ((card(e.code) as { hp?: number }).hp ?? 1) * ((card(e.code) as { hpPer?: boolean }).hpPer ? players(g) : 1) + (e.code === LIGHT.oceiros && g.agenda.stage === 4 ? 2 * players(g) : 0)
+function lightStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
+	if (e.code === LIGHT.oceiros && s === 'evade' && (loc(g, e.loc)?.flood ?? 0) > 0) v += 2
+	// Deep One Nursemaid, unengaged: each other Deep One at its location or a connecting one gets +1 fight and +1 evade
+	if (e.loc && hasTrait(e.code, 'deep one')) {
+		const near = [e.loc, ...connected(g, e.loc)]
+		v += g.enemies.filter((n) => n !== e && n.code === LIGHT.nursemaid && n.engaged == null && n.loc && near.includes(n.loc)).length
+	}
+	return v
+}
+/** Distances for enemies: they cannot enter the Holding Cells. */
+function lightDistances(g: Game, from: string) {
+	const d: Record<string, number> = { [from]: 0 }
+	const q = [from]
+	while (q.length) {
+		const cur = q.shift()!
+		for (const n of connected(g, cur)) if (d[n] == null && loc(g, n)!.code !== LIGHT.cells) (d[n] = d[cur] + 1), q.push(n)
+	}
+	return d
+}
+/** One step toward a location (next to the Holding Cells: to the nearest Grotto, for a captive cannot be reached). */
+function stepToward(g: Game, e: Enemy, goal: string): boolean {
+	if (!e.loc || e.loc === goal) return false
+	const back = distances(g, goal)
+	const step = connected(g, e.loc)
+		.filter((n) => loc(g, n)!.code !== LIGHT.cells && (back[n] ?? 99) < (back[e.loc!] ?? 99))
+		.sort((a, b) => (back[a] ?? 99) - (back[b] ?? 99))[0]
+	if (!step) return false
+	e.loc = step
+	return true
+}
+function lightHunters(g: Game) {
+	const f = g.light!
+	const hunt = (e: Enemy) => {
+		if (e.engaged != null || e.exhausted || !e.loc || g.over) return false
+		const d = lightDistances(g, e.loc)
+		const to = active(g).filter((i) => i.loc && d[i.loc] != null).sort((a, b) => d[a.loc!] - d[b.loc!] || Number(b.idx === g.lead) - Number(a.idx === g.lead))[0]
+		if (!to || !d[to.loc!] || !stepToward(g, e, to.loc!)) return false
+		say(g, `${nameOf(e.code)} hunts toward ${to.name}.`)
+		engageAll(g)
+		return true
+	}
+	for (const e of [...g.enemies]) {
+		if (!/Hunter\./.test(card(e.code).text ?? '') || !hunt(e) || e.code !== LIGHT.oceiros) continue
+		// Worth His Salt: after he moves this way, if he is unengaged, again — and he cannot attack this phase
+		for (let k = 0; k < f.salt.length; k++) {
+			if (e.engaged != null || f.salt[k] === g.round) continue
+			f.salt[k] = g.round
+			f.held.push(e.uid)
+			say(g, 'Worth His Salt: Oceiros Marsh presses on. He cannot attack this phase.')
+			hunt(e)
+		}
+	}
+	engageAll(g)
+}
+/** The nearest unengaged enemy moves once toward an investigator and loses aloof during this movement. */
+function lure(g: Game, i: Investigator, ok: (e: Enemy) => boolean) {
+	if (!i.loc) return
+	const d = distances(g, i.loc)
+	const e = g.enemies.filter((e) => e.engaged == null && e.loc && d[e.loc] != null && ok(e)).sort((a, b) => d[a.loc!] - d[b.loc!])[0]
+	if (!e || !stepToward(g, e, i.loc)) return
+	say(g, `${nameOf(e.code)} moves toward ${i.name}.`)
+	const here = active(g).filter((x) => x.loc === e.loc && !captive(g, x))
+	if (here.length && !e.exhausted) engage(g, e, prey(g, e, here))
+}
+function lightSpawn(g: Game, code: string, at: string, uid = g.uid++) {
+	const e: Enemy = { uid, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at, keys: [] }
+	g.enemies.push(e)
+	say(g, `${nameOf(code)} spawns at ${lightName(loc(g, at)!)}.`)
+	if (hasTrait(code, 'deep one')) lightIdol(g, at)
+	engageAll(g)
+	return e
+}
+/** Enemies cannot spawn at the Holding Cells: any Sunken Grotto instead. */
+function spawnByCells(g: Game, i: Investigator, code: string, uid?: number) {
+	const at = g.locs.filter((l) => GROTTOS.includes(l.code))
+	if (at.length === 1) return void lightSpawn(g, code, at[0].id, uid)
+	g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(code)} cannot enter the Holding Cells: spawn it at which Sunken Grotto?`, options: at.map((l) => ({ ...locOpt(l), label: (card(l.code) as { sub?: string }).sub ?? nameOf(l.code) })), then: 'lightSpawnAt', data: { code, uid } }
+}
+function lightEnemyDrawn(g: Game, i: Investigator, code: string) {
+	if (/^Surge\./.test(ENC[code]?.text ?? '')) lightSurge(g, i, code)
+	if (loc(g, i.loc)?.code === LIGHT.cells) return spawnByCells(g, i, code)
+	// aloof enemies spawn unengaged
+	if (/\bAloof\b/.test(ENC[code]?.text ?? '')) return void lightSpawn(g, code, i.loc!)
+	spawnEngaged(g, code, i)
+	if (hasTrait(code, 'deep one')) lightIdol(g, i.loc)
+}
+function lightSurge(g: Game, i: Investigator, code: string) {
+	if (g.light!.noSurge === code) return say(g, `${nameOf(code)} loses surge.`)
+	say(g, `${nameOf(code)} surges.`)
+	now(g, { k: 'surge', inv: i.idx })
+}
+function lightAfterEngage(g: Game, e: Enemy, i: Investigator) {
+	if (e.code === LIGHT.nursemaid) now(g, { k: 'lightNursery', inv: i.idx })
+	if (e.code === LIGHT.hatchling) now(g, { k: 'lightHatchAsk', inv: i.idx, enemy: e.uid })
+}
+function lightDefeated(g: Game, i: Investigator, e: Enemy) {
+	if (e.code === LIGHT.hatchling) now(g, { k: 'lightLure', inv: i.idx, only: 'deep' })
+	if (e.code === LIGHT.oceiros) saltOff(g)
+}
+/** Worth His Salt leaves with Oceiros (or is spent by his attack). */
+function saltOff(g: Game) {
+	for (const _ of g.light!.salt) g.encDiscard.push(LIGHT.salt)
+	g.light!.salt = []
+}
+/** Oceiros leaves play some other way than by an investigator's hand: his keys stay on his location. */
+function oceirosGone(g: Game): boolean {
+	const e = g.enemies.find((x) => x.code === LIGHT.oceiros)
+	if (!e) return false
+	const l = loc(g, e.loc)
+	if (l) for (const k of e.keys) (l.keys.push(k), l.hiddenKeys.push(k))
+	if (l && e.keys.length) say(g, `His keys (${e.keys.join(', ')}) are left on ${lightName(l)}.`)
+	g.enemies = g.enemies.filter((x) => x !== e)
+	saltOff(g)
+	return true
+}
+
+// ---------------------------------------------------------------- chaos tokens
+function lightToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; again?: boolean } | null {
+	const wet = (loc(g, i.loc)?.flood ?? 0) > 0
+	switch (tok) {
+		case 'skull':
+			return { v: hard ? -2 : -1, note: wet ? 'Your location is flooded: reveal another token.' : '', again: wet }
+		case 'cultist':
+			return { v: -2, note: `If you fail, the flood level of your location increases after this test${hard ? ' (if it cannot, take 1 horror)' : ''}.` }
+		case 'tablet':
+			return { v: -3, note: `If you fail and your location is flooded, take ${hard ? 2 : 1} damage.` }
+		case 'elder_thing':
+			return { v: -4, note: `${hard ? 'Move' : 'If you fail, move'} the nearest ${hard ? '' : 'ready '}unengaged enemy once toward you.` }
+	}
+	return null
+}
+function lightTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'elder_thing' && (hard || !success)) return [{ k: 'lightLure', inv: i.idx, only: hard ? 'any' : 'ready' }]
+	if (success) return []
+	if (tok === 'cultist') return [{ k: 'lightRise', inv: i.idx, hard }]
+	if (tok === 'tablet' && (loc(g, i.loc)?.flood ?? 0) > 0) return [{ k: 'tokenDamage', inv: i.idx, dmg: hard ? 2 : 1 }]
+	return []
+}
+
+// ---------------------------------------------------------------- encounter cards
+function lightTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const f = g.light!
+	const name = nameOf(code)
+	const toThreat = (extra: Step[] = []) => ({ onFail: [...extra, { k: 'lightThreat', inv: i.idx, code }], onWin: [{ k: 'lightToss', code }] })
+	switch (code) {
+		case LIGHT.lullaby: {
+			g.encDiscard.push(code)
+			const deep = g.enemies.filter((e) => hasTrait(e.code, 'deep one'))
+			if (!deep.length) return (surge(), true)
+			const x = Math.max(...deep.map((e) => enemyStat(g, e, 'fight')))
+			now(g, testStep(g, i, 'w', x, 'treachery', name, { onFail: [{ k: 'damage', inv: i.idx, dmg: 0, hor: 2, direct: false, src: name }] }))
+			return true
+		}
+		case LIGHT.kiss:
+			now(g, testStep(g, i, 'c', (loc(g, i.loc)?.flood ?? 0) > 0 ? 4 : 2, 'treachery', name, toThreat([{ k: 'damage', inv: i.idx, dmg: 1, hor: 0, direct: false, src: name }])))
+			return true
+		case LIGHT.totality:
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, toThreat()))
+			return true
+		case LIGHT.salt:
+			if (g.enemies.some((e) => e.code === LIGHT.oceiros) || g.victory.includes(LIGHT.oceiros)) {
+				f.salt.push(0)
+				say(g, 'Worth His Salt is attached to Oceiros Marsh.')
+			} else {
+				g.encDiscard.push(code)
+				say(g, 'Oceiros Marsh is nowhere to be found: Worth His Salt is discarded.')
+			}
+			return true
+		case LIGHT.taken:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'a', 4, 'treachery', name, { onFail: [{ k: 'lightTaken', inv: i.idx }] }))
+			return true
+		case LIGHT.tidal: {
+			g.encDiscard.push(code)
+			const at = g.locs.filter((l) => active(g).some((x) => x.loc === l.id))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Tidal Alignment (Peril): choose a location with an investigator — its flood level rises and each investigator there takes 1 damage', options: at.map(locOpt), then: 'lightTidal' }
+			return true
+		}
+		case LIGHT.syzygy:
+			g.encDiscard.push(code)
+			g.prompt = {
+				kind: 'choose', inv: i.idx, title: 'Syzygy (Peril): you must decide',
+				options: [
+					{ id: 'res', label: 'Each investigator loses 3 resources' },
+					{ id: 'hor', label: 'Each investigator takes 2 horror' },
+					{ id: 'doom', label: 'Place 1 doom on the current agenda (it may advance)' },
+				],
+				then: 'lightSyzygy',
+			}
+			return true
+		case LIGHT.remains:
+			g.encDiscard.push(code)
+			now(g, testStep(g, i, 'w', 3, 'treachery', name, { onFail: [{ k: 'lightRemains', inv: i.idx }] }))
+			return true
+		case LIGHT.frozen:
+		case LIGHT.voices:
+			now(g, { k: 'lightThreat', inv: i.idx, code })
+			return true
+		case ASSAULT:
+			// in the Holding Cells no enemy can reach you: the search finds one, and it spawns at a Grotto
+			if (loc(g, i.loc)?.code !== LIGHT.cells) return false
+			g.encDiscard.push(code)
+			for (const pile of [g.encDeck, g.encDiscard]) {
+				const found = pile.find((x) => ENC[x]?.type === 'enemy' && hasTrait(x, 'deep one'))
+				if (!found) continue
+				take(pile, found)
+				g.encDeck = shuffle(g.encDeck, rng(g))
+				spawnByCells(g, i, found)
+				break
+			}
+			return true
+	}
+	return false
+}
+/** Kiss of Brine: you cannot gain resources or draw cards. */
+const brined = (g: Game, i: Investigator, what: string) => {
+	if (!g.light || !i.threat.some((t) => t.code === LIGHT.kiss)) return false
+	say(g, `Kiss of Brine: ${i.name} cannot ${what}.`)
+	return true
+}
+function shed(g: Game, code: string, who = g.invs) {
+	for (const i of who)
+		for (const t of i.threat.filter((t) => t.code === code)) {
+			i.threat = i.threat.filter((x) => x !== t)
+			g.encDiscard.push(code)
+			say(g, `${nameOf(code)} is discarded from ${i.name}'s threat area.`)
+		}
+}
+
+// ---------------------------------------------------------------- agendas and acts
+function lightNotice(g: Game, code: string, style: 'act' | 'agenda') {
+	const a = ENC[code]
+	say(g, `The ${style} advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style, title: a.backName ?? a.name, code, back: true, text: a.back })
+}
+const intoDeck = (g: Game, code: string) => {
+	const n = g.setAside.filter((c) => c === code).length
+	if (!n) return
+	g.setAside = g.setAside.filter((c) => c !== code)
+	g.encDeck = shuffle([...g.encDeck, ...Array(n).fill(code)], rng(g))
+}
+/** Agendas 1 and 2 pass their doom on; doom elsewhere is swept away when an agenda runs out. */
+function clearDoom(g: Game) {
+	for (const e of g.enemies) e.doom = 0
+	for (const l of g.locs) l.doom = 0
+	for (const i of g.invs) for (const c of [...i.play, ...i.threat]) c.doom = 0
+}
+/** Act 1b / agenda 1b: Oceiros appears, his cards are shuffled in, the Lighthouse Basement opens below the Stairwell. */
+function lightTwo(g: Game, ambush: boolean) {
+	intoDeck(g, LIGHT.salt)
+	addLoc(g, LIGHT.upper, ...LIGHT_AT[LIGHT.upper])
+	g.act.stage = 2
+	g.agenda.stage = 2
+	take(g.setAside, LIGHT.oceiros)
+	take(g.keysAside.up, 'blue')
+	const lead = leader(g)
+	const e: Enemy = { uid: g.uid++, code: LIGHT.oceiros, damage: 0, doom: 0, exhausted: !ambush, engaged: null, loc: ambush ? lead.loc : byCode(g, LIGHT.cottage)!.id, keys: ['blue'] }
+	g.enemies.push(e)
+	notice(g, { kind: 'notice', style: 'card', title: 'Oceiros Marsh', code: LIGHT.oceiros, text: card(LIGHT.oceiros).text })
+	if (ambush) engage(g, e, lead)
+}
+/** Acts 2b and agenda 2b: the depths open — two more Grottos and three Tidal Tunnels on each row; Taken Captive joins the deck. */
+function lightThree(g: Game) {
+	for (const code of [LIGHT.lower, LIGHT.final]) addLoc(g, code, ...LIGHT_AT[code])
+	for (const y of [2, 3, 4]) for (const x of [0, 1, 2]) addLoc(g, g.light!.tunnels.shift()!, x, y)
+	intoDeck(g, LIGHT.taken)
+	g.act.stage = 3
+	g.agenda.stage = 3
+}
+/** The Lighthouse — Objective: spend the clues, as a group. */
+function lightAct(g: Game) {
+	if (!canAdvanceAct(g)) return
+	let need = actClues(g)
+	for (const i of [...active(g)].sort((a, b) => Number(b.idx === g.active) - Number(a.idx === g.active))) {
+		const k = Math.min(need, i.clues)
+		i.clues -= k
+		need -= k
+	}
+	lightNotice(g, LIGHT.acts[0], 'act')
+	lightTwo(g, false)
+}
+/** Finding the Path — Objective: an investigator enters the Lighthouse Basement. */
+function lightPath(g: Game) {
+	lightNotice(g, LIGHT.acts[1], 'act')
+	if (oceirosGone(g)) g.victory.push(LIGHT.oceiros)
+	lightThree(g)
+}
+function lightAgenda(g: Game) {
+	const f = g.light!
+	const stage = g.agenda.stage
+	lightNotice(g, LIGHT.agendas[stage - 1], 'agenda')
+	clearDoom(g)
+	if (stage === 1) {
+		for (const i of active(g)) i.clues = 0
+		say(g, 'Each investigator loses their clues.')
+		return lightTwo(g, true)
+	}
+	if (stage === 2) {
+		for (const i of active(g)) capture(g, i)
+		for (const i of active(g)) dropKeys(g, i, byCode(g, LIGHT.cells))
+		if (oceirosGone(g)) g.setAside.push(LIGHT.oceiros)
+		const base = byCode(g, LIGHT.upper)!
+		lightThree(g)
+		return revealLocation(g, base.id)
+	}
+	g.agenda.doom = 0
+	if (stage === 3) {
+		g.agenda.stage = 4
+		const down = byCode(g, LIGHT.upper)!
+		const gone = g.locs.filter((l) => hasTrait(l.code, 'falcon point'))
+		const ids = gone.map((l) => l.id)
+		for (const l of gone) if (l.revealed && !l.clues && ENC[l.code]?.victory) g.victory.push(l.code)
+		for (const e of g.enemies) if (e.loc && ids.includes(e.loc)) e.loc = down.id
+		const fell = active(g).filter((i) => i.loc && ids.includes(i.loc))
+		for (const i of fell) i.loc = down.id
+		g.locs = g.locs.filter((l) => !gone.includes(l))
+		say(g, `The cellar door slams shut: the lighthouse is out of reach${fell.length ? `. ${fell.map((i) => i.name).join(' and ')} ${fell.length > 1 ? 'are' : 'is'} dragged down to the ${nameOf(down.code)}` : ''}.`)
+		for (const i of fell) lightEntered(g, i, down)
+		// Oceiros Marsh returns from wherever he is (even the victory display)
+		if (g.setAside.includes(LIGHT.oceiros) || g.victory.includes(LIGHT.oceiros)) {
+			take(g.setAside, LIGHT.oceiros)
+			take(g.victory, LIGHT.oceiros)
+			lightSpawn(g, LIGHT.oceiros, down.id)
+		}
+		return now(g, { k: 'lightTide', left: 4, done: [] })
+	}
+	// Full Tide: the water rises again; when nothing is left to flood, there is no air left (→R3)
+	if (!g.locs.some((l) => l.flood < floodMax(l))) {
+		say(g, 'The water reaches the ceiling of the caverns.')
+		g.steps = []
+		return later(g, { k: 'end', res: 'R3' })
+	}
+	f.used.push('fullTide')
+	now(g, { k: 'lightTide', left: 4, done: [] })
+}
+/** Everyone is out of the scenario. Worshippers of the Deep: each undefeated investigator has resigned → R1 (someone by
+ * the Moon Room) or R2; otherwise no resolution → R3 at agenda 4, else R4. */
+function lightOutcome(g: Game) {
+	const out = g.light!.out
+	if (out.length && g.act.stage === 3) return out.some((o) => o.moon) ? 'R1' : 'R2'
+	return !out.length && g.agenda.stage === 4 ? 'R3' : 'R4'
+}
+function lightOver(g: Game) {
+	const res = lightOutcome(g)
+	g.steps = []
+	g.test = null
+	if (res === 'R1' || res === 'R2') lightNotice(g, LIGHT.acts[2], 'act')
+	later(g, { k: 'end', res })
+}
+function lightEnding(g: Game, res: string) {
+	const f = g.light!
+	const log: string[] = []
+	if (res === 'R3') log.push('Each investigator is killed. The investigators lose the campaign.', '#lost_the_campaign')
+	else {
+		if (res === 'R1') for (const o of f.out.filter((o) => o.moon)) log.push(`${g.invs[o.inv].name} possesses a diving suit.`, `#possesses_a_diving_suit:${g.invs[o.inv].code}`)
+		if (f.actKeys.includes('black')) log.push("The investigators possess a map of Y'ha-nthlei.", '#possess_a_map_of_yhanthlei')
+		if (f.actKeys.includes('red')) log.push("The investigators possess the key to Y'ha-nthlei.", '#possess_the_key_to_yhanthlei')
+	}
+	g.over = {
+		resolution: res, xp: 0, trauma: {}, log,
+		chain: !f.out.length && res !== 'R1' && res !== 'R2' && !active(g).length ? ['no_resolution_defeated', res] : [res],
+		// each Relic added to a hand may join a deck: by default that of whoever found it (the end screen can change it)
+		adds: res === 'R3' ? [] : f.relics.map((r) => ({ ...r })),
+	}
+	return res
+}
+
+// ---------------------------------------------------------------- steps
+function lightStep(g: Game, s: Step) {
+	const f = g.light!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const l = loc(g, i?.loc ?? null)
+	const there = loc(g, s.choice ?? null)
+	switch (s.k) {
+		case 'lightTokenAsk': {
+			const can = ['cultist', 'tablet', 'elder_thing'].filter((t) => g.bag.includes(t))
+			if (!can.length) return
+			g.prompt = { kind: 'choose', inv: leader(g).idx, title: 'Remove 1 token from the chaos bag for the rest of the campaign', options: can.map((t) => ({ id: t, label: t[0].toUpperCase() + t.slice(1).replace('_', ' ') })), then: 'lightTokenOff' }
+			return
+		}
+		case 'lightTokenOff':
+			take(g.bag, s.choice)
+			f.removed.push(s.choice)
+			return say(g, `1 ${s.choice.replace('_', ' ')} token is removed from the chaos bag for the rest of the campaign.`)
+		case 'lightPeek':
+			if (!there) return
+			f.peeked.push(there.id)
+			say(g, `${i!.name} sees what lies in that tunnel.`)
+			return notice(g, { kind: 'notice', style: 'location', title: nameOf(there.code), code: there.code, text: card(there.code).text })
+		case 'lightTry':
+			return now(g, testStep(g, i!, s.choice as Skill, s.data.diff, 'other', s.data.verb === 'pump' ? 'Pump Room' : 'Holding Cells', { onWin: [{ k: s.data.verb === 'pump' ? 'lightPumpAsk' : 'lightFreeAsk', inv: i!.idx }] }))
+		case 'lightFreeAsk': {
+			const who = f.captured.filter((x) => !isOut(g.invs[x]))
+			if (!who.length) return
+			if (who.length === 1) return now(g, { k: 'lightFree', choice: String(who[0]) })
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Free which captive?', options: who.map((x) => ({ id: String(x), label: g.invs[x].name, code: g.invs[x].code })), then: 'lightFree' }
+			return
+		}
+		case 'lightFree':
+			f.captured = f.captured.filter((x) => x !== Number(s.choice))
+			return say(g, `${g.invs[Number(s.choice)].name} is free!`)
+		case 'lightPumpAsk': {
+			const wet = g.locs.filter((x) => x.flood > 0)
+			if (!wet.length) return say(g, 'The pumps rattle, but there is no water to move.')
+			g.prompt = { kind: 'choose', inv: i!.idx, title: 'Pump Room: decrease the flood level of which location?', options: wet.map(locOpt), then: 'lightPumpDown', data: { by: g.test?.by ?? 0 } }
+			return
+		}
+		case 'lightPumpDown': {
+			if (!there) return
+			drain(g, there)
+			const to = g.locs.filter((x) => x !== there && x.flood < floodMax(x))
+			if (!to.length) return
+			const free = s.data.by >= 2
+			g.prompt = { kind: 'choose', inv: i!.idx, title: `Pump Room: increase the flood level of which other location?${free ? ' (you succeeded by 2 or more: you may skip this)' : ''}`, options: to.map(locOpt), then: 'lightPumpUp', optional: free }
+			return
+		}
+		case 'lightPumpUp':
+			if (there) raiseFlood(g, there)
+			return
+		case 'lightSpawnAt':
+			return void lightSpawn(g, s.data.code, s.choice, s.data.uid)
+		case 'lightNursery':
+			// Deep One Nursemaid: draw the top card of the encounter deck; that card loses surge
+			if (!i || isOut(i)) return
+			drawEncounter(g, i)
+			f.noSurge = (g.steps[0]?.k === 'revealEnc' && g.steps[0].code) || null
+			return
+		case 'lightHatchAsk':
+			if (!i || isOut(i) || !enemy(g, s.enemy)) return
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Deep One Hatchling: lose 1 action, or it attacks you', options: [{ id: 'lose', label: g.active === i.idx ? 'Lose 1 action' : 'Lose 1 action on your next turn' }, { id: 'hit', label: 'It attacks you (1 horror)', code: LIGHT.hatchling }], then: 'lightHatch', data: s.enemy }
+			return
+		case 'lightHatch':
+			if (s.choice === 'hit') return now(g, { k: 'attack', enemy: s.data, inv: i!.idx, exhaust: false, force: true })
+			if (g.active === i!.idx) i!.actions = Math.max(0, i!.actions - 1)
+			else f.lose.push(i!.idx)
+			return say(g, `${i!.name} loses 1 action.`)
+		case 'lightLure':
+			if (!i || isOut(i)) return
+			return lure(g, i, (e) => (s.only === 'any' || !e.exhausted) && (s.only !== 'deep' || hasTrait(e.code, 'deep one')))
+		case 'lightRise':
+			if (l && !raiseFlood(g, l) && s.hard) now(g, { k: 'tokenDamage', inv: i!.idx, hor: 1 })
+			return
+		case 'lightThreat':
+			if (!i || isOut(i)) return
+			i.threat.push(threatCard(g, s.code, i.idx))
+			return say(g, `${nameOf(s.code)} is put into play in ${i.name}'s threat area.`)
+		case 'lightToss':
+			return void g.encDiscard.push(s.code)
+		case 'lightRemains':
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: g.test?.by ?? 1, direct: false, src: 'Rotting Remains' })
+		case 'lightTaken':
+			if (!i || isOut(i)) return
+			capture(g, i)
+			dropKeys(g, i, byCode(g, LIGHT.cells))
+			return captureCheck(g)
+		case 'lightSeized': {
+			// Oceiros Marsh, after he attacks you during the enemy phase: you are captured, your keys go on him
+			const e = enemy(g, s.enemy)
+			if (!i || isOut(i)) return
+			if (e && i.keys.length) {
+				say(g, `Oceiros Marsh takes ${i.name}'s keys (${i.keys.join(', ')}).`)
+				e.keys.push(...i.keys)
+				i.keys = []
+			}
+			capture(g, i)
+			return captureCheck(g)
+		}
+		case 'lightKeysAsk': {
+			const e = enemy(g, s.enemy)
+			if (!i || !e?.keys.length || s.n < 1) return
+			if (e.keys.length <= s.n) {
+				say(g, `${i.name} snatches ${e.keys.length > 1 ? 'keys' : 'a key'} from Oceiros Marsh: ${e.keys.join(', ')}.`)
+				i.keys.push(...e.keys)
+				e.keys = []
+				return
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Take a key from Oceiros Marsh (${s.n} to take)`, options: e.keys.map((k) => ({ id: k, label: `Take the ${k} key` })), then: 'lightKey', data: { enemy: e.uid, n: s.n } }
+			return
+		}
+		case 'lightKey': {
+			const e = enemy(g, s.data.enemy)
+			if (!i || !e?.keys.includes(s.choice)) return
+			take(e.keys, s.choice)
+			i.keys.push(s.choice)
+			say(g, `${i.name} takes the ${s.choice} key from Oceiros Marsh.`)
+			return now(g, { k: 'lightKeysAsk', inv: i.idx, enemy: e.uid, n: s.data.n - 1 })
+		}
+		case 'lightTidal':
+			if (!there) return
+			if (!raiseFlood(g, there)) now(g, { k: 'lightSurge', inv: i!.idx })
+			return now(g, ...active(g).filter((x) => x.loc === there.id).map((x) => ({ k: 'damage', inv: x.idx, dmg: 1, hor: 0, direct: false, src: 'Tidal Alignment' })))
+		case 'lightSurge':
+			return lightSurge(g, i!, LIGHT.tidal)
+		case 'lightSyzygy':
+			say(g, `Syzygy: ${({ res: 'each investigator loses 3 resources', hor: 'each investigator takes 2 horror', doom: '1 doom on the agenda' } as Record<string, string>)[s.choice]}.`)
+			if (s.choice === 'res') for (const x of active(g)) x.resources = Math.max(0, x.resources - 3)
+			else if (s.choice === 'hor') now(g, ...active(g).map((x) => ({ k: 'damage', inv: x.idx, dmg: 0, hor: 2, direct: false, src: 'Syzygy' })))
+			else {
+				g.agenda.doom++
+				now(g, { k: 'checkDoom' })
+			}
+			return
+		case 'lightInvEnds':
+			// Worshippers of the Deep, Forced: at a fully flooded location, take 3 damage or go down
+			if (g.act.stage !== 3) return
+			return now(g, ...rotate(g).map((x) => ({ k: 'lightSinkAsk', inv: x.idx })))
+		case 'lightSinkAsk': {
+			if (!i || isOut(i) || !l || l.flood < 2) return
+			const below = locAt(g, l.x, l.y + 1)
+			const hurt = { k: 'damage', inv: i.idx, dmg: 3, hor: 0, direct: false, src: 'Worshippers of the Deep' }
+			if (!below) {
+				say(g, `There is nowhere deeper to go: the water closes over ${i.name}.`)
+				return now(g, hurt)
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: `${lightName(l)} is fully flooded: ${i.name} must choose`, options: [{ id: 'hurt', label: 'Hold your breath: take 3 damage' }, { id: 'down', label: `Let the current take you down to ${spot(below)}`, code: below.code, back: !below.revealed }], then: 'lightSink', data: below.id }
+			return
+		}
+		case 'lightSink':
+			if (s.choice === 'down') return moveTo(g, i!, s.data)
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 3, hor: 0, direct: false, src: 'Worshippers of the Deep' })
+		case 'lightEnemyEnds':
+			return shed(g, LIGHT.kiss)
+		case 'lightRoundEnds':
+			return shed(g, LIGHT.voices)
+		case 'lightTide': {
+			// the bottommost locations whose flood level can be increased, each of them once; the lead picks within a row
+			const can = g.locs.filter((x) => x.code !== LIGHT.cells && x.flood < floodMax(x) && !s.done.includes(x.id))
+			if (!can.length || s.left < 1) {
+				for (const id of s.done as string[]) raiseFlood(g, loc(g, id)!)
+				return
+			}
+			const y = Math.max(...can.map((x) => x.y))
+			const row = can.filter((x) => x.y === y)
+			if (row.length <= s.left) return now(g, { k: 'lightTide', left: s.left - row.length, done: [...s.done, ...row.map((x) => x.id)] })
+			g.prompt = { kind: 'choose', inv: leader(g).idx, title: `The tide rises: which location of this row floods? (${s.left} more)`, options: row.map(locOpt), then: 'lightTidePick', data: { left: s.left, done: s.done } }
+			return
+		}
+		case 'lightTidePick':
+			return now(g, { k: 'lightTide', left: s.data.left - 1, done: [...s.data.done, s.choice] })
+	}
 }

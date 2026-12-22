@@ -57,7 +57,8 @@ export default function App() {
 	const heath = game?.scenario === 'the_silent_heath'
 	const evening = game?.scenario === 'the_final_evening'
 	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
-	const reef = game?.scenario === 'devil_reef'
+	// A Light in the Fog borrows Devil Reef's sea (wind, surf, the bell buoy) until it has its own sounds
+	const reef = game?.scenario === 'devil_reef' || game?.scenario === 'a_light_in_the_fog'
 	const road = game?.scenario === 'horror_in_high_gear'
 	const traces = game?.scenario === 'traces_to_nowhere'
 	const job = game?.scenario === 'one_last_job'
@@ -377,6 +378,31 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
+	/** Scenario VI, A Light in the Fog: the decks (builder, else the log's) with the story assets; the log decides the relics
+	 * waiting at the lighthouse and the doom the agenda starts with. */
+	const lightReady = tic?.step === 'a_light_in_the_fog'
+	const startLight = () => {
+		const l = loadTicLog()
+		if (!l) return
+		if (needsReinforcements(l).length) return setScreen('ticReinforce')
+		const decks = l.investigators.map((code, k) => {
+			const m = party.members.find((x) => x.code === code)
+			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
+			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
+		})
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario: 'a_light_in_the_fog',
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			tic: { memories: l.memories, flags: l.flags, added: l.added },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
 	/** After a replacement investigator has joined: on to whatever the Innsmouth log says is next. */
 	const ticNext = () => {
 		const step = loadTicLog()?.step
@@ -386,6 +412,7 @@ export default function App() {
 		else if (step === 'devil_reef') startReef()
 		else if (step === 'beneath_the_waves') setScreen('beneath')
 		else if (step === 'horror_in_high_gear') startGear()
+		else if (step === 'a_light_in_the_fog') startLight()
 		else setScreen('home')
 	}
 	const startSurvey = () => {
@@ -471,6 +498,7 @@ export default function App() {
 				onDeep={deepReady && !(game?.scenario === 'in_too_deep' && !game.over) ? startDeep : undefined}
 				onReef={reefReady && !(game?.scenario === 'devil_reef' && !game.over) ? startReef : undefined}
 				onGear={gearReady && !(game?.scenario === 'horror_in_high_gear' && !game.over) ? startGear : undefined}
+				onLight={lightReady && !(game?.scenario === 'a_light_in_the_fog' && !game.over) ? startLight : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
 				drowned={tdc ? { log: tdc, onContinue: () => tdcNext(tdc), onLog: () => setTdcLogOpen(true) } : undefined}
@@ -530,6 +558,7 @@ export default function App() {
 				onDeep={startDeep}
 				onReef={startReef}
 				onGear={startGear}
+				onLight={startLight}
 			/>
 		)
 	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} />

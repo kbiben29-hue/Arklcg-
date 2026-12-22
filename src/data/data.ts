@@ -150,7 +150,8 @@ for (const code of STORY_DECK) {
 	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'fhvc', qty: 1, cost: e.cost ?? null, slot: e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: 1, hidden: 1, story: 'deck' }
 }
 /** The Innsmouth Conspiracy story assets: Thomas Dawson (no ally slot in The Vanishing of Elina Harper) and Elina Harper. */
-export const TIC_STORY = ['07082', '07083']
+/** … and the three relics of Devil Reef, found again in A Light in the Fog. */
+export const TIC_STORY = ['07082', '07083', '07179', '07180', '07181']
 for (const code of TIC_STORY) {
 	const e = T.cards[code]
 	if (!e || PCARDS[code]) continue
@@ -337,6 +338,16 @@ export function scenarioRules(scenario: string): Story[] {
 			{ title: 'Running / Stopped', text: 'Running, the driver may drive on once per round: draw an encounter card, then move the car. At the end of each investigation phase every running car must move to a connecting location of the driver’s choice. A stopped car stays put. Stopping and starting cost 1 action each: stop before a Cliffside Road or a Tight Turn takes its toll, and gather the clues it asks for.' },
 			{ title: 'Leaving a Location', text: 'Many roads ask for clues when a car leaves, for each investigator in it, once per game for each car: Dimly Lit Road (horror for each clue you lack), Tight Turn (damage), Cliffside Road (the driver tests; failing loses the car and deals 10 damage to everyone in it), Desolate Road (a pursuer catches up with you there). A car on the Long Way Around cannot leave until the end of the next round.' },
 			{ title: 'The Chase', text: 'Every enemy hunts. At the end of each round the empty road behind you is removed, up to the location behind the rearmost investigator; places with Victory and no clues left go to the victory display. When every undefeated investigator is at Falcon Point Approach, you have made it (→R1).' },
+		] as Story[]).filter((x) => !!x?.text)
+	if (scenario === 'a_light_in_the_fog')
+		return ([
+			{ title: 'Investigator Setup', text: 'Each investigator begins at the Falcon Point Gatehouse, with damage and horror equal to their trauma. The agenda begins with 1 doom if you arrived after sunrise, and 1 more if the tide has grown stronger. The relics you brought to the lighthouse wait at the Lighthouse Stairwell (⚡ add 1 to your hand).' },
+			{ title: 'Location Placement', text: 'Locations stand in rows, and every location on a row is connected to all the others on it. Between rows only the symbols on the cards connect: Lantern Room, Lighthouse Stairwell and the three Sunken Grottos, one below the other. The Holding Cells belong to no row and connect to each Sunken Grotto. The lighthouse can only be partially flooded, the Lantern Room and the Holding Cells not at all.' },
+			{ title: 'The Lighthouse Basement', text: 'Spend 3 clues per investigator, as a group, before the agenda runs out — or Oceiros Marsh ambushes you. Either way he carries the blue key, and the basement is locked without it. Evade him to take a key for each point you succeed by, or defeat him. Entering the basement opens three rows of Tidal Tunnels.' },
+			{ title: 'Captured!', text: 'When Oceiros Marsh attacks you in the enemy phase you are captured and he takes your keys; Taken Captive drags you off too. The cards in your hand slots go back to your hand, and you are put in the Holding Cells: captives cannot move, fight or be engaged. ➤ Test Combat or Agility (3) to free a captive; the yellow key opens the cells for sure. If anyone is captured during agenda 2, everyone is, and the depths open at once.' },
+			{ title: 'Keys', text: 'Red: a gilded key of coral, inscribed “Y’ha-nthlei” (Shrine to Hydra). Black: a map of the depths beneath Devil Reef (Sunken Archives). Blue: a key with an engorged fish eye (Oceiros Marsh). Yellow: a ring of prison cell keys (the Cottage). White: a pocket telescope (Lantern Room). Purple and green lie in the Tidal Pools: the larva of a malformed fish, and a cluster of raw peridot. Take a key from a location with no clues (free).' },
+			{ title: 'The Tide', text: 'In act 3, at the end of the investigation phase, each investigator at a fully flooded location takes 3 damage or moves to the location directly below. When agenda 3 runs out the lighthouse is cut off and Oceiros returns; from then on the 4 bottommost locations flood again and again. When nothing is left to flood, everyone drowns (→R3) and the campaign is lost.' },
+			{ title: 'Getting Out', text: 'Resign at the Falcon Point Gatehouse, or in the Moon Room while it is unflooded (the Pump Room can drain it) — the diving suits are there. Your black and red keys go on the act: you will want them later. When every undefeated investigator has resigned, the act advances (→R1 if anyone left through the Moon Room, else →R2).' },
 		] as Story[]).filter((x) => !!x?.text)
 	if (scenario === 'traces_to_nowhere')
 		return ([

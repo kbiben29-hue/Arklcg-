@@ -27,6 +27,7 @@ export function Home({
 	onDeep,
 	onReef,
 	onGear,
+	onLight,
 	onBeneath,
 	drowned,
 }: {
@@ -62,6 +63,7 @@ export function Home({
 	onDeep?: () => void
 	onReef?: () => void
 	onGear?: () => void
+	onLight?: () => void
 	/** Interlude III, Beneath the Waves */
 	onBeneath?: () => void
 	/** The Drowned City campaign in progress: carry on (Prologue, reinforcements, the log) or read the log */
@@ -103,6 +105,11 @@ export function Home({
 				{onGear && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onGear}>
 						Innsmouth · Scenario V: Horror in High Gear
+					</button>
+				)}
+				{onLight && (
+					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onLight}>
+						Innsmouth · Scenario VI: A Light in the Fog
 					</button>
 				)}
 				{onBeneath && (

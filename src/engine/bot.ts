@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -173,6 +173,34 @@ export function botMove(g: Game, r: () => number): Intent {
 				if (!car && i.actions >= 3) {
 					const ahead = connected(g, l.id).filter((n) => loc(g, n)!.x > l.x)
 					if (ahead.length) return { t: 'move', loc: ahead[0] }
+				}
+			}
+			// A Light in the Fog: find the clues and the blue key, go down, take the black and red keys, get out
+			if (g.light) {
+				const ok = (x: { action: boolean }) => !x.action || i.actions >= 1
+				const go = (w: string, p: number) => la.some((x) => x.what === w && ok(x)) && r() < p
+				const engagedHere = g.enemies.some((e) => e.engaged === i.idx)
+				for (const x of la) if (/^(keys|relic|fb)/.test(x.what)) return { t: 'loc', loc: l.id, what: x.what }
+				if (go('free', 0.8)) return { t: 'loc', loc: l.id, what: 'free' }
+				const prize = i.keys.includes('black') || i.keys.includes('red')
+				if (go('resign', g.act.stage < 3 ? 0.002 : prize || g.agenda.stage === 4 || g.agenda.doom >= 7 ? 0.9 : 0.03)) return { t: 'loc', loc: l.id, what: 'resign' }
+				if (!engagedHere) {
+					if (go('look', 0.5)) return { t: 'loc', loc: l.id, what: 'look' }
+					if (go('pump', g.locs.some((x) => x.flood) ? 0.5 : 0)) return { t: 'loc', loc: l.id, what: 'pump' }
+					const o = g.enemies.find((e) => e.code === LIGHT.oceiros)
+					const leave = g.act.stage === 3 && (prize || g.agenda.stage === 4 || g.agenda.doom >= 7)
+					const goals = g.locs.filter((x) => x.id !== l.id && (leave ? (x.code === LIGHT.moon && x.revealed) || x.code === LIGHT.gatehouse || (g.agenda.stage === 4 && !x.revealed) : g.act.stage === 2 ? (i.keys.includes('blue') ? x.code === LIGHT.upper : x.id === o?.loc || x.hiddenKeys.includes('blue')) : !x.revealed || x.clues > 0 || x.keys.length > 0))
+					if (goals.length && r() < (l.clues > 0 && !leave && g.act.stage !== 2 ? 0.25 : 0.85)) {
+						const dist: Record<string, number> = {}
+						const q = goals.map((x) => x.id)
+						for (const x of q) dist[x] = 0
+						while (q.length) {
+							const c = q.shift()!
+							for (const n of connected(g, c)) if (dist[n] == null) (dist[n] = dist[c] + 1), q.push(n)
+						}
+						const next = connected(g, l.id).filter((n) => lightOpen(g, i, n) && dist[n] != null && dist[n] < (dist[l.id] ?? 99)).sort((a, b) => dist[a] - dist[b])
+						if (next.length) return { t: 'move', loc: next[0] }
+					}
 				}
 			}
 			// Devil Reef: sail to the islands, explore the caves, claim the keys, and get back to the boat

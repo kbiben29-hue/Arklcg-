@@ -2,7 +2,7 @@
 
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
-Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
+Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, and Scenario VI, A Light in the Fog, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
 Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
@@ -268,6 +268,24 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   (after every move and defeat) → R1. `gearEnding`: `#reached_falcon_point_before_sunrise` / `_after_sunrise`. Steps named
   `gear*` go to `gearStep`. `enemyAttacksFor` carries `done` (all scenarios): a Massive enemy no longer attacks the same
   investigator twice when other enemies attack too.
+  A Light in the Fog (Innsmouth Scenario VI) is the very last section of engine.ts (`isLight(g)`, `LIGHT` codes, `g.light`).
+  `y` is the row: 0 Lantern Room, 1 the lighthouse, 2–4 the depths; `lightConnected` = everything on the same row + `LIGHT_LINKS`
+  (the printed symbols). `LIGHT_AT`: the Stairwell/Grotto column is the last one, so the Holding Cells (x 4.2, no row) link
+  without crossing a tunnel; the map draws a row as one line. `floodMax(l)` (all scenarios) is a location's highest flood
+  level. `lightOpen(g, i, to)`: captives can't move, the unrevealed basement (`LIGHT.upper`) needs the blue key (checked in the
+  'move' intent, card moves, `moveTo`, the UI). Stages: act 1 `lightAct` / agenda 1 → `lightTwo` (Oceiros + blue key, Worth
+  His Salt, basement); entering it (`lightEntered` → `lightPath`) / agenda 2 or anyone captured (`captureCheck`) → `lightThree`
+  (Grottos + the 9 `tunnels`, Taken Captive); act and agenda move together and agendas 1–2 keep their doom; agenda 3 removes
+  the lighthouse and brings Oceiros back; agenda 4 repeats. `lightTide` = the 4 bottommost floodable locations (the lead picks
+  within a row; none left → R3). `capture` (hand-slot assets back to hand, `f.captured`), `lightSeized` (Oceiros's attack in the
+  enemy phase), `lightFree*`; enemies never enter or spawn at the cells (`spawnByCells`, `stepToward`, `moveTo`). `f.salt` = each
+  attached Worth His Salt (the round its second hunt was used), `f.held` = can't attack this phase (`vanHeld`). `f.noSurge`
+  (Nursemaid), `lure` (Hatchling, elder thing), `brined` (Kiss of Brine), `shed` discards timed threats. Skulls at a flooded
+  location chain tokens in `revealToken`. The relics are real cards here (`TIC_STORY`, `RELICS`, `f.aside`/`f.relics`), with
+  `lightIdol` and the 'mantle' loc ability. `lightOutcome` → R1–R4, `lightEnding`: `#possesses_a_diving_suit:<code>`,
+  `#possess_a_map_of_yhanthlei` (black key), `#possess_the_key_to_yhanthlei` (red), `#lost_the_campaign`. `LightEnd` (Table.tsx)
+  lets the players pass the relics around, then `lightApply` (store.ts): xp stays unspent, step `the_lair_of_dagon` (not built) or
+  `campaign_ended`. Its cards use arkham.build only (ArkhamDB swaps the sides). Steps named `light*` go to `lightStep`.
   Traces to Nowhere (a standalone side story, campaign `'ttn'`, `src/data/ttn.json`, `TTN_STORY`/`TTN_GUIDE` in
   data.ts) is the very last section of engine.ts (`isTraces(g)`, `TRACES` codes (alias `T_`), `g.traces`).
   `TRACES_LINKS` are the real connections (Kris read them off the symbols on the cards: 13 in Arkham, 2 in the
@@ -380,7 +398,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   story assets — Elina Harper is taken out in setup —, memories, flags, added tokens). `ReefEnd` saves decks, XP,
   memories, trauma, notes, flags (+ 'devil_reef', `reef:<seed>`), step `beneath_the_waves`, and offers "Interlude III: Beneath the Waves →" (also the home screen's 'beneath' screen). `engine/beneath.ts` is the interlude (pure data): `beneathPages(flags)` (intro, a page per `#<key>_key_kept` — purple/white/black — or no_keys_story, outro), `beneathApply(log, names, dropElina)`: +2 XP per kept key, its token into `added` (`KEY_REWARD`: cultist / tablet / elder_thing), `idol|mantle|headdress_brought_to_the_lighthouse`, Elina Harper stays in `story` unless left out, then `spendable` += xp (xp → 0), flag `beneath_the_waves`, step `horror_in_high_gear`. `Beneath` in Table.tsx shows it and offers Scenario V (`startGear` in App.tsx, also on the home
   screen: decks + story assets, trauma, flags, tokens). `GearEnd` saves through `gearApply` (store.ts): its XP is spendable at
-  once ($upgrade_decks), flags + 'horror_in_high_gear', `gear:<seed>`, step `a_light_in_the_fog` (not built). Horror in High
+  once ($upgrade_decks), flags + 'horror_in_high_gear', `gear:<seed>`, step `a_light_in_the_fog` (`startLight` in App.tsx). Horror in High
   Gear's table: `Road` draws each column's lanes into one stretch of road (no crossings), left to right, or bottom to top in
   vertical mode (`flat` in `Map`); horizontally its map is its own scrolling box (`.road-map`) that follows you; `CarChip`
   above its location (tap → pop `car`), `gearPick` (choices on the map), `GearMarker`, `NightRoad` (moon, trees that pass
@@ -528,7 +546,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Scenario VI, A Light in the Fog (reads `*_brought_to_the_lighthouse`, `reached_falcon_point_before_sunrise` / `_after_sunrise`), and the rest of the campaign, reading `ark.tic` (memories, flags such as
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: A Light in the Fog's look and sound, then Scenario VII, The Lair of Dagon, and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:
@@ -541,7 +559,11 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    locations at setup (the guide's text; its diagram shows four); Desolate Road spends nothing if you can't pay in full;
    Falcon Point Approach is never removed from the road; whose clues pay is automatic (driver first); an enemy with two equal
    ways to hunt takes the first; a card's "move" effect on foot also costs the agenda's 2 actions. The bot rarely wins (tests
-   force the drive to Falcon Point).
+   force the drive to Falcon Point). A Light in the Fog's guesses: hunters ignore investigators in the Holding Cells (they can't
+   get in); Full Tide "cannot" only when nothing at all can flood; Totality looks at the flood level before the entered cave is
+   revealed; the elder thing's "nearest" may be an aloof enemy already at your location (then nothing moves); a Hatchling's lost
+   action outside your turn comes off your next one; the Waveworn Idol only works on your own turn. The key-passing action
+   (give keys to an investigator at your location) isn't built in any scenario.
 2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
    culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
    abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even

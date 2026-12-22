@@ -519,6 +519,36 @@ export interface Car {
 	paid: string[]
 }
 /** Horror in High Gear (The Innsmouth Conspiracy, Scenario V): the road, the cars, the chase. */
+/** A Light in the Fog: the tunnels, the captives, Oceiros Marsh's attachments, who got out and how. */
+export interface LightState {
+	/** the 9 set-aside Tidal Tunnels, shuffled (they come into play with act 3) */
+	tunnels: string[]
+	/** investigators captured in the Holding Cells */
+	captured: number[]
+	/** unrevealed tunnels whose revealed side has been looked at */
+	peeked: string[]
+	/** each Worth His Salt attached to Oceiros Marsh: the round its hunter effect was last used (0: never) */
+	salt: number[]
+	/** enemies that cannot attack this phase (Oceiros, after Worth His Salt) */
+	held: number[]
+	/** investigators who lose an action at the start of their next turn (Deep One Hatchling) */
+	lose: number[]
+	/** the encounter card just drawn that loses surge (Deep One Nursemaid) */
+	noSurge: string | null
+	/** Relic story assets set aside at setup, and those added to a hand (by whom) */
+	aside: string[]
+	relics: { code: string; inv: number }[]
+	/** black and red keys placed on the act by resigning investigators */
+	actKeys: Key[]
+	/** who resigned, and whether it was in the Moon Room */
+	out: { inv: number; moon: boolean }[]
+	used: string[]
+	/** flashbacks read: 'xii', 'xiii' */
+	flashbacks: string[]
+	memories: string[]
+	/** chaos tokens removed for the rest of the campaign */
+	removed: string[]
+}
 export interface GearState {
 	/** the Road deck, top card first */
 	road: string[]
@@ -628,7 +658,7 @@ export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'traces_to_nowhere' | 'one_last_job'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'traces_to_nowhere' | 'one_last_job'
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
 	/** One Last Job (The Drowned City, Scenario I) */
@@ -649,6 +679,8 @@ export interface Game {
 	reef?: ReefState
 	/** Horror in High Gear (The Innsmouth Conspiracy, Scenario V) */
 	gear?: GearState
+	/** A Light in the Fog (The Innsmouth Conspiracy, Scenario VI) */
+	light?: LightState
 	/** Hemlock House (Day 2 survey) */
 	house?: HouseState
 	/** Dawn of the Second Day (the Day 2 prelude) */

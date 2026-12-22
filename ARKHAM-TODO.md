@@ -22,11 +22,12 @@ list). One step per chat.
   and build their deck, as Hemlock Vale does (`needsReinforcements` / `reinforce` in store.ts, `ui/Reinforce.tsx`).
   `ark.tic` needs to track it. Include the trauma and experience the campaign guide gives a replacement. The Innsmouth
   guide gives none, so the standard rule: no trauma, no experience, none of the old investigator's story assets.
-- [ ] **2. A Light in the Fog, rules.** Scenario VI: setup from the log (`*_brought_to_the_lighthouse`,
+- [x] (2026-12-21) **2. A Light in the Fog, rules.** Scenario VI: setup from the log (`*_brought_to_the_lighthouse`,
   `reached_falcon_point_before_sunrise` / `_after_sunrise`), the lighthouse and its locations, floods, keys, every
   encounter card, acts, agendas and resolutions written to `ark.tic`.
 - [ ] **3. A Light in the Fog, look and sound.** Intro picture, ambience (foghorn, waves, the lighthouse beam sweeping
-  over the table), atmosphere layer, marker, effects. Both modes.
+  over the table), atmosphere layer, marker, effects. Both modes. (Already there from step 2: a plain marker
+  `LightMarker`, a simple intro picture, and Devil Reef's `reef` ambience borrowed in App.tsx: replace them.)
 - [ ] **4. The Lair of Dagon, rules.** Scenario VII: setup from the log, the lair's locations, the Order's cultists and
   Dagon's servants, every encounter card, acts, agendas and resolutions.
 - [ ] **5. The Lair of Dagon, look and sound.** Chanting, dripping stone, a slow zoom on the big monsters. Both modes.
@@ -38,7 +39,8 @@ list). One step per chat.
 - [ ] **8. Check Innsmouth's guesses against the real cards.** In Too Deep (Undertow's fast ability, Joe Sargent
   leaving play), Devil Reef (Waveworn Idol, Thomas Dawson's slot, event moves and the swim cost, Salt Marshes errata),
   Elina Harper (Suspects as Victory 0, who picks "any empty location"), Horror in High Gear (three or four starting
-  locations, Desolate Road, Falcon Point Approach, who pays clues). The full list is in CLAUDE.md "Next steps".
+  locations, Desolate Road, Falcon Point Approach, who pays clues), A Light in the Fog (hunters and the Holding Cells,
+  when Full Tide "cannot", Totality on a freshly revealed cave). The full list is in CLAUDE.md "Next steps".
   *Kris: photos of the cards or guide pages in question help here.*
 - [ ] **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the
   decks, experience and the sounds. Fix what is small, add a step here for anything big.

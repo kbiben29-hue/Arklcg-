@@ -15,6 +15,8 @@ const buildOnly = (code: string) => {
 	if (c?.set === 'the_longest_night' && c.type !== 'enemy' && c.type !== 'treachery') return true
 	// The Silent Heath: the locations, agendas, acts and Crystal Remains (arkham.build has both sides right)
 	if (c?.set === 'the_silent_heath' && c.type !== 'enemy' && c.type !== 'treachery') return true
+	// A Light in the Fog: ArkhamDB shows the lighthouse's and the tunnels' other side (it would give the tunnels away)
+	if (c?.set === 'a_light_in_the_fog' && (c.type === 'location' || c.type === 'story')) return true
 	return !!c && c.type === 'location' && BUILD_ONLY_SETS.includes(c.set)
 }
 
