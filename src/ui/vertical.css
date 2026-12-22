@@ -539,3 +539,42 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 .vertical .falcon-point .flood-tide {
 	bottom: 0;
 }
+
+/* ---------- The Lair of Dagon: the Order prays below the map; Dagon's eyes open under it ---------- */
+.vertical .lair-scene .order {
+	bottom: 27.5%;
+	height: 150px;
+}
+.vertical .lair-scene .order.left {
+	left: 14%;
+}
+.vertical .lair-scene .order.right {
+	right: 4%;
+}
+.vertical .lair-scene.intro .order {
+	bottom: 4%;
+	height: 210px;
+}
+.vertical .lair-scene.intro .order.left {
+	left: 1%;
+}
+.vertical .lair-scene .fangs {
+	height: 22%;
+}
+.vertical .lair-scene .flood-tide {
+	bottom: 0;
+}
+.vertical .sleeper .deep-glow {
+	left: 50%;
+	top: 45%;
+}
+.vertical .sleeper .eye {
+	top: 61%;
+	width: 210px;
+}
+.vertical .sleeper .eye.l {
+	left: 13%;
+}
+.vertical .sleeper .eye.r {
+	left: 55%;
+}

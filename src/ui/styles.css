@@ -2695,3 +2695,386 @@ input.search:focus {
 		transform: rotate(-8deg);
 	}
 }
+
+/* ---------------------------------------------------------------- The Lair of Dagon */
+.lair-scene {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+}
+/* act 1: the Order's hall by candlelight */
+.lair-scene.hall {
+	background: radial-gradient(70% 60% at 50% 105%, #6b3f1240, transparent 70%), radial-gradient(100% 90% at 50% 45%, transparent 40%, #050302b0);
+}
+.lair-scene .arches {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0.075;
+	-webkit-mask-image: linear-gradient(transparent 8%, #000 35%, #000 60%, transparent 82%);
+	mask-image: linear-gradient(transparent 8%, #000 35%, #000 60%, transparent 82%);
+}
+.lair-scene .order {
+	position: absolute;
+	bottom: 15%;
+	height: 205px;
+	display: flex;
+	align-items: flex-end;
+}
+.lair-scene .order.left {
+	left: 20%;
+}
+.lair-scene .order.right {
+	right: 17%;
+}
+.lair-scene .order svg {
+	margin: 0 -9px;
+	overflow: visible;
+	transform-origin: 50% 100%;
+	animation: pray 5.6s ease-in-out infinite;
+}
+.lair-scene .robe {
+	fill: #0b0a0a;
+	stroke: #5a4322;
+	stroke-width: 0.8;
+}
+.lair-scene .hood {
+	fill: #000;
+}
+.lair-scene .fold {
+	fill: none;
+	stroke: #2a2014;
+	stroke-width: 1.2;
+}
+.lair-scene .wax {
+	fill: #b8a47c;
+}
+.lair-scene .flame {
+	fill: #ffe6a8;
+	transform-box: fill-box;
+	transform-origin: 50% 100%;
+	animation: candle 1.7s ease-in-out infinite alternate;
+}
+.lair-scene .halo {
+	animation: halo 2.3s ease-in-out infinite alternate;
+}
+.lair-scene .order svg:nth-child(2n) .flame,
+.lair-scene .order svg:nth-child(2n) .halo {
+	animation-duration: 1.3s;
+	animation-direction: alternate-reverse;
+}
+@keyframes pray {
+	0%,
+	100% {
+		transform: rotate(-1.6deg);
+	}
+	50% {
+		transform: rotate(1.6deg);
+	}
+}
+@keyframes candle {
+	0% {
+		transform: scale(1, 0.86);
+	}
+	60% {
+		transform: scale(0.92, 1.12) skewX(3deg);
+	}
+	100% {
+		transform: scale(1.04, 0.95) skewX(-4deg);
+	}
+}
+@keyframes halo {
+	from {
+		opacity: 0.7;
+	}
+	to {
+		opacity: 1;
+	}
+}
+/* act 2: the caves under it, dripping */
+.lair-scene.caves {
+	background: radial-gradient(90% 80% at 50% 45%, #0a343a44, #010607d0);
+}
+.lair-scene .fangs {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 26%;
+	fill: #020809;
+	opacity: 0.85;
+}
+.lair-scene .drip {
+	position: absolute;
+	top: 12%;
+	width: 0;
+}
+.lair-scene .drip i {
+	position: absolute;
+	inset: 0 auto 0 -1px;
+	width: 2px;
+	animation: drip-fall 6s cubic-bezier(0.5, 0, 0.9, 0.6) infinite;
+}
+.lair-scene .drip i::after {
+	content: '';
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 2px;
+	height: 13px;
+	border-radius: 2px;
+	background: linear-gradient(transparent, #bfeef0);
+}
+.lair-scene .drip b {
+	position: absolute;
+	bottom: -6px;
+	left: -28px;
+	width: 56px;
+	height: 12px;
+	border: 1.5px solid #9fe0e0;
+	border-radius: 50%;
+	opacity: 0;
+	animation: drip-ring 6s ease-out infinite;
+}
+@keyframes drip-fall {
+	0%,
+	70% {
+		transform: translateY(0);
+		opacity: 0;
+	}
+	74% {
+		opacity: 0.8;
+	}
+	86% {
+		transform: translateY(100%);
+		opacity: 0.8;
+	}
+	87%,
+	100% {
+		transform: translateY(100%);
+		opacity: 0;
+	}
+}
+@keyframes drip-ring {
+	0%,
+	86% {
+		transform: scale(0.1);
+		opacity: 0;
+	}
+	87% {
+		opacity: 0.55;
+	}
+	100% {
+		transform: scale(1.3);
+		opacity: 0;
+	}
+}
+/* act 3: the drowned dark, and what sleeps in it */
+.lair-scene.depths {
+	background: radial-gradient(90% 80% at 54% 40%, #0c3a2c55, #010504e0);
+}
+.sleeper .deep-glow {
+	position: absolute;
+	left: 54%;
+	top: 34%;
+	width: 1200px;
+	height: 760px;
+	margin: -380px 0 0 -600px;
+	background: radial-gradient(closest-side, #5fae4a30, #2f7a4a16 55%, transparent);
+	animation: slumber 8s ease-in-out infinite;
+}
+.sleeper .eye {
+	position: absolute;
+	top: 17%;
+	width: 250px;
+	overflow: visible;
+	animation: slumber-eye 8s ease-in-out infinite;
+}
+.sleeper .eye.l {
+	left: 17%;
+}
+.sleeper .eye.r {
+	left: 73%;
+	transform: scaleX(-1);
+	animation-name: slumber-eye-r;
+}
+.sleeper .lid {
+	transition: transform 2.4s cubic-bezier(0.3, 0, 0.2, 1);
+	opacity: 0.62;
+}
+.sleeper .brow {
+	fill: none;
+	stroke: #7fae6a;
+	stroke-width: 5;
+	stroke-linecap: round;
+	opacity: 0.3;
+}
+.sleeper .brow.low {
+	stroke-width: 3;
+	opacity: 0.17;
+}
+.sleeper.awake .deep-glow {
+	background: radial-gradient(closest-side, #b8d83c40, #7a3a1a24 55%, transparent);
+	animation: wrath 2.6s ease-in-out infinite;
+}
+.sleeper.awake .lid {
+	opacity: 0.85;
+}
+.sleeper.awake .eye {
+	animation-duration: 3.4s;
+}
+@keyframes slumber {
+	0%,
+	100% {
+		transform: scale(0.94);
+		opacity: 0.65;
+	}
+	45% {
+		transform: scale(1.06);
+		opacity: 1;
+	}
+}
+@keyframes slumber-eye {
+	0%,
+	100% {
+		transform: translateY(5px);
+	}
+	45% {
+		transform: translateY(-6px);
+	}
+}
+@keyframes slumber-eye-r {
+	0%,
+	100% {
+		transform: scaleX(-1) translateY(5px);
+	}
+	45% {
+		transform: scaleX(-1) translateY(-6px);
+	}
+}
+@keyframes wrath {
+	0%,
+	100% {
+		opacity: 0.7;
+	}
+	50% {
+		opacity: 1;
+	}
+}
+/* the map: the Doorway glimmers once found, the Lair breathes with the thing in it */
+.door-glow,
+.lair-breath {
+	position: absolute;
+	inset: 0;
+	border-radius: 6px;
+	pointer-events: none;
+	box-shadow: 0 0 26px 5px #4fc0c066;
+	animation: slumber 6s ease-in-out infinite;
+}
+.lair-breath {
+	box-shadow: 0 0 34px 8px #7fc85a70;
+	animation-duration: 8s;
+}
+.lair-breath.awake {
+	box-shadow: 0 0 40px 12px #e0d84a90;
+	animation: wrath 1.3s ease-in-out infinite;
+}
+.lair-marker .face {
+	position: absolute;
+	left: 6px;
+	top: 5px;
+	width: 38px;
+	height: 38px;
+	border-radius: 5px;
+	overflow: hidden;
+	border: 1.5px solid #4a5a50;
+}
+.lair-marker .face.asleep {
+	border-color: #7fae6a;
+}
+.lair-marker .face.awake {
+	border-color: #f0e060;
+	box-shadow: 0 0 12px #e0d84a;
+	animation: wrath 1.3s ease-in-out infinite;
+}
+.lair-marker .face span {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	font-size: 11px;
+	line-height: 13px;
+	text-align: center;
+	background: #000b;
+	color: #dff0b8;
+}
+/* Dagon is shown: the long, slow way in, from the dark to the eye */
+.creep.colossus > * {
+	animation: colossus 16s cubic-bezier(0.2, 0, 0.25, 1) forwards;
+	/* his eye */
+	transform-origin: 72% 48%;
+}
+.creep.colossus.awake > * {
+	animation: colossus-wakes 9s cubic-bezier(0.15, 0, 0.2, 1) forwards;
+}
+@keyframes colossus {
+	0% {
+		transform: scale(1);
+		filter: brightness(0.06) contrast(1.5);
+	}
+	30% {
+		filter: brightness(0.5) contrast(1.25);
+	}
+	100% {
+		transform: scale(1.85);
+		filter: brightness(0.95) contrast(1.1);
+	}
+}
+@keyframes colossus-wakes {
+	0% {
+		transform: scale(1.9);
+		filter: brightness(0) contrast(1.6);
+	}
+	9% {
+		filter: brightness(1.9) contrast(1.4);
+	}
+	13% {
+		filter: brightness(0.2) contrast(1.5);
+	}
+	22% {
+		filter: brightness(1.2) contrast(1.2);
+	}
+	45% {
+		transform: scale(1.05);
+	}
+	100% {
+		transform: scale(1.4);
+		filter: brightness(1.05) contrast(1.12);
+	}
+}
+.fx.stir {
+	background: radial-gradient(ellipse at 54% 35%, #7fc85a40, transparent 60%, #020a06c0 100%);
+	animation-name: fxdread;
+}
+.fx.wrath {
+	background: radial-gradient(ellipse at 54% 35%, #f0ff9ad0, #6f8f1e90 35%, #120a02f0 100%);
+	animation-name: fxhit;
+}
+@media (prefers-reduced-motion: reduce) {
+	.lair-scene *,
+	.door-glow,
+	.lair-breath,
+	.lair-breath.awake,
+	.lair-marker .face.awake {
+		animation: none !important;
+	}
+	.lair-scene .drip {
+		display: none;
+	}
+	.creep.colossus > *,
+	.creep.colossus.awake > * {
+		animation-duration: 0.01s;
+	}
+}

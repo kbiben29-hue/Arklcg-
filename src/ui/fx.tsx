@@ -2,7 +2,7 @@
 // (shake and red flash on damage, ink flicker on horror, rising water on floods, darkening on monsters).
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { card } from '../data/data'
-import { lampLit, LIGHT, maxSan, totalDoom, type Game } from '../engine/engine'
+import { inBag, lampLit, LAIR, LIGHT, maxSan, totalDoom, type Game } from '../engine/engine'
 import { onSoundChange, play, setHeartbeat, setSoundOn, soundOn, type Sfx } from './sound'
 
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -20,6 +20,11 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		// under the lighthouse: the brood slithers and croaks, its nurse hums to it
 		if (code === LIGHT.hatchling) return ['slither']
 		if (code === LIGHT.nursemaid) return ['lullaby']
+		// The Lair of Dagon: he breathes, or he bellows; his Apostle leads the prayer
+		if (code === LAIR.dagon) return ['slumber', 0, 1.3]
+		if (code === LAIR.awake) return ['awaken']
+		if (code === LAIR.apostle) return ['litany']
+		if (code === LAIR.cerenerian) return ['croak', 0, 1.4]
 		// Horror in High Gear: the Order's cars sound their horns in the dark
 		if (tr.includes('vehicle')) return ['horn']
 		if (tr.includes('cultist')) return ['chant']
@@ -43,6 +48,9 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (code === LIGHT.totality) return ['offkey', 0, 1.2]
 		if (code === LIGHT.salt) return ['croak', 0, 1]
 		if (code === LIGHT.taken) return ['chains', 0, 1.6]
+		if (code === LAIR.oaths || code === LAIR.gathering || code === LAIR.ritual) return ['litany']
+		if (code === LAIR.heralds) return ['slumber']
+		if (code === LAIR.barrier) return ['stone']
 		if (name === 'bumpy ride') return ['skid']
 		if (name === "\"i can't see!\"") return ['horror']
 		if (name === 'eyes in the trees') return ['rustle']
@@ -459,6 +467,53 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			}
 			if (g.light.relics.length > a.light.relics.length) play('chime', 0.2)
 			if (g.light.out.length > a.light.out.length) play(g.light.out.at(-1)!.moon ? 'splash' : 'steps', 0.2)
+		}
+
+		// The Lair of Dagon: a gong and the prayer each round; the floor locks opening; the trapdoor and the sea under it; keys
+		// spent; curses and blessings going into the bag; a barrier grinding shut; Dagon stirring in his sleep, and waking
+		if (g.lair && a.lair) {
+			const woke = g.enemies.some((e) => e.code === LAIR.awake) && !a.enemies.some((e) => e.code === LAIR.awake)
+			if (a.phase !== g.phase && g.phase === 'mythos') {
+				play('gong', 0.2, g.act.stage === 1 ? 0.8 : 0.4)
+				if (g.act.stage === 3) play('slumber', 1.2, 0.9)
+				else play('litany', 1.2, g.act.stage === 1 ? 0.8 : 0.4)
+			}
+			if (g.act.stage === 2 && a.act.stage === 1) {
+				play('stone', 0.1, 1.3)
+				play('collapse', 0.9)
+				play('surf', 1.4, 1.3)
+				shake(14)
+				flash('dread', 2600)
+			} else if (g.act.stage === 3 && a.act.stage === 2) {
+				play('stone', 0.1, 1.3)
+				play('gong', 0.8)
+				shake(10)
+			} else if (g.lair.unlocked.length > a.lair.unlocked.length) {
+				play('key')
+				play('gate', 0.25, 0.7)
+			}
+			if (g.lair.spent.length > a.lair.spent.length) play('seal', 0.1)
+			// (tokens drawn in a test leave the bag; only what is added counts, not what a test puts back)
+			if (!a.test && inBag(g, 'curse') > inBag(a, 'curse')) {
+				play('whispers', 0.3, 0.6, 2)
+				flash('ink', 1200)
+			}
+			if (!a.test && inBag(g, 'bless') > inBag(a, 'bless')) play('chime', 0.3)
+			const shut = (x: Game, code: string) => x.lair!.attached.filter((y) => y.code === code).length
+			if (shut(g, LAIR.barrier) > shut(a, LAIR.barrier)) {
+				play('stone', 0.2)
+				shake(6)
+			}
+			if (shut(g, LAIR.locked) > shut(a, LAIR.locked)) play('gate', 0.2, 0.7)
+			if (woke) {
+				if (!cardFx) play('awaken', 0.1)
+				shake(24)
+				flash('wrath', 2600)
+			} else if (g.lair.dagon > a.lair.dagon) {
+				play('slumber', 0.1, 1.2)
+				shake(7)
+				flash('stir', 2600)
+			}
 		}
 
 		// One Last Job: gunfire when Criminals turn up, a Thompson gun when the hideout is found and the boss's crew comes

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { GUIDE, PCARDS, scenarioRules } from '../data/data'
 import { DEEP, LAIR, LIGHT, GEAR, REEF, ELINA, EVE, TRACES, JOB, FINAL, HEATH, HOLLOW, HOUSE, NIGHT, PIT, ROCK, VALE, type Game } from '../engine/engine'
 import { Art, CROP, strip } from './Card'
+import { LairScene } from './LairScene'
 import { useStage } from './Stage'
 
 export function Intro({ game, onDone }: { game: Game; onDone: () => void }) {
@@ -75,6 +76,7 @@ const glow = lair ? '#c8d88a' : light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#f
 					</div>
 				</div>
 			)}
+			{lair && <LairScene g={game} intro />}
 			{(rain || traces || job) && (
 				<div className="rain" aria-hidden>
 					{Array.from({ length: 60 }, (_, k) => (
@@ -125,8 +127,8 @@ const glow = lair ? '#c8d88a' : light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#f
 					width: 170,
 					height: 170,
 					borderRadius: 10,
-					border: `3px solid ${road || light ? '#ffe9a8' : reef ? '#bfe8e0' : town ? '#c8e0d4' : heath ? '#e6f4ff' : farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
-					boxShadow: road || light ? '0 0 40px #e8c860, 0 0 90px #a0803099' : reef ? '0 0 40px #5fb0a8, 0 0 90px #2f706899' : town ? '0 0 40px #6fa898, 0 0 90px #3f6f6299' : heath ? '0 0 40px #9fd4ff, 0 0 90px #c9a0ff77' : farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
+					border: `3px solid ${lair ? '#e4ecb0' : road || light ? '#ffe9a8' : reef ? '#bfe8e0' : town ? '#c8e0d4' : heath ? '#e6f4ff' : farm ? '#ffb39a' : house ? '#cfe8c0' : woods ? '#bff5e6' : mine ? '#bfe0ff' : vale ? '#f5e2a8' : '#ff9a5a'}`,
+					boxShadow: lair ? '0 0 40px #8fa04a, 0 0 90px #4f6a2a99' : road || light ? '0 0 40px #e8c860, 0 0 90px #a0803099' : reef ? '0 0 40px #5fb0a8, 0 0 90px #2f706899' : town ? '0 0 40px #6fa898, 0 0 90px #3f6f6299' : heath ? '0 0 40px #9fd4ff, 0 0 90px #c9a0ff77' : farm ? '0 0 40px #ff6a4a, 0 0 90px #b0302088' : house ? '0 0 40px #6fbf8a, 0 0 90px #3f7f5a99' : woods ? '0 0 40px #5fe0c0, 0 0 90px #5fe0c077' : mine ? '0 0 40px #6fb6ff, 0 0 90px #6fb6ff77' : vale ? '0 0 40px #e8cf8f, 0 0 90px #e8cf8f77' : '0 0 40px #ff6a2a, 0 0 90px #ff6a2a77',
 					overflow: 'hidden',
 					opacity: step === 0 ? 1 : 0.4,
 				}}
@@ -137,7 +139,7 @@ const glow = lair ? '#c8d88a' : light ? '#ffe9a8' : job ? '#ffbf6a' : road ? '#f
 					</div>
 				) : (
 					// the loom animation goes on a wrapper: on the art itself it would replace the picture's centring transform
-					<div className={woods || farm || reef || road || light ? 'creep enemy' : undefined} style={{ position: 'absolute', inset: 0 }}>
+					<div className={woods || farm || reef || road || light || lair ? 'creep enemy' : undefined} style={{ position: 'absolute', inset: 0 }}>
 						<Art code={face} crop={light ? [0.15, 0.62, 0.4, 0.286] : road || job || lair ? CROP.enemy : reef || farm ? [0.06, 0.56, 0.88, 0.37] : town || traces ? CROP.asset : mine || woods ? CROP.enemy : vale ? CROP.asset : undefined} style={{ width: '100%', height: '100%' }} />
 					</div>
 				)}

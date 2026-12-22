@@ -172,7 +172,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   suit — or drown, and lose the campaign. The relics of Devil Reef wait at the Stairwell and can join your decks.
   The lighthouse stands behind the table with its beam swinging round and the foghorn sounding each round, until you go
   below: then there is only the water's light, dripping, chains, croaks and the nursery's lullaby.
-- **Scenario VII: The Lair of Dagon** (rules complete; its own look and sounds come next): the masonic hall of the
+- **Scenario VII: The Lair of Dagon** (complete, with its own look and sounds): the masonic hall of the
   Esoteric Order of Dagon, one week earlier. Your memories decide who comes with you, who guards the hall and how many
   curse or bless tokens start in the bag. Take the black crest from the Apostle, unlock the third floor for the purple
   one, and open the way down. The hall falls away and seven tunnels surround the Entryway; find the Doorway and the

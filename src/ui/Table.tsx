@@ -123,6 +123,7 @@ import { slotsOf } from '../engine/cards'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './icons'
+import { dagonStirs, LairScene } from './LairScene'
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
@@ -221,6 +222,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{g.reef && <SeaSwell stage={g.agenda.stage} />}
 			{g.gear && <NightRoad g={g} />}
 			{g.light && <FalconPoint g={g} />}
+			{g.lair && <LairScene g={g} />}
 			{g.gear && g.gear.fog > 0 && <TownFog thick={g.gear.fog} />}
 			{isPit(g) && <SeaCave />}
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
@@ -1001,6 +1003,8 @@ function LocTile({
 			{burning && <div className="fire-glow" aria-hidden />}
 			{g.light && l.code === LIGHT.cells && <div className="cell-bars" aria-hidden />}
 			{g.light && l.code === LIGHT.lantern && <div className="lamp-glow" aria-hidden />}
+			{g.lair && l.code === LAIR.doorway && l.revealed && <div className="door-glow" aria-hidden />}
+			{g.lair && l.code === LAIR.lair && dagonStirs(g) != null && <div className={'lair-breath' + (dagonStirs(g) === 1 ? ' awake' : '')} aria-hidden />}
 			{site && (
 				<div className="site-hp" title={`${card(l.code).name}: fight ${enemyStat(g, site, 'fight')}, evade ${enemyStat(g, site, 'evade')}${site.exhausted ? ' (exhausted)' : ''}`}>
 					{enemyHp(g, site) - site.damage}♥{site.exhausted ? ' · zZ' : ''}
@@ -1611,7 +1615,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 			if (p.style === 'location' || p.style === 'card') {
 				const c = card(p.code!) as ReturnType<typeof card> & { flavor?: string; shroud?: number; clues?: number; cluesFixed?: boolean; fight?: number; evade?: number; hp?: number; dmg?: number; hor?: number }
 				const stat =
-					c.type === 'location'
+					p.code === LAIR.dagon ? 'Asleep: he cannot attack or be attacked' : c.type === 'location'
 						? `Shroud ${c.shroud} · ${c.clues ?? 0} Clue${c.clues === 1 ? '' : 's'}${c.cluesFixed ? '' : ' per investigator'}`
 						: c.type === 'enemy' || c.type === 'enemy_location'
 							? `Fight ${c.fight} · Health ${c.hp}${c.type === 'enemy_location' ? '+' : ''} · Evade ${c.evade} · ${c.dmg ?? 0} damage, ${c.hor ?? 0} horror${c.type === 'enemy_location' ? ` · Shroud ${c.shroud}` : ''}`
@@ -1620,7 +1624,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 					<div className="overlay fade-in" onClick={() => act({ t: 'continue' })}>
 						<div className="duo" style={{ display: 'flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
 							<div className={'v-reveal pop' + (c.type === 'enemy' || c.type === 'enemy_location' ? ' monster' : '')} style={{ width: 560, height: 400, borderRadius: 6, overflow: 'hidden', border: '2px solid #2a2117', boxShadow: '0 10px 40px #000', position: 'relative' }}>
-								<div key={p.code} className={'creep ' + c.type} style={{ position: 'absolute', inset: 0 }}>
+								<div key={p.code} className={'creep ' + c.type + (p.code === LAIR.dagon ? ' colossus' : p.code === LAIR.awake ? ' colossus awake' : '')} style={{ position: 'absolute', inset: 0 }}>
 									<Art code={p.code!} style={{ width: '100%', height: '100%' }} onClick={() => openZoom(p.code!)} />
 								</div>
 								<div className="title" style={{ position: 'absolute', top: 0, left: 0, right: 0, textAlign: 'center', fontSize: 30, padding: '6px 0', background: 'linear-gradient(#efe4cbee, #ddcca8dd)', color: '#2a2117' }}>
@@ -4819,16 +4823,20 @@ function LairMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => vo
 	const asleep = g.enemies.some(slumbering)
 	const awake = g.enemies.some((e) => e.code === LAIR.awake)
 	return (
-		<div className="frame harper-marker lair-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Keys spent on the scenario card (the skull token) · curse and bless tokens in the chaos bag · Dagon. Tap: the scenario reference card">
-			<div className="title" style={{ color: '#d8e0a8', fontSize: 15, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
-				Spent
+		<div className="frame harper-marker lair-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px 3px 50px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Keys spent on the scenario card (the skull token) · curse and bless tokens in the chaos bag · Dagon. Tap: the scenario reference card">
+			<div className={'face' + (awake ? ' awake' : asleep ? ' asleep' : '')}>
+				<Art code={awake ? LAIR.awake : LAIR.dagon} crop={CROP.enemy} style={{ width: '100%', height: '100%', filter: awake ? undefined : asleep ? 'brightness(.7)' : 'grayscale(1) brightness(.25)' }} />
+				{asleep && <span style={{ color: f.dagon ? '#ffc09a' : undefined }}>{f.dagon}/{dagonWakesAt(g)}</span>}
+			</div>
+			<div className="title" style={{ color: '#d8e0a8', fontSize: 15, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: f.spent.length > 5 ? 1 : 4 }}>
+				{f.spent.length <= 4 && 'Spent'}
 				{f.spent.length ? f.spent.map((k) => <KeyDot key={k} k={k} size={12} />) : <span className="muted" style={{ fontSize: 12 }}>no keys yet</span>}
 			</div>
 			<div className="muted" style={{ fontSize: 13, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 5 }}>
 				<ChaosToken t="curse" size={17} /> {curse}
 				<ChaosToken t="bless" size={17} /> {bless}
-				{asleep && <span style={{ color: f.dagon ? '#ffb08a' : undefined }}>· Dagon {f.dagon}/{dagonWakesAt(g)}</span>}
-				{awake && <span style={{ color: '#ff7a5a' }}>· Dagon wakes!</span>}
+				{asleep && <span style={{ color: '#a8c890' }}>· asleep</span>}
+				{awake && <span style={{ color: '#ff9a6a' }}>· awake!</span>}
 			</div>
 		</div>
 	)
