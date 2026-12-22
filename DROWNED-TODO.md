@@ -41,9 +41,10 @@ Goal: *The Drowned City* plays from start to finish, and looks, feels and sounds
   other Arkham location abilities too. The bot reaches act 2 but not act 3 (tests force the rest).
 - [x] (2026-12-20) **3. One Last Job, look and sound.** Intro picture, a 1920s Arkham-at-night ambience (gang gunfire far off, a
   streetcar, rain on cobbles), atmosphere layer, marker, effects. Both modes.
-- [ ] **4. Interlude I: An Offer You Can't Refuse.** Tillinghast's offer (refusing loses the campaign), the detective
+- [x] (2026-12-21) **4. Interlude I: An Offer You Can't Refuse.** Tillinghast's offer (refusing loses the campaign), the detective
   branch, each investigator choosing a different Task, its permanent story asset added to their deck. Story pages and
-  choices as cards, like Hemlock Vale's evenings.
+  choices as cards, like Hemlock Vale's evenings. The eight Task cards are in every investigator's `story` but their
+  Forced and completed-side effects aren't automated yet: do that with step 6, the first scenario where they are played.
 - [ ] **5. Interlude II: Expedition to R'lyeh, and the R'lyeh map.** West with Andy or east with Ruby (story asset,
   chaos tokens), and a map screen of R'lyeh that shows where you've been and picks the next scenario the way the guide
   branches. Experience is spent in the deck builder before each scenario, as in Innsmouth.

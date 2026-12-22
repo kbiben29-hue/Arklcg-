@@ -78,7 +78,7 @@ function dated(t: string) {
 const TASK_NAME: Record<string, string> = Object.fromEntries(TDC_TASKS.map((t) => [t.key, t.name]))
 
 /** Arkham by night, behind the Prologue and the campaign log: Tillinghast Esoterica in the rain. */
-function NightArkham() {
+export function NightArkham() {
 	const drops = useMemo(() => Array.from({ length: 60 }, (_, k) => ({ k, left: (k * 37) % 103 - 2, d: 0.55 + ((k * 13) % 7) * 0.07, delay: -((k * 0.173) % 1.2), h: 26 + ((k * 11) % 5) * 8, o: 0.16 + ((k * 7) % 5) * 0.05 })), [])
 	return (
 		<>
@@ -98,7 +98,7 @@ function NightArkham() {
 }
 
 /** The party along the left: portraits, Task and progress, trauma. */
-function Party({ log }: { log: TdcLog }) {
+export function Party({ log }: { log: TdcLog }) {
 	return (
 		<div className="frame v-tally" style={{ left: 12, top: 74, width: 226, bottom: 70, padding: '10px 12px', fontSize: 14, lineHeight: 1.3, overflowY: 'auto' }}>
 			<div className="title gold" style={{ fontSize: 18 }}>The crew</div>
@@ -269,7 +269,7 @@ export function DrownedLog({ log, onClose }: { log: TdcLog; onClose: () => void 
 					<span className="stars" style={{ left: 14 }}>✶ ✶</span>
 					<span className="stars" style={{ right: 14 }}>✶ ✶</span>
 					<h2 style={{ fontSize: 26 }}>Campaign Log</h2>
-					<h3>{CAMPAIGNS.tdc.name} · next: {GUIDE[log.step]?.name ?? log.step.replace(/_/g, ' ')}</h3>
+					<h3>{CAMPAIGNS.tdc.name} · {log.step === 'campaign_ended' ? 'lost' : `next: ${GUIDE[log.step]?.name ?? log.step.replace(/_/g, ' ')}`}</h3>
 				</div>
 				<div className="body scroll" style={{ overflowY: 'auto', fontSize: 16, textAlign: 'left' }}>
 					{section('Investigators')}

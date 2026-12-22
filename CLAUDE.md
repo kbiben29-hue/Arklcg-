@@ -3,7 +3,7 @@
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
 Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, and Scenario V, Horror in High Gear, so far) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
-Prologue and Scenario I, One Last Job (`DROWNED-TODO.md`). The home screen
+Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -507,7 +507,9 @@ Fate of the Vale is still a guide viewer + manual table (`src/ui/ValeManualScena
    soak damage yet (only card effects hurt them). Then the other surveys (Hemlock House, The Silent Heath, The Lost
    Sister, The Thing in the Depths), the other nights (Written in Rock by night: Subterranean Beast, Leah, codex
    2/Θ), Fate of the Vale. The First Evening's night-survey choice records the area but those aren't built.
-The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far: the data, the campaign log, the Prologue and
+The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far: the data, the campaign log, the Prologue,
+   One Last Job and Interlude I (`engine/offer.ts` pages, `ui/Offer.tsx`, `tdcOfferApply`; Task cards `TDC_STORY` in
+   data.ts go into `TdcLog.story`, effects not automated; accept → step `expedition_to_ryleh`, refuse → `campaign_ended`).
    One Last Job (the Prologue's last page and the home card start it: `startJob` in App.tsx, decks from the builder).
    `ark.tdc` is `TdcLog` in store.ts (`newTdcLog`, `settleTdc` fills in older logs, `loadTdcLog`/`saveTdcLog`): decks,
    xp/spendable, trauma, notes, flags, step, removed/added, story, `tasks` (`TDC_TASKS` keys, null before Interlude I) with

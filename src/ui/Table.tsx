@@ -121,7 +121,7 @@ import { addTrauma, gearApply, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear }: { onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onOffer }: { onOffer?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -229,7 +229,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} />}
+			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onOffer={onOffer} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -3316,9 +3316,9 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear }: { onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onOffer }: { onOffer?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
-	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} />
+	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} onOffer={onOffer} />
 	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
 	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} onReef={onReef} />
 	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} onGear={onGear} />
@@ -4520,7 +4520,7 @@ function Gangland({ g }: { g: Game }) {
 
 /** One Last Job is over: the resolution, the bet, the alien language, experience, trauma — saved to The Drowned City's
  * campaign log (once per game). Next: Interlude I. */
-function JobEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () => void }) {
+function JobEnd({ g, onHome, onNew, onOffer }: { g: Game; onHome: () => void; onNew: () => void; onOffer?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const res = guide.resolutions.find((x) => x.id === o.resolution)
@@ -4558,16 +4558,21 @@ function JobEnd({ g, onHome, onNew }: { g: Game; onHome: () => void; onNew: () =
 					))}
 					<div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>
 						{saved === 'yes' ? 'Saved to your Drowned City campaign log. ' : saved === 'no' ? 'Could not save the campaign log in this browser. ' : ''}
-						Next in the campaign: Interlude I, An Offer You Can’t Refuse — still being built.
+						Next in the campaign: Interlude I, An Offer You Can’t Refuse.
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
 					<button className="btn" onClick={onNew}>
 						Play again
 					</button>
-					<button className="btn glow" onClick={onHome}>
+					<button className={onOffer && saved === 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
+					{onOffer && saved === 'yes' && (
+						<button className="btn glow" onClick={onOffer}>
+							Interlude I →
+						</button>
+					)}
 				</div>
 			</Parch>
 		</div>

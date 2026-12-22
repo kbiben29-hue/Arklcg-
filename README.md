@@ -180,7 +180,8 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   clues on the act), find the gang that has Tillinghast's shipment at its hideout, win its boss over or hurt her, and let
   the gangs fight it out until a boss is down. Every encounter card, the Gang Informant and Enforcers, the agenda's
   Arkham Nightlife, the alien language at Tillinghast Esoterica, both resolutions saved to the campaign log. Its own
-  sounds: rain, a streetcar, a speakeasy, a cop's whistle and gunfire a few blocks off. The rest comes next
+  sounds: rain, a streetcar, a speakeasy, a cop's whistle and gunfire a few blocks off. Then **Interlude I: An Offer
+  You Can't Refuse**: each investigator takes a Task (tap its card), then you accept or refuse Tillinghast. The rest comes next
   (`DROWNED-TODO.md`).
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.

@@ -1,3 +1,4 @@
+import { taskCard } from './engine/offer'
 // Decks and the game in progress, kept in this browser (localStorage).
 import type { Deck } from './data/decks'
 import type { CampaignId } from './data/data'
@@ -435,6 +436,26 @@ export function tdcJobApply(l: TdcLog, g: Game, notes: string[], flags: string[]
 		updated,
 	}
 }
+/** Interlude I is over: each investigator's Task (its permanent story asset joins their deck), then the answer to
+ * Tillinghast. Accepting leads on to the expedition; refusing loses the campaign. Only applies at Interlude I. */
+export function tdcOfferApply(l: TdcLog, tasks: TdcTask[], choice: 'accept' | 'refuse', updated: number): TdcLog {
+	if (l.step !== 'an_offer_you_cant_refuse' || tasks.length !== l.investigators.length || tasks.some((t) => !t) || new Set(tasks).size !== tasks.length) return l
+	const accept = choice === 'accept'
+	return {
+		...l,
+		tasks: [...tasks],
+		progress: l.investigators.map(() => 0),
+		story: l.investigators.map((_, k) => [...new Set([...(l.story[k] ?? []), taskCard(tasks[k])])]),
+		notes: [
+			...l.notes,
+			...l.investigators.map((c, k) => `${PCARDS[c]?.name ?? c}’s Task: ${TDC_TASKS.find((t) => t.key === tasks[k])!.name}.`),
+			accept ? 'You accepted Tillinghast’s offer.' : 'You refused Tillinghast’s offer. The investigators lose the campaign.',
+		],
+		flags: [...new Set([...l.flags, 'an_offer_you_cant_refuse', 'tasks_active', ...(accept ? [] : ['lost_the_campaign'])])],
+		step: accept ? 'expedition_to_ryleh' : 'campaign_ended',
+		updated,
+	}
+}
 /** Mark (n > 0) or erase (n < 0) progress under investigator k's Task. Never below 0; without a Task nothing changes. */
 export function tdcProgress(l: TdcLog, k: number, n: number): TdcLog {
 	if (!l.tasks[k]) return l
@@ -454,6 +475,7 @@ export const loadTdcLog = (): TdcLog | null => {
 }
 export const saveTdcLog = (l: TdcLog) => write('ark.tdc', l)
 export const clearTdcLog = () => write('ark.tdc', null)
-/** The page of the Prologue being read (a reload opens it again). */
-export const loadTdcPage = (): { key: number; page: number } | null => read('ark.tdcpage', null)
-export const saveTdcPage = (v: { key: number; page: number } | null) => write('ark.tdcpage', v)
+/** The page of the Prologue or an interlude being read (a reload opens it again). */
+export type TdcPage = { key: number; page: number; tasks?: (TdcTask | null)[]; choice?: 'accept' | 'refuse' | null }
+export const loadTdcPage = (): TdcPage | null => read('ark.tdcpage', null)
+export const saveTdcPage = (v: TdcPage | null) => write('ark.tdcpage', v)

@@ -70,7 +70,7 @@ export function Home({
 	const [guide, setGuide] = useState(false)
 	const [restart, setRestart] = useState(false)
 	const tdcLog = drowned?.log
-	const tdcLabel = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : tdcLog.step === 'one_last_job' ? 'One Last Job' : 'Campaign log'
+	const tdcLabel = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : tdcLog.step === 'one_last_job' ? 'One Last Job' : tdcLog.step === 'an_offer_you_cant_refuse' ? 'Interlude I' : 'Campaign log'
 	return (
 		<div className="v-home" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
@@ -181,7 +181,7 @@ export function Home({
 									{c.name}
 								</div>
 								<div className="muted" style={{ fontSize: 15, margin: '2px 0 8px' }}>
-									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : id === 'tdc' && tdcLog ? `Next: ${GUIDE[tdcLog.step]?.name ?? first.name}` : first.header ? `${first.header}: ${first.name}` : first.name}
+									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : id === 'tdc' && tdcLog ? tdcLog.step === 'campaign_ended' ? 'The campaign is lost' : `Next: ${GUIDE[tdcLog.step]?.name ?? first.name}` : first.header ? `${first.header}: ${first.name}` : first.name}
 								</div>
 								<button className={'btn' + (id === 'tdc' && tdcLog ? ' glow' : '')} style={{ width: 240, fontSize: 18 }}>
 									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : id === 'tdc' && tdcLog ? tdcLabel : 'Begin this campaign'}

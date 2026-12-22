@@ -181,7 +181,7 @@ const ttn = buildCampaign('side', ['ttn'], { allText: true, side: { file: 'ttn.j
 
 // The Drowned City (cards are in the campaign expansion, tdcc). The campaign's scenarios after the first interlude
 // are "hidden" (the guide branches into them), so buildCampaign walks hidden_scenarios too.
-const tdc = buildCampaign('tdc', ['tdcc'], { allText: true })
+const tdc = buildCampaign('tdc', ['tdcc'], { allText: true, extraSets: ['tasks'] })
 
 const out = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'data')
 fs.mkdirSync(out, { recursive: true })

@@ -14,10 +14,11 @@ import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
 import { Reinforce } from './ui/Reinforce'
 import { DrownedLog, DrownedPrologue } from './ui/Drowned'
+import { DrownedOffer } from './ui/Offer'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'prologue' | 'tdcReinforce'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'prologue' | 'tdcReinforce' | 'offer'
 
 export default function App() {
 	const saved = loadSaved()
@@ -64,7 +65,7 @@ export default function App() {
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'prologue' || screen === 'tdcReinforce' ? 'arkham' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, road, traces, beyond, job],
 	)
 
@@ -414,7 +415,7 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
-	const tdcNext = (l: TdcLog) => (needsReinforcements(l).length ? setScreen('tdcReinforce') : l.step === 'tdc_prologue' ? setScreen('prologue') : l.step === 'one_last_job' ? startJob() : setTdcLogOpen(true))
+	const tdcNext = (l: TdcLog) => (needsReinforcements(l).length ? setScreen('tdcReinforce') : l.step === 'tdc_prologue' ? setScreen('prologue') : l.step === 'one_last_job' ? startJob() : l.step === 'an_offer_you_cant_refuse' ? setScreen('offer') : setTdcLogOpen(true))
 	const act = (it: Intent) => {
 		if (!game) return
 		try {
@@ -492,6 +493,7 @@ export default function App() {
 	else if (screen === 'play' && game)
 		body = (
 			<Table
+				onOffer={() => (loadTdcLog()?.step === 'an_offer_you_cant_refuse' ? setScreen('offer') : setScreen('home'))}
 				game={game}
 				act={act}
 				undo={history.length ? undo : undefined}
@@ -520,6 +522,7 @@ export default function App() {
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
 	else if (screen === 'second') body = <SecondEvening onHome={() => setScreen('home')} onNight={startNight} />
 	else if (screen === 'prologue' && tdc) body = <DrownedPrologue log={tdc} onHome={() => setScreen('home')} onLog={() => setTdcLogOpen(true)} onJob={startJob} />
+	else if (screen === 'offer' && tdc) body = <DrownedOffer log={tdc} onHome={() => setScreen('home')} onLog={() => setTdcLogOpen(true)} />
 	else if (screen === 'tdcReinforce' && tdc)
 		body = (
 			<Reinforce
@@ -546,7 +549,7 @@ export default function App() {
 		)
 
 	return (
-		<Stage className={screen === 'play' || screen === 'home' || screen === 'prologue' || screen === 'evening' || screen === 'second' || screen === 'finalEvening' || screen === 'fate' ? 'sky' : 'tentacles'}>
+		<Stage className={screen === 'play' || screen === 'home' || screen === 'prologue' || screen === 'offer' || screen === 'evening' || screen === 'second' || screen === 'finalEvening' || screen === 'fate' ? 'sky' : 'tentacles'}>
 			{body}
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			{tdcLogOpen && tdc && <DrownedLog log={tdc} onClose={() => setTdcLogOpen(false)} />}

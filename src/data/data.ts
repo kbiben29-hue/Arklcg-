@@ -172,6 +172,14 @@ export const HEMLOCK_CURSE = '10685'
 	if (e && !PCARDS[HEMLOCK_CURSE])
 		PCARDS[HEMLOCK_CURSE] = { code: HEMLOCK_CURSE, name: e.name, sub: e.sub, type: 'skill', cls: 'neutral', pack: 'fhvc', qty: 1, cost: null, traits: e.traits, text: e.text, icons: e.icons, hidden: 1, subtype: 'weakness', story: 'deck' }
 }
+/** The Drowned City's Task cards (Interlude I): permanent story assets, weakness side up. Their Forced effects aren't
+ * automated yet. */
+export const TDC_STORY = ['11753a', '11754a', '11755a', '11756a', '11757a', '11758a', '11759a', '11760a']
+for (const code of TDC_STORY) {
+	const e = TD.cards[code]
+	if (!e || PCARDS[code]) continue
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tdcc', qty: 1, cost: null, traits: e.traits, text: e.text, permanent: 1, hidden: 1, story: 'deck' }
+}
 export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios, ...TT.scenarios, ...TD.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules
