@@ -526,8 +526,9 @@ The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far: the dat
    Seal, Relentless, Patrol, Alert (`TDC.rules`). After Interlude II the guide branches west/east and through the R'lyeh map.
 Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards): **`ARKHAM-TODO.md` is the list**, same rules
    as HEMLOCK-TODO.md. The notes below are background for its steps.
-1. Innsmouth: replacement investigators for the killed or insane (Hemlock Vale has them: `needsReinforcements`/`reinforce` in
-   store.ts, `ui/Reinforce.tsx`; `ark.tic` doesn't track it yet). Next up: Scenario VI, A Light in the Fog (reads `*_brought_to_the_lighthouse`, `reached_falcon_point_before_sunrise` / `_after_sunrise`), and the rest of the campaign, reading `ark.tic` (memories, flags such as
+1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
+   `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Scenario VI, A Light in the Fog (reads `*_brought_to_the_lighthouse`, `reached_falcon_point_before_sunrise` / `_after_sunrise`), and the rest of the campaign, reading `ark.tic` (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
    added/removed tokens, trauma, XP, `spendable`). In Too Deep by hand: Undertow's discard-to-test fast ability,
    Joe Sargent leaving play; the bot never reaches the station (tests force the escape). Devil Reef by hand / guesses:

@@ -291,8 +291,37 @@ export function gearApply(log: TicLog, g: Game, notes: string[], flags: string[]
 		step: 'a_light_in_the_fog',
 	}
 }
-export const loadTicLog = (): TicLog | null => read<TicLog | null>('ark.tic', null)
-export const saveTicLog = (l: TicLog) => write('ark.tic', l)
+/** Trauma equal to an investigator's health kills them, equal to their sanity drives them insane: note it in the log's
+ * flags, so a replacement is chosen before anything else happens. Logs saved before this are caught on load. */
+export function ticSettle(l: TicLog): TicLog {
+	const lost = l.investigators.flatMap((code, k) => {
+		const t = l.trauma?.[k]
+		const c = PCARDS[code]
+		if (!t || !c) return []
+		const f = t.physical >= (c.hp ?? 99) ? `killed:${code}` : t.mental >= (c.san ?? 99) ? `insane:${code}` : null
+		return f && !l.flags.includes(f) ? [f] : []
+	})
+	return lost.length ? { ...l, flags: [...l.flags, ...lost] } : l
+}
+/** An Innsmouth replacement, by the standard campaign rules: a new deck, no trauma, no experience, and none of the
+ * story assets the old investigator had earned. Memories, tokens and the campaign's flags stay. */
+export function ticReinforce(log: TicLog, k: number, code: string, deck: string[]): TicLog {
+	const next = reinforce(log, k, code, deck)
+	const n = log.investigators.length
+	const zero = (a?: number[]) => Array.from({ length: n }, (_, m) => (m === k ? 0 : (a?.[m] ?? 0)))
+	return {
+		...next,
+		xp: zero(log.xp),
+		spendable: zero(log.spendable),
+		story: Array.from({ length: n }, (_, m) => (m === k ? [] : (log.story?.[m] ?? []))),
+		notes: [...log.notes, `${PCARDS[code]?.name} replaces ${PCARDS[log.investigators[k]]?.name}.`],
+	}
+}
+export const loadTicLog = (): TicLog | null => {
+	const l = read<TicLog | null>('ark.tic', null)
+	return l && ticSettle(l)
+}
+export const saveTicLog = (l: TicLog) => write('ark.tic', ticSettle(l))
 
 /** Traces to Nowhere (side story): the games played, and the reward cards earned (Aziza Steer, Hardboiled → the pool). */
 export type TtnPlay = { seed: number; resolution: string; investigators: string[]; xp: number[]; flags: string[]; updated: number }

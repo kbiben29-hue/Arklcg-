@@ -116,7 +116,8 @@ import { Bag, ChaosToken, ClassIcon, FloodToken, KeyDot, SkillIcon } from './ico
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
-import { addTrauma, gearApply, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
+import { addTrauma, gearApply, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
+import { TicReinforce } from './Reinforce'
 
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | null
@@ -3660,6 +3661,7 @@ function ElinaEnd({ g, onHome, onNew, onDeep }: { g: Game; onHome: () => void; o
 /** Interlude II: The Syzygy — the story by the campaign log; Elina Harper may join a deck; experience becomes spendable. */
 export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => void; onDeep?: () => void }) {
 	const log = loadTicLog()
+	const [, again] = useState(0)
 	const st = GUIDE.the_syzygy
 	const ok = !!log?.flags.includes('mission_succeeded')
 	const failed = !!log?.flags.includes('mission_failed')
@@ -3694,6 +3696,7 @@ export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => vo
 	const last = page === pages.length - 1
 	const cur = pages[page]
 	void g
+	if (!done && needsReinforcements(log).length) return <TicReinforce onBack={onHome} onStart={() => again((x) => x + 1)} />
 	return (
 		<div className="overlay fade-in" style={{ zIndex: 50 }}>
 			<Parch title={st?.name ?? 'The Syzygy'} sub={`${st?.header ?? 'Interlude II'} · ${page + 1} / ${pages.length}`} w={840}>
@@ -3961,6 +3964,7 @@ function VesselChip({ g, w, onTap, hot }: { g: Game; w: number; onTap: () => voi
  * the lighthouse), else the no-keys story; the outro; Elina Harper back; all experience becomes spendable. */
 export function Beneath({ onHome, onGear }: { onHome: () => void; onGear?: () => void }) {
 	const log = loadTicLog()
+	const [, again] = useState(0)
 	const st = GUIDE.beneath_the_waves
 	const flags = log?.flags ?? []
 	const pages = beneathPages(flags)
@@ -3980,6 +3984,7 @@ export function Beneath({ onHome, onGear }: { onHome: () => void; onGear?: () =>
 	const last = page === pages.length - 1
 	const now = loadTicLog()
 	const spend = (log?.investigators ?? []).map((_, k) => (done ? now?.spendable?.[k] ?? 0 : (log?.spendable?.[k] ?? 0) + (log?.xp[k] ?? 0) + keys.length * KEY_XP))
+	if (!done && needsReinforcements(log).length) return <TicReinforce onBack={onHome} onStart={() => again((x) => x + 1)} />
 	return (
 		<div className="overlay fade-in" style={{ zIndex: 50 }}>
 			<Parch title={cur?.key ? `The ${cur.key[0].toUpperCase()}${cur.key.slice(1)} Key` : st?.name ?? 'Beneath the Waves'} sub={`${st?.header ?? 'Interlude III'}${cur?.key ? ' · Beneath the Waves' : ''} · ${page + 1} / ${pages.length}`} w={860}>

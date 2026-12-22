@@ -18,9 +18,10 @@ list). One step per chat.
 
 ## Part 1: Finish The Innsmouth Conspiracy
 
-- [ ] **1. Replacement investigators.** When an investigator is killed or driven insane, let the player pick a new one
+- [x] (2026-12-21) **1. Replacement investigators.** When an investigator is killed or driven insane, let the player pick a new one
   and build their deck, as Hemlock Vale does (`needsReinforcements` / `reinforce` in store.ts, `ui/Reinforce.tsx`).
-  `ark.tic` needs to track it. Include the trauma and experience the campaign guide gives a replacement.
+  `ark.tic` needs to track it. Include the trauma and experience the campaign guide gives a replacement. The Innsmouth
+  guide gives none, so the standard rule: no trauma, no experience, none of the old investigator's story assets.
 - [ ] **2. A Light in the Fog, rules.** Scenario VI: setup from the log (`*_brought_to_the_lighthouse`,
   `reached_falcon_point_before_sunrise` / `_after_sunrise`), the lighthouse and its locations, floods, keys, every
   encounter card, acts, agendas and resolutions written to `ark.tic`.

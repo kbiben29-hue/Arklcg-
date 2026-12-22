@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { GUIDE, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
 import { weaknessPool } from '../engine/engine'
-import { loadDecks, lostIn, needsReinforcements, reinforce, reinforcementXp, saveValeLog, type RosterLog } from '../store'
+import { loadDecks, loadTicLog, lostIn, needsReinforcements, reinforce, reinforcementXp, saveTicLog, saveValeLog, ticReinforce, type RosterLog, type TicLog } from '../store'
 import { Art, CROP, strip } from './Card'
 import { Portrait, useInvestigators } from './Select'
 
@@ -24,12 +24,16 @@ export function Reinforce<L extends RosterLog>({
 	onStart,
 	save = saveValeLog as unknown as (l: L) => void,
 	words = VALE_WORDS,
+	replace = reinforce,
+	xpOf = reinforcementXp,
 }: {
 	log: L
 	onBack: () => void
 	onStart: () => void
 	save?: (l: L) => void
 	words?: ReinforceWords
+	replace?: (log: L, k: number, code: string, deck: string[]) => L
+	xpOf?: (log: L, k: number) => number
 }) {
 	const all = useInvestigators()
 	const slots = needsReinforcements(log)
@@ -39,13 +43,15 @@ export function Reinforce<L extends RosterLog>({
 	const k = needsReinforcements(cur)[0]
 	const done = k == null
 	const taken = new Set([...cur.investigators, ...lostIn(cur.flags ?? [])])
-	const list = all.filter((c) => !taken.has(c.code) && !c.parallelOf)
+	// by name: another printing of someone lost or already playing is the same person
+	const names = new Set([...taken].map((c) => PCARDS[c]?.name))
+	const list = all.filter((c) => !names.has(c.name) && !c.parallelOf)
 	const decks = pick ? loadDecks().filter((d) => d.inv === pick) : []
 	const confirm = () => {
 		if (k == null || !pick) return
 		const inv = PCARDS[pick]
 		const deck = deckId === 'starter' ? starterDeck(inv, weaknessPool()[Math.floor(Math.random() * weaknessPool().length)]) : (decks.find((d) => d.id === deckId)?.cards ?? starterDeck(inv, weaknessPool()[0]))
-		const next = reinforce(cur, k, pick, deck)
+		const next = replace(cur, k, pick, deck)
 		save(next)
 		setCur(next)
 		setPick(null)
@@ -88,7 +94,7 @@ export function Reinforce<L extends RosterLog>({
 									<div className="muted">{(cur.flags ?? []).includes(`insane:${old}`) ? 'driven insane' : words.lost}</div>
 								)}
 								<div className="muted" style={{ fontSize: 12 }}>
-									{reinforcementXp(log, s)} experience to upgrade the new deck
+									{xpOf(log, s) ? `${xpOf(log, s)} experience to upgrade the new deck` : 'The new deck starts with no experience'}
 								</div>
 							</div>
 						</div>
@@ -118,9 +124,11 @@ export function Reinforce<L extends RosterLog>({
 										</button>
 									))}
 								</div>
-								<div className="muted" style={{ fontSize: 12 }}>
-									Spending experience in the deck builder isn’t built yet: the experience is saved in your campaign log.
-								</div>
+								{k != null && xpOf(log, k) > 0 && (
+									<div className="muted" style={{ fontSize: 12 }}>
+										Spending experience in the deck builder isn’t built yet: the experience is saved in your campaign log.
+									</div>
+								)}
 							</>
 						)}
 					</>
@@ -141,6 +149,26 @@ export function Reinforce<L extends RosterLog>({
 					)}
 				</div>
 			</div>
+		</div>
+	)
+}
+
+const TIC_WORDS: ReinforceWords = {
+	story: () => 'Trauma has taken its toll. Choose a new investigator to carry on the case.',
+	lost: 'killed',
+	done: 'The investigation goes on.',
+	join: 'Join the case ›',
+	start: 'Carry on ›',
+}
+
+/** The Innsmouth Conspiracy: replace whoever was killed or driven insane before the campaign goes on. */
+export function TicReinforce({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
+	// the log as it was when the screen opened: it keeps the list of who was lost while they are replaced
+	const [log] = useState<TicLog | null>(loadTicLog)
+	if (!log) return null
+	return (
+		<div className="tic-reinforce" style={{ position: 'absolute', inset: 0, zIndex: 60, background: 'radial-gradient(120% 100% at 50% 0%, #12211d, #050908)' }}>
+			<Reinforce log={log} onBack={onBack} onStart={onStart} save={saveTicLog} words={TIC_WORDS} replace={ticReinforce} xpOf={() => 0} />
 		</div>
 	)
 }

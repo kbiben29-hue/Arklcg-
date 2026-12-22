@@ -12,13 +12,13 @@ import { Beneath, Syzygy, Table } from './ui/Table'
 import { Evening } from './ui/Evening'
 import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
-import { Reinforce } from './ui/Reinforce'
+import { Reinforce, TicReinforce } from './ui/Reinforce'
 import { DrownedLog, DrownedPrologue } from './ui/Drowned'
 import { DrownedOffer } from './ui/Offer'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'prologue' | 'tdcReinforce' | 'offer'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce'
 
 export default function App() {
 	const saved = loadSaved()
@@ -65,7 +65,7 @@ export default function App() {
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' ? 'innsmouth' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, road, traces, beyond, job],
 	)
 
@@ -280,6 +280,7 @@ export default function App() {
 	const startElina = () => {
 		const l = loadTicLog()
 		if (!l) return
+		if (needsReinforcements(l).length) return setScreen('ticReinforce')
 		const decks = l.investigators.map((code, k) => {
 			const m = party.members.find((x) => x.code === code)
 			return (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
@@ -307,6 +308,7 @@ export default function App() {
 	const startDeep = () => {
 		const l = loadTicLog()
 		if (!l) return
+		if (needsReinforcements(l).length) return setScreen('ticReinforce')
 		const decks = l.investigators.map((code, k) => {
 			const m = party.members.find((x) => x.code === code)
 			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
@@ -331,6 +333,7 @@ export default function App() {
 	const startReef = () => {
 		const l = loadTicLog()
 		if (!l) return
+		if (needsReinforcements(l).length) return setScreen('ticReinforce')
 		const decks = l.investigators.map((code, k) => {
 			const m = party.members.find((x) => x.code === code)
 			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
@@ -355,6 +358,7 @@ export default function App() {
 	const startGear = () => {
 		const l = loadTicLog()
 		if (!l) return
+		if (needsReinforcements(l).length) return setScreen('ticReinforce')
 		const decks = l.investigators.map((code, k) => {
 			const m = party.members.find((x) => x.code === code)
 			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
@@ -372,6 +376,17 @@ export default function App() {
 		setGame(g)
 		setHistory([])
 		setScreen('intro')
+	}
+	/** After a replacement investigator has joined: on to whatever the Innsmouth log says is next. */
+	const ticNext = () => {
+		const step = loadTicLog()?.step
+		if (step === 'the_vanishing_of_elina_harper') startElina()
+		else if (step === 'the_syzygy') setScreen('syzygy')
+		else if (step === 'in_too_deep') startDeep()
+		else if (step === 'devil_reef') startReef()
+		else if (step === 'beneath_the_waves') setScreen('beneath')
+		else if (step === 'horror_in_high_gear') startGear()
+		else setScreen('home')
 	}
 	const startSurvey = () => {
 		const l = loadValeLog()
@@ -517,6 +532,7 @@ export default function App() {
 				onGear={startGear}
 			/>
 		)
+	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} />
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
 	else if (screen === 'finalEvening' || screen === 'fate')
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />

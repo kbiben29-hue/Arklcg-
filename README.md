@@ -164,6 +164,9 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   encounter card, Malfunctions, the chaos tokens, both endings (before or after sunrise) and the campaign log. The road
   runs left to right, or up the screen when you hold the phone upright. Its own sounds: engine and tyres, gear changes,
   skids, wind, an owl, and a horn somewhere behind you.
+- **Innsmouth replacements**: an investigator whose trauma reaches their health (killed) or sanity (driven insane) is
+  replaced before the campaign goes on. Pick someone new and a starter or saved deck; they begin with no experience,
+  no trauma and none of the old investigator's story cards.
 - **Side story: Traces to Nowhere**, a standalone scenario (pick it on the title screen). Aziza Steer has been
   abducted; take over her search for the missing Husserls from her office. Draw leads to turn up Witnesses and
   Suspects across rainy 1920s Arkham, parley with them to read the case codex and seal chaos tokens, and keep ahead of
