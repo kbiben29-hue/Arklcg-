@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, isOtherworld, lightBelow, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
-import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTdcLog, loadTicLog, loadValeLog, needsReinforcements, newTdcLog, saveGame, saveParty, saveTdcLog, saveTdcPage, type Party, type TdcLog } from './store'
+import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTdcLog, loadTicLog, loadValeLog, needsReinforcements, newTdcLog, saveGame, saveParty, saveTdcLog, ticCanUpgrade, ticDecks, ticHasUpgrades, saveTdcPage, type Party, type TdcLog } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
 import { Builder } from './ui/Builder'
+import { Upgrade } from './ui/Upgrade'
 import { Intro } from './ui/Intro'
 import { Beneath, Truths, Syzygy, Table } from './ui/Table'
 import { Evening } from './ui/Evening'
@@ -19,7 +20,7 @@ import { DrownedOffer } from './ui/Offer'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue' | 'upgrade'
 
 export default function App() {
 	const saved = loadSaved()
@@ -72,7 +73,7 @@ export default function App() {
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'upgrade' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, lair, road, traces, beyond, job],
 	)
 
@@ -281,17 +282,14 @@ export default function App() {
 		setScreen('intro')
 	}
 	/** The Innsmouth Conspiracy, Scenario II: the campaign log from The Pit of Despair (memories, trauma, the bag). The
-	 * decks are the ones saved in the deck builder (so experience can be spent there first), else the log's. */
+	 * decks are always the log's own (`ticDecks`): the Upgrade decks screen changes them there. */
 	const tic = loadTicLog()
 	const elinaReady = tic?.step === 'the_vanishing_of_elina_harper'
 	const startElina = () => {
 		const l = loadTicLog()
 		if (!l) return
 		if (needsReinforcements(l).length) return setScreen('ticReinforce')
-		const decks = l.investigators.map((code, k) => {
-			const m = party.members.find((x) => x.code === code)
-			return (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
-		})
+		const decks = ticDecks(l)
 		const g = newGame({
 			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
 			difficulty: l.difficulty ?? party.difficulty,
@@ -309,18 +307,14 @@ export default function App() {
 	const beneathReady = tic?.step === 'beneath_the_waves'
 	/** Interlude II (The Syzygy), after Elina Harper: from the title screen. */
 	const syzygyReady = tic?.step === 'the_syzygy'
-	/** Scenario III, In Too Deep: the log's decks (or the deck builder's, upgraded with the spendable experience) plus
+	/** Scenario III, In Too Deep: the log's decks plus
 	 * the story assets the campaign added (Elina Harper, Teachings of the Order). */
 	const deepReady = tic?.step === 'in_too_deep'
 	const startDeep = () => {
 		const l = loadTicLog()
 		if (!l) return
 		if (needsReinforcements(l).length) return setScreen('ticReinforce')
-		const decks = l.investigators.map((code, k) => {
-			const m = party.members.find((x) => x.code === code)
-			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
-			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
-		})
+		const decks = ticDecks(l)
 		const g = newGame({
 			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
 			difficulty: l.difficulty ?? party.difficulty,
@@ -334,18 +328,14 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
-	/** Scenario IV, Devil Reef (three weeks earlier): the same decks as In Too Deep (builder, else the log's) with the
+	/** Scenario IV, Devil Reef (three weeks earlier): the same decks as In Too Deep with the
 	 * story assets (Elina Harper sits this one out), the memories and flags (mission_succeeded brings Agent Dawson). */
 	const reefReady = tic?.step === 'devil_reef'
 	const startReef = () => {
 		const l = loadTicLog()
 		if (!l) return
 		if (needsReinforcements(l).length) return setScreen('ticReinforce')
-		const decks = l.investigators.map((code, k) => {
-			const m = party.members.find((x) => x.code === code)
-			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
-			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
-		})
+		const decks = ticDecks(l)
 		const g = newGame({
 			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
 			difficulty: l.difficulty ?? party.difficulty,
@@ -359,18 +349,14 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
-	/** Scenario V, Horror in High Gear: the decks (builder, else the log's) with the story assets; the log decides agenda 1
+	/** Scenario V, Horror in High Gear: the decks with the story assets; the log decides agenda 1
 	 * (terror_of_devil_reef_is_dead). */
 	const gearReady = tic?.step === 'horror_in_high_gear'
 	const startGear = () => {
 		const l = loadTicLog()
 		if (!l) return
 		if (needsReinforcements(l).length) return setScreen('ticReinforce')
-		const decks = l.investigators.map((code, k) => {
-			const m = party.members.find((x) => x.code === code)
-			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
-			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
-		})
+		const decks = ticDecks(l)
 		const g = newGame({
 			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
 			difficulty: l.difficulty ?? party.difficulty,
@@ -384,18 +370,14 @@ export default function App() {
 		setHistory([])
 		setScreen('intro')
 	}
-	/** Scenario VI, A Light in the Fog: the decks (builder, else the log's) with the story assets; the log decides the relics
+	/** Scenario VI, A Light in the Fog: the decks with the story assets; the log decides the relics
 	 * waiting at the lighthouse and the doom the agenda starts with. */
 	const lightReady = tic?.step === 'a_light_in_the_fog'
 	const startLight = () => {
 		const l = loadTicLog()
 		if (!l) return
 		if (needsReinforcements(l).length) return setScreen('ticReinforce')
-		const decks = l.investigators.map((code, k) => {
-			const m = party.members.find((x) => x.code === code)
-			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
-			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
-		})
+		const decks = ticDecks(l)
 		const g = newGame({
 			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
 			difficulty: l.difficulty ?? party.difficulty,
@@ -416,11 +398,7 @@ export default function App() {
 		const l = loadTicLog()
 		if (!l) return
 		if (needsReinforcements(l).length) return setScreen('ticReinforce')
-		const decks = l.investigators.map((code, k) => {
-			const m = party.members.find((x) => x.code === code)
-			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
-			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
-		})
+		const decks = ticDecks(l)
 		const g = newGame({
 			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
 			difficulty: l.difficulty ?? party.difficulty,
@@ -442,11 +420,7 @@ export default function App() {
 		const l = loadTicLog()
 		if (!l) return
 		if (needsReinforcements(l).length) return setScreen('ticReinforce')
-		const decks = l.investigators.map((code, k) => {
-			const m = party.members.find((x) => x.code === code)
-			const base = (m ? deckById(m.deck)?.cards : undefined) ?? l.decks[k]
-			return [...base.filter((c) => !(l.story?.[k] ?? []).includes(c)), ...(l.story?.[k] ?? [])]
-		})
+		const decks = ticDecks(l)
 		const g = newGame({
 			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
 			difficulty: l.difficulty ?? party.difficulty,
@@ -487,6 +461,9 @@ export default function App() {
 		else if (step === 'tic_epilogue') setScreen('ticEpilogue')
 		else setScreen('home')
 	}
+	/** Spending experience (Innsmouth): not while the scenario it would be spent for is on the table. */
+	const openUpgrade = () => (ticCanUpgrade(loadTicLog(), game?.scenario) ? setScreen('upgrade') : setScreen('home'))
+	const upgradeReady = ticCanUpgrade(tic, game?.scenario) && ticHasUpgrades(tic)
 	const startSurvey = () => {
 		const l = loadValeLog()
 		if (!l?.carry || !l.decks) return
@@ -574,6 +551,7 @@ export default function App() {
 				onLair={lairReady && !(game?.scenario === 'the_lair_of_dagon' && !game.over) ? startLair : undefined}
 				onTruths={truthsReady ? () => setScreen('truths') : undefined}
 				onMael={maelReady && !(game?.scenario === 'into_the_maelstrom' && !game.over) ? startMael : undefined}
+				onUpgrade={upgradeReady ? { xp: (tic?.spendable ?? []).reduce((a, b) => a + b, 0), open: openUpgrade } : undefined}
 				onEpilogue={epilogueReady ? () => setScreen('ticEpilogue') : undefined}
 				onTicSummary={tic?.step === 'campaign_ended' ? () => setScreen('ticEpilogue') : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
@@ -641,9 +619,11 @@ export default function App() {
 				onLair={startLair}
 				onTruths={() => setScreen('truths')}
 				onEpilogue={() => setScreen('ticEpilogue')}
+				onUpgrade={openUpgrade}
 			/>
 		)
-	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} />
+	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} onEdit={openUpgrade} />
+	else if (screen === 'upgrade') body = <Upgrade onHome={() => setScreen('home')} onNext={ticNext} />
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
 	else if (screen === 'finalEvening' || screen === 'fate')
 		body = <ValeManualScenario key={screen} scenario={screen === 'fate' ? 'fate_of_the_vale' : 'the_final_evening'} onHome={() => setScreen('home')} onFate={openFate} />
@@ -661,10 +641,10 @@ export default function App() {
 			/>
 		)
 	else if (screen === 'reinforce' && log) body = <Reinforce log={log} onBack={() => setScreen('home')} onStart={startFinal} />
-	else if (screen === 'beneath') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #13283a, #04080c)' }}><Beneath onHome={() => setScreen('home')} onGear={startGear} /></div>
-	else if (screen === 'truths') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #10302e, #03090a)' }}><Truths onHome={() => setScreen('home')} onMael={startMael} /></div>
+	else if (screen === 'beneath') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #13283a, #04080c)' }}><Beneath onHome={() => setScreen('home')} onGear={startGear} onUpgrade={openUpgrade} /></div>
+	else if (screen === 'truths') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #10302e, #03090a)' }}><Truths onHome={() => setScreen('home')} onMael={startMael} onUpgrade={openUpgrade} /></div>
 	else if (screen === 'ticEpilogue') body = <TicEpilogue onDone={endTic} />
-	else if (screen === 'syzygy') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #17302c, #050b0a)' }}><Syzygy g={null} onHome={() => setScreen('home')} onDeep={startDeep} /></div>
+	else if (screen === 'syzygy') body = <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 50% 30%, #17302c, #050b0a)' }}><Syzygy g={null} onHome={() => setScreen('home')} onDeep={startDeep} onUpgrade={openUpgrade} /></div>
 	else
 		body = (
 			<Home

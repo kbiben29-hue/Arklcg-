@@ -316,7 +316,7 @@ export function scenarioRules(scenario: string): Story[] {
 		].filter((x): x is Story => !!x)
 	if (scenario === 'in_too_deep')
 		return ([
-			{ title: 'Investigator Setup', text: 'Each investigator begins at the Desolate Coastline (far east), with damage and horror equal to their trauma. Your deck is the one saved in the deck builder (spend the experience The Syzygy made available there first), plus any story assets the campaign added.' },
+			{ title: 'Investigator Setup', text: 'Each investigator begins at the Desolate Coastline (far east), with damage and horror equal to their trauma. Your deck is the one in your campaign log (spend the experience The Syzygy made available first: Upgrade decks), plus any story assets the campaign added.' },
 			{ title: story.barriers_rule?.title ?? 'Barriers', text: [story.barriers_rule?.text, ...(T.scenarios.in_too_deep?.setup.find((x) => x.id === 'barriers_rule')?.bullets ?? []).map((b) => '• ' + b)].join('\n') },
 			{ title: story.location_adjacency?.title ?? 'Location Adjacency', text: [story.location_adjacency?.text, ...(T.scenarios.in_too_deep?.setup.find((x) => x.id === 'location_adjacency')?.bullets ?? []).map((b) => '• ' + b)].join('\n') },
 			{ title: 'Keys', text: 'Five streets get a random facedown key when they are revealed; the black key waits at the hideout where Agent Harper was held. Take a key from a location with no clues (free). ➤ Give any of your keys to another investigator at your location. Keys open the flashbacks: 2 at Innsmouth Square (V), 5 at The Little Bookshop (VI), all 7 at Sawbone Alley (VII), the black key at Innsmouth Jail (VIII).' },
@@ -382,7 +382,7 @@ export function scenarioRules(scenario: string): Story[] {
 		] as Story[]).filter((x) => !!x?.text)
 	if (scenario === 'the_vanishing_of_elina_harper')
 		return ([
-			{ title: 'Investigator Setup', text: 'Five weeks earlier, in Innsmouth. Each investigator begins at Innsmouth Square, with damage and horror equal to their trauma. Each investigator may now spend the experience under “Unspent Experience”: upgrade your deck in the deck builder before you start this scenario — the table uses the decks saved there.' },
+			{ title: 'Investigator Setup', text: 'Five weeks earlier, in Innsmouth. Each investigator begins at Innsmouth Square, with damage and horror equal to their trauma. Each investigator may now spend the experience under “Unspent Experience”: Upgrade decks, on the title screen, before you start this scenario.' },
 			{ title: story.find_agent_harper_rule?.title ?? 'Find Agent Harper', text: story.find_agent_harper_rule?.text },
 			{ title: 'The Leads Deck', text: 'One Suspect and one Hideout lie facedown beneath Finding Agent Harper. The other five of each are shuffled into the Leads deck. The act’s ⚡ Parley ability (once per round, tap the act or your location): spend X clues per investigator, as a group, to reveal the top X cards (up to 3) and draw 1 of them. The rest go back, shuffled, with the top card of the encounter deck. A Suspect comes into play, aloof, at their location with 1 clue per investigator; a Hideout comes into play; anything else is resolved as an encounter card. Everything you see is ruled out — the Finding Agent Harper notebook (next to the act) crosses it off for you.' },
 			{ title: 'Suspects', text: 'Each Suspect has a Parley ability (tap them) to take their clues; with none left, they go to the victory display. If you defeat a Suspect who isn’t the kidnapper, you take the clues on them — and they are out for blood.' },

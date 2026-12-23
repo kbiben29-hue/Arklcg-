@@ -26,7 +26,10 @@ export function Reinforce<L extends RosterLog>({
 	words = VALE_WORDS,
 	replace = reinforce,
 	xpOf = reinforcementXp,
+	onEdit,
 }: {
+	/** change the new deck before it is played */
+	onEdit?: () => void
 	log: L
 	onBack: () => void
 	onStart: () => void
@@ -134,6 +137,11 @@ export function Reinforce<L extends RosterLog>({
 					</>
 				)}
 				<div style={{ flex: 1 }} />
+				{done && onEdit && (
+					<button className="btn" onClick={onEdit}>
+						Change the new deck
+					</button>
+				)}
 				<div style={{ display: 'flex', gap: 8 }}>
 					<button className="btn" onClick={onBack}>
 						Back
@@ -162,13 +170,13 @@ const TIC_WORDS: ReinforceWords = {
 }
 
 /** The Innsmouth Conspiracy: replace whoever was killed or driven insane before the campaign goes on. */
-export function TicReinforce({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
+export function TicReinforce({ onBack, onStart, onEdit }: { onBack: () => void; onStart: () => void; onEdit?: () => void }) {
 	// the log as it was when the screen opened: it keeps the list of who was lost while they are replaced
 	const [log] = useState<TicLog | null>(loadTicLog)
 	if (!log) return null
 	return (
 		<div className="tic-reinforce" style={{ position: 'absolute', inset: 0, zIndex: 60, background: 'radial-gradient(120% 100% at 50% 0%, #12211d, #050908)' }}>
-			<Reinforce log={log} onBack={onBack} onStart={onStart} save={saveTicLog} words={TIC_WORDS} replace={ticReinforce} xpOf={() => 0} />
+			<Reinforce log={log} onBack={onBack} onStart={onStart} save={saveTicLog} words={TIC_WORDS} replace={ticReinforce} xpOf={() => 0} onEdit={onEdit} />
 		</div>
 	)
 }

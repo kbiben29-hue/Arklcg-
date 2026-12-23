@@ -440,10 +440,17 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - `ark.tic` (`TicLog` in store.ts) is the Innsmouth campaign log: investigators, decks, Unspent Experience (`xp`),
   memories, removed tokens, trauma, notes, `flags`, `step`. The Pit's end screen (`PitEnd`) saves it once per game
   (`pit:<seed>` flag), reads Interlude I: Puzzle Pieces (+1 XP per memory) and offers Scenario II (`startElina` in
-  App.tsx uses the decks saved in the deck builder, so experience can be spent there, else the log's decks).
+  App.tsx; every Innsmouth start function plays `ticDecks(log)`, the log's decks + story assets, never the deck builder's).
+  **Upgrade decks** (`ui/Upgrade.tsx`, screen 'upgrade'): `data/upgrade.ts` compares the old deck with the new one (`changes`: upgrades by
+  title cost the difference, new cards their level, at least 1 each, Exceptional double, permanents replace nothing, a short deck
+  fills with level 0 cards for free, Researched cards only as upgrades), `offers`/`upgradeOffers` list what is legal, `upgradeErrors` = only what
+  wasn't already wrong. `ticUpgrade` saves decks and takes the cost off `spendable`, all or nothing. `ticCanUpgrade(log, onTable)`: never while the
+  log's next scenario is on the table (its end screen writes back the decks it was played with). `newdeck:<code>:<scenario>` flag → `ticFresh`: a
+  replacement's level 0 cards are free until that scenario. `mendDeck` (in `loadTicLog`) restores weaknesses lost by older logs. The
+  rules take any deck, so Hemlock Vale and The Drowned City can reuse them. `check` counts copies by title and leaves permanents out of the size.
   `ElinaEnd` adds the XP, trauma, notes and flags and sets step `the_syzygy`, then offers `Syzygy` (Interlude II, also
   the home screen's 'syzygy' screen): the story by mission_failed/succeeded, Elina Harper (07083) into `story[k]`,
-  `spendable` += xp (xp → 0), step `in_too_deep`. `startDeep` (App.tsx): builder decks (else the log's) + `story`
+  `spendable` += xp (xp → 0), step `in_too_deep`. `startDeep` (App.tsx): the log's decks + `story`
   assets, trauma, `removed`/`added`, flags. `DeepEnd` saves decks, XP, memories, removed/added, story (+ Teachings),
   trauma, notes, flags, step `devil_reef`, and offers "Scenario IV: Devil Reef →" (`startReef` in App.tsx: the same decks +
   story assets — Elina Harper is taken out in setup —, memories, flags, added tokens). `ReefEnd` saves decks, XP,
@@ -597,7 +604,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 9b, spending experience. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 10, Traces to Nowhere's guesses. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
    investigator came with (`Investigator.start`, `deckCodes` in store.ts), never a count of the table: weakness enemies in play used to go missing. A weakness
    enemy keeps its `owner` and goes to that discard pile. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
@@ -632,4 +639,4 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    cards try arkham.build first (`buildFirst` in Card.tsx). The bot is rarely alive at the interlude, so act 4 is
    covered by forced-state tests.
 3. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).
-4. Spending XP / upgrading decks between scenarios in the deck builder.
+4. Spending XP in Hemlock Vale and The Drowned City (Innsmouth has it: `data/upgrade.ts`, `ui/Upgrade.tsx`).

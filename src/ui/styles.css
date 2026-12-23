@@ -3605,3 +3605,214 @@ input.search:focus {
 		opacity: 1;
 	}
 }
+
+/* ---------- Upgrade decks (ui/Upgrade.tsx): both layouts, `.upright` in vertical mode ---------- */
+.upgrade {
+	position: absolute;
+	inset: 8px;
+	display: grid;
+	grid-template: 'bar bar' 70px 'deck shop' minmax(0, 1fr) 'foot foot' 66px / 11fr 13fr;
+	gap: 8px;
+}
+.upgrade > .frame {
+	position: relative;
+	min-width: 0;
+	min-height: 0;
+}
+.upgrade .bar {
+	grid-area: bar;
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	padding: 0 18px;
+}
+.upgrade .bar .head {
+	font-size: 26px;
+	white-space: nowrap;
+}
+.upgrade .who {
+	display: flex;
+	flex: 1;
+	gap: 8px;
+}
+.upgrade .inv {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 3px 12px 3px 4px;
+	border: 1.5px solid #3d3a33;
+	border-radius: 4px;
+	font-size: 15px;
+	line-height: 1.15;
+	cursor: pointer;
+	opacity: 0.7;
+}
+.upgrade .inv.on {
+	opacity: 1;
+	border-color: var(--gold);
+	background: #ffffff0c;
+}
+.upgrade .side {
+	display: flex;
+	flex-direction: column;
+	padding: 12px 14px 8px;
+}
+.upgrade .deck {
+	grid-area: deck;
+}
+.upgrade .shop {
+	grid-area: shop;
+}
+.upgrade .cap {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-height: 32px;
+	padding: 0 8px;
+	font-size: 18px;
+}
+.upgrade .hint {
+	padding: 0 8px 8px;
+	font-size: 14px;
+	line-height: 1.2;
+}
+.upgrade .side > .scroll {
+	flex: 1;
+	min-height: 0;
+	padding: 6px 0;
+}
+.upgrade .none {
+	padding: 10px;
+	text-align: center;
+	font-size: 15px;
+}
+.upgrade .filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 8px 8px;
+}
+.upgrade .filters .search {
+	flex: 1 1 130px;
+	width: auto;
+	min-width: 0;
+}
+.upgrade .card {
+	cursor: pointer;
+}
+.upgrade .card.locked {
+	filter: brightness(0.6);
+}
+.upgrade .card.bought {
+	box-shadow: 0 0 0 2px var(--gold), 0 0 14px #e8cf8f88;
+}
+.upgrade .card.picked,
+.upgrade .gap.picked {
+	box-shadow: 0 0 0 3px #fff, 0 0 18px #fff8;
+}
+.upgrade .card.too-dear img,
+.upgrade .card.too-dear .face {
+	filter: grayscale(0.8) brightness(0.45);
+}
+.upgrade .gap {
+	display: grid;
+	place-items: center;
+	padding: 8px;
+	border: 2px dashed var(--gold-dim);
+	border-radius: 6px;
+	text-align: center;
+	cursor: pointer;
+}
+.upgrade .price {
+	position: absolute;
+	right: 5px;
+	bottom: 5px;
+	padding: 1px 8px;
+	border: 1.5px solid var(--gold);
+	border-radius: 10px;
+	background: #14100aee;
+	color: var(--gold2);
+	font-family: var(--title);
+	font-size: 15px;
+}
+.upgrade .price.dear {
+	border-color: #a55;
+	color: #e99;
+}
+.upgrade .price.back {
+	border-color: #7a9;
+	color: #bfe6cf;
+}
+.upgrade .foot {
+	grid-area: foot;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	/* the sound button sits in the corner */
+	padding: 0 64px 0 18px;
+}
+.upgrade .foot > .btn {
+	flex: none;
+}
+.upgrade .lines {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow-x: auto;
+	font-size: 15px;
+}
+.upgrade .line {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 7px;
+	border: 1px solid var(--gold-dim);
+	border-radius: 4px;
+	background: #ffffff0a;
+	cursor: pointer;
+}
+.upgrade .line .x {
+	color: #e99;
+}
+.upgrade.upright {
+	grid-template: 'bar' auto 'deck' minmax(0, 5fr) 'shop' minmax(0, 6fr) 'foot' auto / minmax(0, 1fr);
+}
+.upgrade.upright .bar {
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 12px;
+}
+.upgrade.upright .who {
+	flex-wrap: wrap;
+	justify-content: center;
+}
+.upgrade.upright .foot {
+	flex-wrap: wrap;
+	justify-content: space-between;
+	padding: 8px 64px 10px 14px;
+}
+.upgrade.upright .lines {
+	flex: 1 0 calc(100% + 40px);
+	order: -1;
+	min-height: 48px;
+}
+.upgrade.upright .who {
+	align-self: stretch;
+	flex-wrap: nowrap;
+	gap: 5px;
+}
+.upgrade.upright .inv {
+	flex: 0 1 190px;
+	min-width: 0;
+	gap: 6px;
+	padding-right: 4px;
+	font-size: 14px;
+}
+.upgrade.upright .inv .art {
+	flex: none;
+}

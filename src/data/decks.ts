@@ -102,7 +102,7 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 	let count = 0
 	let weaknesses = 0
 	let xp = 0
-	const perName = new Map<string, number>()
+	const perName = new Map<string, PCard[]>()
 	const perOption = new Map<number, number>()
 	for (const code of cards) {
 		const c = PCARDS[code]
@@ -112,18 +112,18 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 			continue
 		}
 		if (reqCodes.has(code) || c.restrict) continue
-		count++
+		// permanent cards don't count toward the deck's size
+		if (!c.permanent) count++
 		xp += (c.xp ?? 0) * (c.exceptional ? 2 : 1)
-		const key = c.name + (c.xp ?? 0)
-		perName.set(key, (perName.get(key) ?? 0) + 1)
+		// copies are counted by title, whatever their level
+		perName.set(c.name, [...(perName.get(c.name) ?? []), c])
 		const by = allowedBy(inv, c, choices)
 		if (by < 0) errors.push(`${c.name} is not allowed for ${inv.name}.`)
 		else perOption.set(by, (perOption.get(by) ?? 0) + 1)
 	}
-	for (const [k, n] of perName) {
-		const c = PLAYER.find((x) => x.name + (x.xp ?? 0) === k)
-		const lim = c?.limit ?? (c?.exceptional ? 1 : 2)
-		if (n > lim) errors.push(`Too many copies of ${c?.name} (${n}/${lim}).`)
+	for (const [name, copies] of perName) {
+		const lim = Math.min(...copies.map((c) => c.limit ?? (c.exceptional ? 1 : 2)))
+		if (copies.length > lim) errors.push(`Too many copies of ${name} (${copies.length}/${lim}).`)
 	}
 	const limits: Check['limits'] = []
 	;(inv.options ?? []).forEach((o, k) => {

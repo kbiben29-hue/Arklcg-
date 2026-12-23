@@ -34,6 +34,7 @@ export function Home({
 	onEpilogue,
 	onTicSummary,
 	onBeneath,
+	onUpgrade,
 	drowned,
 }: {
 	canContinue: boolean
@@ -77,6 +78,8 @@ export function Home({
 	onTicSummary?: () => void
 	/** Interlude III, Beneath the Waves */
 	onBeneath?: () => void
+	/** The Innsmouth Conspiracy: experience waiting to be spent (or a new investigator's deck to change) */
+	onUpgrade?: { xp: number; open: () => void }
 	/** The Drowned City campaign in progress: carry on (Prologue, reinforcements, the log) or read the log */
 	drowned?: { log: TdcLog; onContinue: () => void; onLog: () => void }
 }) {
@@ -152,6 +155,13 @@ export function Home({
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onElina}>
 						Innsmouth · Scenario II: The Vanishing of Elina Harper
 					</button>
+				)}
+				{onUpgrade && (
+					<div>
+						<button className="btn" style={{ width: 420, fontSize: 17, margin: '4px 0' }} onClick={onUpgrade.open}>
+							Innsmouth · Upgrade decks{onUpgrade.xp ? ` · ${onUpgrade.xp} experience to spend` : ''}
+						</button>
+					</div>
 				)}
 				{onSurvey && (
 					<button className="btn glow" style={{ width: 420, fontSize: 19, margin: '4px 0' }} onClick={onSurvey}>

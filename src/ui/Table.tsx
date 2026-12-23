@@ -141,7 +141,7 @@ import { TicReinforce } from './Reinforce'
 type Act = (it: Intent) => void
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | { kind: 'maelstrom' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue }: { onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -252,7 +252,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} onEpilogue={onEpilogue} />}
+			{g.over && <EndScreen g={g} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} onEpilogue={onEpilogue} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -3415,17 +3415,17 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue }: { onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} onOffer={onOffer} />
-	if (g.elina) return <ElinaEnd g={g} onHome={onHome} onNew={onNew} onDeep={onDeep} />
+	if (g.elina) return <ElinaEnd g={g} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onDeep={onDeep} />
 	if (g.deep) return <DeepEnd g={g} onHome={onHome} onNew={onNew} onReef={onReef} />
-	if (g.reef) return <ReefEnd g={g} onHome={onHome} onNew={onNew} onGear={onGear} />
-	if (g.gear) return <GearEnd g={g} onHome={onHome} onNew={onNew} onLight={onLight} />
+	if (g.reef) return <ReefEnd g={g} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onGear={onGear} />
+	if (g.gear) return <GearEnd g={g} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onLight={onLight} />
 	if (g.light) return <LightEnd g={g} onHome={onHome} onNew={onNew} onLair={onLair} />
 	if (g.lair) return <LairEnd g={g} onHome={onHome} onNew={onNew} onTruths={onTruths} />
 	if (g.mael) return <MaelEnd g={g} onHome={onHome} onNew={onNew} onEpilogue={onEpilogue} />
-	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onHome={onHome} onNew={onNew} onElina={onElina} />
+	if (g.scenario === 'the_pit_of_despair') return <PitEnd g={g} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onElina={onElina} />
 	if (g.heath) return <HeathEnd g={g} onHome={onHome} onNew={onNew} onFinalEvening={onFinalEvening} />
 	if (g.night) return <NightEnd g={g} onHome={onHome} onNew={onNew} onFinal={onFinal} />
 	if (g.house) return <HouseEnd g={g} onHome={onHome} onNew={onNew} onSecond={onSecond} />
@@ -3563,7 +3563,7 @@ const PIECES: [string, string][] = [
 	['an encounter with a secret cult', 'encounter_with_a_secret_cult_story'],
 ]
 /** The Pit of Despair is over: the resolution, the campaign log, Interlude I (Puzzle Pieces), then Scenario II. */
-function PitEnd({ g, onHome, onNew, onElina }: { g: Game; onHome: () => void; onNew: () => void; onElina?: () => void }) {
+function PitEnd({ g, onHome, onNew, onElina, onUpgrade }: { onUpgrade?: () => void; g: Game; onHome: () => void; onNew: () => void; onElina?: () => void }) {
 	const o = g.over!
 	const res = GUIDE[g.scenario].resolutions.find((r) => r.id === o.resolution)
 	const pp = GUIDE.puzzle_pieces
@@ -3607,7 +3607,7 @@ function PitEnd({ g, onHome, onNew, onElina }: { g: Game; onHome: () => void; on
 									: `Unspent Experience: ${o.xp} each.`}
 							</div>
 							<div className="muted" style={{ color: '#5c4a2c' }}>
-								Next: Scenario II, The Vanishing of Elina Harper — five weeks earlier. Spend your experience in the deck builder first if you like.
+								Next: Scenario II, The Vanishing of Elina Harper — five weeks earlier. Spend your experience first if you like: Upgrade decks.
 							</div>
 						</div>
 					)}
@@ -3626,6 +3626,11 @@ function PitEnd({ g, onHome, onNew, onElina }: { g: Game; onHome: () => void; on
 								<button className="btn" onClick={onHome}>
 									Title screen
 								</button>
+								{onUpgrade && saved && (
+									<button className="btn" onClick={onUpgrade}>
+										Upgrade decks
+									</button>
+								)}
 								{onElina && saved && (
 									<button className="btn glow" onClick={onElina}>
 										Scenario II: The Vanishing of Elina Harper →
@@ -3671,9 +3676,9 @@ function PitEnd({ g, onHome, onNew, onElina }: { g: Game; onHome: () => void; on
 }
 
 /** The Vanishing of Elina Harper is over: the resolutions, the accusation, the campaign log — saved once. */
-function ElinaEnd({ g, onHome, onNew, onDeep }: { g: Game; onHome: () => void; onNew: () => void; onDeep?: () => void }) {
+function ElinaEnd({ g, onHome, onNew, onDeep, onUpgrade }: { onUpgrade?: () => void; g: Game; onHome: () => void; onNew: () => void; onDeep?: () => void }) {
 	const [syz, setSyz] = useState(false)
-	if (syz) return <Syzygy g={g} onHome={onHome} onDeep={onDeep} />
+	if (syz) return <Syzygy onUpgrade={onUpgrade} g={g} onHome={onHome} onDeep={onDeep} />
 	return <ElinaEndLog g={g} onHome={onHome} onNew={onNew} onSyzygy={() => setSyz(true)} />
 }
 function ElinaEndLog({ g, onHome, onNew, onSyzygy }: { g: Game; onHome: () => void; onNew: () => void; onSyzygy: () => void }) {
@@ -3762,7 +3767,7 @@ function ElinaEndLog({ g, onHome, onNew, onSyzygy }: { g: Game; onHome: () => vo
 }
 
 /** Interlude II: The Syzygy — the story by the campaign log; Elina Harper may join a deck; experience becomes spendable. */
-export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => void; onDeep?: () => void }) {
+export function Syzygy({ g, onHome, onDeep, onUpgrade }: { onUpgrade?: () => void; g: Game | null; onHome: () => void; onDeep?: () => void }) {
 	const log = loadTicLog()
 	const [, again] = useState(0)
 	const st = GUIDE.the_syzygy
@@ -3824,7 +3829,7 @@ export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => vo
 				{last && (
 					<div style={{ marginTop: 12, textAlign: 'left', fontSize: 16 }}>
 						<b>Campaign log</b>
-						<div>With a fragment of your memories returned, each investigator may now spend the experience recorded under Unspent Experience: {(log?.investigators ?? []).map((_, k) => `${names[k]} ${(log?.xp[k] ?? 0) + (log?.spendable?.[k] ?? 0) - (done ? log?.xp[k] ?? 0 : 0)}`).join(', ')}. Upgrade your decks in the deck builder before In Too Deep.</div>
+						<div>With a fragment of your memories returned, each investigator may now spend the experience recorded under Unspent Experience: {(log?.investigators ?? []).map((_, k) => `${names[k]} ${(log?.xp[k] ?? 0) + (log?.spendable?.[k] ?? 0) - (done ? log?.xp[k] ?? 0 : 0)}`).join(', ')}. Upgrade your decks before In Too Deep.</div>
 					</div>
 				)}
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
@@ -3846,6 +3851,11 @@ export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => vo
 							<button className="btn" onClick={onHome}>
 								Title screen
 							</button>
+							{onUpgrade && (
+								<button className="btn" onClick={onUpgrade}>
+									Upgrade decks
+								</button>
+							)}
 							{onDeep && (
 								<button className="btn glow" onClick={onDeep}>
 									Scenario III: In Too Deep →
@@ -4069,7 +4079,7 @@ function VesselChip({ g, w, onTap, hot }: { g: Game; w: number; onTap: () => voi
 /** A story asset found in the reef, next to the key it follows. */
 /** Interlude III: Beneath the Waves — a story window for each key Devil Reef kept (+2 XP each, its token, its relic at
  * the lighthouse), else the no-keys story; the outro; Elina Harper back; all experience becomes spendable. */
-export function Beneath({ onHome, onGear }: { onHome: () => void; onGear?: () => void }) {
+export function Beneath({ onHome, onGear, onUpgrade }: { onUpgrade?: () => void; onHome: () => void; onGear?: () => void }) {
 	const log = loadTicLog()
 	const [, again] = useState(0)
 	const st = GUIDE.beneath_the_waves
@@ -4131,7 +4141,7 @@ export function Beneath({ onHome, onGear }: { onHome: () => void; onGear?: () =>
 						)}
 						<div>
 							{keys.length ? `Keys kept: ${keys.join(', ')} — ${keys.map((k) => KEY_REWARD[k].token.replace('_', ' ')).join(', ')} added to the bag. ` : 'No keys were kept. '}
-							With a fragment of your memories returned, each investigator may now spend their experience: {names.map((n, k) => `${n} ${spend[k]}`).join(', ')}. Upgrade your decks in the deck builder before Horror in High Gear.
+							With a fragment of your memories returned, each investigator may now spend their experience: {names.map((n, k) => `${n} ${spend[k]}`).join(', ')}. Upgrade your decks before Horror in High Gear.
 						</div>
 						{done && <div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>Saved to your Innsmouth campaign log. Next: Scenario V, Horror in High Gear.</div>}
 					</div>
@@ -4155,6 +4165,11 @@ export function Beneath({ onHome, onGear }: { onHome: () => void; onGear?: () =>
 							<button className={onGear ? 'btn' : 'btn glow'} onClick={onHome}>
 								Title screen
 							</button>
+							{onUpgrade && (
+								<button className="btn" onClick={onUpgrade}>
+									Upgrade decks
+								</button>
+							)}
 							{onGear && (
 								<button className="btn glow" onClick={onGear}>
 									Scenario V: Horror in High Gear →
@@ -4178,9 +4193,9 @@ function RelicChip({ code, k }: { code: string; k: string }) {
 }
 
 /** Devil Reef is over: the resolution, the campaign log (the Terror, the tide, where the three keys are) — saved once. */
-function ReefEnd({ g, onHome, onNew, onGear }: { g: Game; onHome: () => void; onNew: () => void; onGear?: () => void }) {
+function ReefEnd({ g, onHome, onNew, onGear, onUpgrade }: { onUpgrade?: () => void; g: Game; onHome: () => void; onNew: () => void; onGear?: () => void }) {
 	const [btw, setBtw] = useState(false)
-	if (btw) return <Beneath onHome={onHome} onGear={onGear} />
+	if (btw) return <Beneath onUpgrade={onUpgrade} onHome={onHome} onGear={onGear} />
 	return <ReefEndLog g={g} onHome={onHome} onNew={onNew} onBeneath={() => setBtw(true)} />
 }
 function ReefEndLog({ g, onHome, onNew, onBeneath }: { g: Game; onHome: () => void; onNew: () => void; onBeneath: () => void }) {
@@ -4347,7 +4362,7 @@ function CarChip({ g, c, w, onTap, hot }: { g: Game; c: Car; w: number; onTap: (
 }
 
 /** Horror in High Gear is over: the resolution, before or after sunrise, the experience (free to spend) — saved once. */
-function GearEnd({ g, onHome, onNew, onLight }: { g: Game; onHome: () => void; onNew: () => void; onLight?: () => void }) {
+function GearEnd({ g, onHome, onNew, onLight, onUpgrade }: { onUpgrade?: () => void; g: Game; onHome: () => void; onNew: () => void; onLight?: () => void }) {
 	const o = g.over!
 	const guide = GUIDE[g.scenario]
 	const res = guide.resolutions.find((x) => x.id === o.resolution)
@@ -4372,7 +4387,7 @@ function GearEnd({ g, onHome, onNew, onLight }: { g: Game; onHome: () => void; o
 						<div key={l}>{l}</div>
 					))}
 					<div>
-						Experience: +{o.xp} each (the victory display{g.victory.length ? `: ${[...new Set(g.victory)].map((c) => card(c).name + (g.victory.filter((x) => x === c).length > 1 ? ` ×${g.victory.filter((x) => x === c).length}` : '')).join(', ')}` : ''}). You may spend it in the deck builder.
+						Experience: +{o.xp} each (the victory display{g.victory.length ? `: ${[...new Set(g.victory)].map((c) => card(c).name + (g.victory.filter((x) => x === c).length > 1 ? ` ×${g.victory.filter((x) => x === c).length}` : '')).join(', ')}` : ''}). You may spend it now: Upgrade decks.
 					</div>
 					{g.invs.map((i) => (
 						<div key={i.idx}>
@@ -4395,6 +4410,11 @@ function GearEnd({ g, onHome, onNew, onLight }: { g: Game; onHome: () => void; o
 					<button className={onLight && saved === 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
+					{onUpgrade && saved === 'yes' && (
+						<button className="btn" onClick={onUpgrade}>
+							Upgrade decks
+						</button>
+					)}
 					{onLight && saved === 'yes' && (
 						<button className="btn glow" onClick={onLight}>
 							Scenario VI: A Light in the Fog →
@@ -4969,7 +4989,7 @@ function LairEnd({ g, onHome, onNew, onTruths }: { g: Game; onHome: () => void; 
 // ---------------------------------------------------------------- Interlude IV: Hidden Truths
 /** The Innsmouth Conspiracy — Interlude IV: Hidden Truths. Read by the campaign log: the guardian (the green key), the
  * keeper (yellow), Elina Harper back for whoever earned her, and the experience free to spend. */
-export function Truths({ onHome, onMael }: { onHome: () => void; onMael?: () => void }) {
+export function Truths({ onHome, onMael, onUpgrade }: { onUpgrade?: () => void; onHome: () => void; onMael?: () => void }) {
 	// the log as it was when the interlude opened: recording it must not change the pages being read
 	const [log, setLog] = useState(loadTicLog)
 	const st = GUIDE.hidden_truths
@@ -5020,7 +5040,7 @@ export function Truths({ onHome, onMael }: { onHome: () => void; onMael?: () => 
 							</div>
 						)}
 						<div style={{ marginTop: 6 }}>
-							Each investigator may now spend their experience: {names.map((n, k) => `${n} ${spend[k]}`).join(', ')}. Upgrade your decks in the deck builder before Into the Maelstrom.
+							Each investigator may now spend their experience: {names.map((n, k) => `${n} ${spend[k]}`).join(', ')}. Upgrade your decks before Into the Maelstrom.
 						</div>
 						{done && <div className="muted" style={{ color: '#5c4a2c', marginTop: 6 }}>Saved to your Innsmouth campaign log. Next: Scenario VIII, Into the Maelstrom.</div>}
 					</div>
@@ -5044,6 +5064,11 @@ export function Truths({ onHome, onMael }: { onHome: () => void; onMael?: () => 
 							<button className={onMael ? 'btn' : 'btn glow'} onClick={onHome}>
 								Title screen
 							</button>
+							{onUpgrade && (
+								<button className="btn" onClick={onUpgrade}>
+									Upgrade decks
+								</button>
+							)}
 							{onMael && (
 								<button className="btn glow" onClick={onMael}>
 									Scenario VIII: Into the Maelstrom →

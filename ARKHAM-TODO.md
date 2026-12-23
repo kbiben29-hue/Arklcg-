@@ -50,11 +50,10 @@ list). One step per chat.
   campaign; falling to an attack while giving keys away froze the game; The Pit's experience was locked until The Syzygy; starter decks held other investigators' own cards; weakness enemies still in play went missing
   from the decks in the log (or moved to whoever defeated them); the Fishing Vessel covered the act's name. Not played by
   hand: the relics of Devil Reef on their way through Interlude III, A Light in the Fog and Interlude IV (rules tests only).
-- [ ] **9b. Spending experience.** The log counts it (`spendable`) but the deck builder can't spend it: it always says "0 XP
-  remaining" and refuses cards above level 0. An "Upgrade decks" way in from the title screen and from each end screen / interlude that
-  frees experience: buy and swap cards (upgrading costs the difference, at least 1 per card), take it off `spendable`, and save
-  the deck in `ark.tic` itself. Until then the start functions in App.tsx use whatever deck the current party has for an
-  investigator of the same code, even one built for another campaign, and a replacement's deck can't be edited.
+- [x] (2026-12-23) **9b. Spending experience.** The "Upgrade decks" screen (`ui/Upgrade.tsx`, rules in `data/upgrade.ts`), from the title
+  screen, The Pit's end, The Syzygy, Beneath the Waves, Horror in High Gear's end and Hidden Truths. Decks are saved in `ark.tic` and every
+  Innsmouth scenario starts from them; a replacement's deck can be changed for free until its first scenario. Not built: cards
+  that change prices (Arcane Research, Down the Rabbit Hole, Adaptable…), Myriad and customizable cards (not in the pool at all).
 
 ## Part 2: Traces to Nowhere
 

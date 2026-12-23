@@ -5,7 +5,8 @@ import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
 import type { Difficulty, Game, Investigator } from './engine/types'
-import { GUIDE, PCARDS, TIC_STORY } from './data/data'
+import { GUIDE, INVESTIGATORS, PCARDS, TIC_STORY, requirements } from './data/data'
+import { upgradeCost, upgradeErrors } from './data/upgrade'
 import { settleHideouts, settleReef } from './engine/engine'
 
 export interface Party {
@@ -275,7 +276,7 @@ export interface TicLog {
 	added?: string[]
 	/** story assets each investigator has added to their deck (Elina Harper, Teachings of the Order) */
 	story?: string[][]
-	/** experience made spendable (The Syzygy: "each investigator may now spend…"), spend it in the deck builder */
+	/** experience made spendable (The Syzygy: "each investigator may now spend…"), spent on the Upgrade decks screen */
 	spendable?: number[]
 }
 /** Scenario V (Horror in High Gear) in the campaign log: before or after sunrise, trauma, the decks, and its experience —
@@ -388,11 +389,55 @@ export function ticReinforce(log: TicLog, k: number, code: string, deck: string[
 		spendable: zero(log.spendable),
 		story: Array.from({ length: n }, (_, m) => (m === k ? [] : (log.story?.[m] ?? []))),
 		notes: [...log.notes, `${PCARDS[code]?.name} replaces ${PCARDS[log.investigators[k]]?.name}.`],
+		flags: [...next.flags, `newdeck:${code}:${ticScenario(log.step)}`],
 	}
+}
+/** The scenario a step of the campaign leads to: an interlude's is the one after it. */
+export const ticScenario = (step: string) => ({ the_syzygy: 'in_too_deep', beneath_the_waves: 'horror_in_high_gear', hidden_truths: 'into_the_maelstrom' })[step] ?? step
+/** A replacement who hasn't played a scenario yet: their deck may still be changed for free (level 0 cards). */
+export const ticFresh = (log: TicLog, k: number) => log.flags.includes(`newdeck:${log.investigators[k]}:${ticScenario(log.step)}`)
+/** Whether decks may be upgraded now. Not while the next scenario is on the table (or its result isn't recorded yet): its
+ * end screen puts the decks it was played with back into the log. */
+export const ticCanUpgrade = (log: TicLog | null, onTable?: string): log is TicLog =>
+	!!log && log.step !== 'campaign_ended' && log.step !== 'tic_epilogue' && log.step !== onTable && !needsReinforcements(log).length
+/** Is there anything to do on the "Upgrade decks" screen? */
+export const ticHasUpgrades = (log: TicLog) => log.investigators.some((_, k) => (log.spendable?.[k] ?? 0) > 0 || ticFresh(log, k))
+/** Upgraded decks, one per investigator, paid with their spendable experience. All or nothing: if one of them costs too
+ * much or isn't legal, the log stays as it was. */
+export function ticUpgrade(log: TicLog, decks: string[][]): TicLog {
+	const cost = log.investigators.map((code, k) => upgradeCost(PCARDS[code], log.decks[k], decks[k], { fresh: ticFresh(log, k) }))
+	const ok = log.investigators.every((code, k) => cost[k] <= (log.spendable?.[k] ?? 0) && !upgradeErrors(PCARDS[code], log.decks[k], decks[k], { fresh: ticFresh(log, k) }).length)
+	if (!ok) return log
+	return { ...log, decks: decks.map((d) => [...d]), spendable: log.investigators.map((_, k) => (log.spendable?.[k] ?? 0) - cost[k]) }
+}
+/** The decks the next scenario is played with: the log's own, plus the story assets the campaign added. */
+export const ticDecks = (log: TicLog) =>
+	log.investigators.map((_, k) => [...log.decks[k].filter((c) => !(log.story?.[k] ?? []).includes(c)), ...(log.story?.[k] ?? [])])
+/** Logs saved before weakness enemies stopped going missing: put back an investigator's own cards, take out someone else's
+ * weakness, and find the lost basic weakness in the deck they were built with. */
+export function mendDeck(code: string, deck: string[], built?: string[]): string[] {
+	const inv = PCARDS[code]
+	if (!inv) return deck
+	const req = requirements(inv)
+	const own = req.cards.flat()
+	const out = deck.filter((c) => PCARDS[c]?.subtype !== 'weakness' || own.includes(c) || !INVESTIGATORS.some((x) => requirements(x).cards.flat().includes(c)))
+	for (const alts of req.cards) if (!alts.some((a) => out.includes(a))) out.push(alts.find((a) => built?.includes(a)) ?? alts.find((a) => PCARDS[a]) ?? alts[0])
+	const basic = (d: string[]) => d.filter((c) => PCARDS[c]?.subtype === 'basicweakness')
+	if (basic(out).length < req.random && built) {
+		const have = basic(out)
+		for (const c of basic(built)) {
+			if (have.includes(c)) have.splice(have.indexOf(c), 1)
+			else if (basic(out).length < req.random) out.push(c)
+		}
+	}
+	return out
 }
 export const loadTicLog = (): TicLog | null => {
 	const l = read<TicLog | null>('ark.tic', null)
-	return l && ticSettle(l)
+	if (!l) return l
+	const party = loadParty()
+	const built = (code: string) => deckById(party.members.find((m) => m.code === code)?.deck ?? null)?.cards
+	return ticSettle({ ...l, decks: l.investigators.map((code, k) => mendDeck(code, l.decks[k] ?? [], built(code))) })
 }
 export const saveTicLog = (l: TicLog) => write('ark.tic', ticSettle(l))
 

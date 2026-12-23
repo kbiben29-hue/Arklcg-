@@ -6,6 +6,9 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
 ## What's in it
 
 - **Investigator Selection**: every investigator (parallel versions too), 1–4 on one device, a lead, and a difficulty.
+- **Upgrade decks** (Innsmouth): spend experience between scenarios, all with cards. Tap a higher level of a card you have, or
+  tap a card of yours and then the one that replaces it; each shows its price. Tap a change to take it back; nothing is spent
+  until you say so.
 - **Deck builder**: class, level and cost filters, the legal card pool, your deck as cards with type tabs, the
   investigator's deckbuilding rules (other-class limits, restrictions), XP, deck size and weaknesses, save/load,
   history, deck stats and **import from ArkhamDB**. Every investigator starts with a legal starter deck.
@@ -141,7 +144,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   chaos tokens, and the resolutions with the campaign log. A sea-fog ambience: water against the wharves, gulls, the
   bell buoy, shuffling feet, something croaking in the alleys, chanting from the Order's hall.
 - **Interlude II: The Syzygy**: the story follows your campaign log; Elina Harper may join a deck, and your
-  experience becomes spendable (upgrade in the deck builder).
+  experience becomes spendable (Upgrade decks).
 - **Scenario III: In Too Deep**, fully automated: the flooding town in the guide's grid with its 24 barriers drawn
   between the streets, every street's Parley to clear the way, keys and Flashbacks V–VIII (Joe Sargent, Teachings of
   the Order, the +1 token, the jailbreak), the Innsmouth Shoggoth, the rising tide with every agenda, every encounter

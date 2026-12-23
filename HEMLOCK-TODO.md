@@ -42,7 +42,7 @@ Goal: Hemlock Vale looks, feels and plays like *The Innsmouth Conspiracy* and *T
 
 ## Part 2: Finish the campaign
 
-- [ ] **7. Spend experience between scenarios.** Innsmouth lets you upgrade in the deck builder before the next
+- [ ] **7. Spend experience between scenarios.** Innsmouth has an Upgrade decks screen (`ui/Upgrade.tsx`, `data/upgrade.ts`) before the next
   scenario; Hemlock Vale saves `xp` but never lets you spend it. Same flow here, for every scenario that starts with
   whole decks, respecting `xpLocked` (a prelude's bonus waits until after the next scenario), keeping the campaign's
   story cards in the deck, and covering reinforcements' experience.
