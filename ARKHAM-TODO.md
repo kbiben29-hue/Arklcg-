@@ -43,8 +43,17 @@ list). One step per chat.
   Dawson's ally slot in Devil Reef, card moves and the swim cost, Joe Sargent leaving play, "any empty location" in Elina Harper,
   hunters and the Holding Cells, a Hatchling's lost action after your turn. The rulings, and the few points nobody has ruled on,
   are in CLAUDE.md "Next steps".
-- [ ] **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the
-  decks, experience and the sounds. Fix what is small, add a step here for anything big.
+- [x] (2026-12-22) **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the
+  decks, experience and the sounds. Two whole campaigns in the browser (sideways and won, upright and lost with a replacement
+  investigator). Fixed: The Syzygy crashed when opened from Elina Harper's end screen; tapping a card to choose who takes Elina
+  Harper opened the card instead; the way on was hidden below long end screens held sideways; "Play again" on a lost scenario began a new
+  campaign; falling to an attack while giving keys away froze the game; The Pit's experience was locked until The Syzygy; starter decks held other investigators' own cards. Not played by
+  hand: the relics of Devil Reef on their way through Interlude III, A Light in the Fog and Interlude IV (rules tests only).
+- [ ] **9b. Spending experience.** The log counts it (`spendable`) but the deck builder can't spend it: it always says "0 XP
+  remaining" and refuses cards above level 0. An "Upgrade decks" way in from the title screen and from each end screen / interlude that
+  frees experience: buy and swap cards (upgrading costs the difference, at least 1 per card), take it off `spendable`, and save
+  the deck in `ark.tic` itself. Until then the start functions in App.tsx use whatever deck the current party has for an
+  investigator of the same code, even one built for another campaign, and a replacement's deck can't be edited.
 
 ## Part 2: Traces to Nowhere
 

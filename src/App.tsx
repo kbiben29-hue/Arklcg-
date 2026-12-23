@@ -72,7 +72,7 @@ export default function App() {
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'truths' ? 'innsmouth' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, lair, road, traces, beyond, job],
 	)
 
@@ -619,6 +619,8 @@ export default function App() {
 				undo={history.length ? undo : undefined}
 				onHome={() => setScreen('home')}
 				onNew={() => {
+					// a scenario of the Innsmouth campaign still in play: the same one again, not a new campaign
+					if (tic && game.over && game.scenario !== 'the_pit_of_despair' && tic.step === game.scenario) return ticNext()
 					clearGame()
 					setGame(null)
 					setScreen('select')

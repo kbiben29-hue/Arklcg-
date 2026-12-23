@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { INVESTIGATORS, PCARDS } from '../data/data'
 import { check, starterDeck } from '../data/decks'
-import { apply, canCancel, newGame, weaknessPool, connected, PIT, type Game } from './engine'
+import { apply, canCancel, newGame, weaknessPool, connected, PIT, type Game, iconsFor } from './engine'
 import { botMove } from './bot'
 
 function rand(seed: number) {
@@ -166,7 +166,7 @@ test('an investigation can be called off before the token is revealed', () => {
 	assert.equal(testing.invs[0].actions, g.invs[0].actions - 1)
 	assert.ok(canCancel(testing))
 	const hand = testing.invs[0].hand.length
-	const withCard = apply(testing, { t: 'commit', uid: testing.invs[0].hand[0].uid })
+	const withCard = apply(testing, { t: 'commit', uid: testing.invs[0].hand.find((c) => iconsFor(c.code, 'i') > 0)!.uid })
 	assert.equal(withCard.invs[0].hand.length, hand - 1)
 	assert.ok(canCancel(withCard))
 	const back = apply(withCard, { t: 'cancel' })

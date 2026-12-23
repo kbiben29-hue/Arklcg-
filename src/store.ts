@@ -361,6 +361,8 @@ export function maelApply(log: TicLog, g: Game, decks: string[][]): TicLog {
 /** Trauma equal to an investigator's health kills them, equal to their sanity drives them insane: note it in the log's
  * flags, so a replacement is chosen before anything else happens. Logs saved before this are caught on load. */
 export function ticSettle(l: TicLog): TicLog {
+	// saved before The Pit's experience was free to spend at Elina Harper's setup
+	if (l.step === 'the_vanishing_of_elina_harper' && l.xp.some(Boolean)) l = { ...l, spendable: l.xp.map((x, k) => x + (l.spendable?.[k] ?? 0)), xp: l.xp.map(() => 0) }
 	const lost = l.investigators.flatMap((code, k) => {
 		const t = l.trauma?.[k]
 		const c = PCARDS[code]

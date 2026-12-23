@@ -132,6 +132,7 @@ import { dagonStirs, LairScene } from './LairScene'
 import { ancientStirs, MaelScene } from './MaelScene'
 import { useStage, useStageWidth } from './Stage'
 import { PhaseTrack } from './PhaseTrack'
+import { MEMORIES } from '../engine/epilogue'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
 import { elinaEarned, truthsApply, truthsPages } from '../engine/truths'
 import { addTrauma, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
@@ -3584,7 +3585,9 @@ function PitEnd({ g, onHome, onNew, onElina }: { g: Game; onHome: () => void; on
 			difficulty: g.difficulty,
 			decks: g.invs.map(deckCodes),
 			// the Pit's victory display, and Interlude I: 1 more for each memory recovered
-			xp: g.invs.map(() => o.xp + pieces.length),
+			// (free to spend at once: Elina Harper's setup, the very next step, says so)
+			xp: g.invs.map(() => 0),
+			spendable: g.invs.map(() => o.xp + pieces.length),
 			memories: [...g.memories],
 			removed: [...g.removedTokens],
 			trauma: g.invs.map((i) => ({ physical: o.trauma[i.idx]?.physical ?? 0, mental: o.trauma[i.idx]?.mental ?? 0 })),
@@ -3675,6 +3678,9 @@ function PitEnd({ g, onHome, onNew, onElina }: { g: Game; onHome: () => void; on
 function ElinaEnd({ g, onHome, onNew, onDeep }: { g: Game; onHome: () => void; onNew: () => void; onDeep?: () => void }) {
 	const [syz, setSyz] = useState(false)
 	if (syz) return <Syzygy g={g} onHome={onHome} onDeep={onDeep} />
+	return <ElinaEndLog g={g} onHome={onHome} onNew={onNew} onSyzygy={() => setSyz(true)} />
+}
+function ElinaEndLog({ g, onHome, onNew, onSyzygy }: { g: Game; onHome: () => void; onNew: () => void; onSyzygy: () => void }) {
 	const o = g.over!
 	const e = g.elina!
 	const guide = GUIDE[g.scenario]
@@ -3740,14 +3746,16 @@ function ElinaEnd({ g, onHome, onNew, onDeep }: { g: Game; onHome: () => void; o
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn" onClick={onNew}>
-						Play again
-					</button>
+					{saved !== 'yes' && (
+						<button className="btn" onClick={onNew}>
+							Play again
+						</button>
+					)}
 					<button className="btn" onClick={onHome}>
 						Title screen
 					</button>
 					{saved === 'yes' && (
-						<button className="btn glow" onClick={() => setSyz(true)}>
+						<button className="btn glow" onClick={onSyzygy}>
 							Interlude II: The Syzygy →
 						</button>
 					)}
@@ -3806,12 +3814,12 @@ export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => vo
 						<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
 							{(log?.investigators ?? []).map((c, k) => (
 								<div key={c} onClick={() => setWho(k)} style={{ cursor: 'pointer', textAlign: 'center', outline: who === k ? '3px solid #7a2a1a' : undefined, borderRadius: 6, padding: 2 }}>
-									<CardView code={c} w={92} />
+									<CardView code={c} w={92} onClick={() => setWho(k)} />
 									<div style={{ fontSize: 13 }}>{names[k]}</div>
 								</div>
 							))}
 							<div onClick={() => setWho(-1)} style={{ cursor: 'pointer', textAlign: 'center', outline: who === -1 ? '3px solid #7a2a1a' : undefined, borderRadius: 6, padding: 2 }}>
-								<CardView code="07083" w={92} />
+								<CardView code="07083" w={92} onClick={() => setWho(-1)} />
 								<div style={{ fontSize: 13 }}>No one</div>
 							</div>
 						</div>
@@ -3923,6 +3931,8 @@ function DeepEnd({ g, onHome, onNew, onReef }: { g: Game; onHome: () => void; on
 	const chain = (o.chain ?? [o.resolution]).map((id) => guide.resolutions.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r)
 	const lines = (o.log ?? []).filter((l) => !l.startsWith('#'))
 	const flags = (o.log ?? []).filter((l) => l.startsWith('#')).map((l) => l.slice(1))
+	// In Too Deep's own flashbacks (V–VIII), not the ones brought along from The Pit
+	const newMem = d.memories.filter((m) => MEMORIES.slice(4, 8).includes(m))
 	const [saved, setSaved] = useState<'yes' | 'no' | 'none'>('none')
 	useEffect(() => {
 		const log = loadTicLog()
@@ -3966,7 +3976,7 @@ function DeepEnd({ g, onHome, onNew, onReef }: { g: Game; onHome: () => void; on
 					{lines.map((l) => (
 						<div key={l}>{l}</div>
 					))}
-					{d.memories.length > 0 && <div>Memories recovered: {d.memories.join('; ')}.</div>}
+					{newMem.length > 0 && <div>Memories recovered: {newMem.join('; ')}.</div>}
 					{d.added.length > 0 && <div>Added to the chaos bag for the campaign: {d.added.join(', ')}.</div>}
 					{d.removed.length > 0 && <div>Removed from the chaos bag for the campaign: {d.removed.map((t) => t.replace('_', ' ')).join(', ')}.</div>}
 					{d.adds.map((a) => (
@@ -3988,9 +3998,11 @@ function DeepEnd({ g, onHome, onNew, onReef }: { g: Game; onHome: () => void; on
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn" onClick={onNew}>
-						Play again
-					</button>
+					{saved !== 'yes' && (
+						<button className="btn" onClick={onNew}>
+							Play again
+						</button>
+					)}
 					<button className="btn" onClick={onHome}>
 						Title screen
 					</button>
@@ -4114,7 +4126,7 @@ export function Beneath({ onHome, onGear }: { onHome: () => void; onGear?: () =>
 								<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 6 }}>
 									{elina.map((k) => (
 										<div key={k} onClick={() => setDrop(drop.includes(k) ? drop.filter((x) => x !== k) : [...drop, k])} style={{ cursor: 'pointer', textAlign: 'center', opacity: drop.includes(k) ? 0.4 : 1, outline: drop.includes(k) ? undefined : '3px solid #7a2a1a', borderRadius: 6, padding: 2 }}>
-											<CardView code="07083" w={78} />
+											<CardView code="07083" w={78} onClick={() => setDrop(drop.includes(k) ? drop.filter((x) => x !== k) : [...drop, k])} />
 											<div style={{ fontSize: 13 }}>{drop.includes(k) ? `Left out (${names[k]})` : `Back with ${names[k]}`}</div>
 										</div>
 									))}
@@ -4236,9 +4248,11 @@ function ReefEndLog({ g, onHome, onNew, onBeneath }: { g: Game; onHome: () => vo
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn" onClick={onNew}>
-						Play again
-					</button>
+					{saved !== 'yes' && (
+						<button className="btn" onClick={onNew}>
+							Play again
+						</button>
+					)}
 					<button className={saved === 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
@@ -4377,9 +4391,11 @@ function GearEnd({ g, onHome, onNew, onLight }: { g: Game; onHome: () => void; o
 					</div>
 				</div>
 				<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-					<button className="btn" onClick={onNew}>
-						Play again
-					</button>
+					{saved !== 'yes' && (
+						<button className="btn" onClick={onNew}>
+							Play again
+						</button>
+					)}
 					<button className={onLight && saved === 'yes' ? 'btn' : 'btn glow'} onClick={onHome}>
 						Title screen
 					</button>
@@ -5000,7 +5016,7 @@ export function Truths({ onHome, onMael }: { onHome: () => void; onMael?: () => 
 								<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 6 }}>
 									{elina.map((k) => (
 										<div key={k} onClick={() => setDrop(drop.includes(k) ? drop.filter((x) => x !== k) : [...drop, k])} style={{ cursor: 'pointer', textAlign: 'center', opacity: drop.includes(k) ? 0.4 : 1, outline: drop.includes(k) ? undefined : '3px solid #7a2a1a', borderRadius: 6, padding: 2 }}>
-											<CardView code="07083" w={78} />
+											<CardView code="07083" w={78} onClick={() => setDrop(drop.includes(k) ? drop.filter((x) => x !== k) : [...drop, k])} />
 											<div style={{ fontSize: 13 }}>{drop.includes(k) ? `Left out (${names[k]})` : `With ${names[k]}`}</div>
 										</div>
 									))}

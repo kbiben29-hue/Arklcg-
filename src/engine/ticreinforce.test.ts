@@ -45,3 +45,11 @@ test('Innsmouth: the replacement has no trauma, experience or story assets; the 
 	assert.equal(n.step, 'in_too_deep')
 	assert.deepEqual(needsReinforcements(ticSettle(n)), [])
 })
+
+test('an older log on its way to Elina Harper: The Pit\'s experience becomes spendable, once', () => {
+	const l = { updated: 0, investigators: ['01001'], decks: [[]], xp: [6], memories: [], removed: [], trauma: [{ physical: 0, mental: 0 }], notes: [], flags: [], step: 'the_vanishing_of_elina_harper' }
+	const a = ticSettle(l)
+	assert.deepEqual([a.xp, a.spendable], [[0], [6]])
+	assert.deepEqual(ticSettle(a), a)
+	assert.deepEqual(ticSettle({ ...l, step: 'the_syzygy' }).xp, [6])
+})

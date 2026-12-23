@@ -376,6 +376,13 @@ input.search:focus {
 	font-size: 18px;
 	line-height: 1.35;
 }
+/* held sideways: the way on stays in sight at the foot of a window that scrolls */
+.stage:not(.vertical) .overlay > .parch > .body > div:last-child:has(> .btn) {
+	position: sticky;
+	bottom: -14px;
+	padding: 8px 0 10px;
+	background: linear-gradient(#e3d3b100, #e3d3b1 25%);
+}
 .parch .body .stat {
 	font-family: var(--title);
 	color: #5e4c33;

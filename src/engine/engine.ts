@@ -550,7 +550,12 @@ export function canAct(g: Game): Investigator | null {
 
 function run(g: Game) {
 	let guard = 0
-	while (!g.prompt && !g.over) {
+	// a choice with nothing to choose (whoever gave their keys away fell to an attack first) would hold the game for good
+	const waiting = () => {
+		if (g.prompt?.kind === 'choose' && !g.prompt.options.length && !g.prompt.optional) g.prompt = null
+		return !!g.prompt
+	}
+	while (!waiting() && !g.over) {
 		if (g.notices.length) {
 			g.prompt = g.notices.shift()!
 			break

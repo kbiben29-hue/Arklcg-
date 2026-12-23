@@ -58,11 +58,20 @@ export function matches(c: PCard, o: DeckOption, choice?: string): boolean {
 	return any || !!o.level
 }
 
+/** "Agnes Baker deck only.", "[[Miskatonic]], [[Scholar]] deck only.": newer printings say it only in their text. */
+function someoneElses(inv: PCard, c: PCard) {
+	const at = c.text?.indexOf(' deck only') ?? -1
+	if (at < 0) return false
+	const only = c.text!.slice(0, at + 10).split('\n').at(-1)!
+	const traits = [...only.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1].toLowerCase())
+	return traits.length ? !traits.some((t) => (inv.traits ?? '').toLowerCase().includes(t)) : !only.includes(`${inv.name} deck only`)
+}
+
 /** Which option lets this card in (-1 = not allowed). */
 export function allowedBy(inv: PCard, c: PCard, choices: Record<string, string> = {}): number {
 	if (c.type === 'investigator') return -1
 	if (c.restrict) return c.restrict.includes(inv.code) || (inv.parallelOf && c.restrict.includes(inv.parallelOf)) ? 99 : -1
-	if (c.subtype) return -1
+	if (c.subtype || someoneElses(inv, c)) return -1
 	const opts = inv.options ?? []
 	for (let k = 0; k < opts.length; k++) {
 		const o = opts[k]

@@ -569,7 +569,7 @@ test('the bot plays whole games with 1–4 investigators, and both endings turn 
 		const players = ((seed - 1) % 4) + 1
 		let g = fresh({ players, seed, difficulty: seed % 5 ? 'standard' : 'hard', flags: seed % 2 ? ['terror_of_devil_reef_is_dead'] : [] })
 		// every other game with hardier investigators, so the chase goes all the way
-		if (seed % 8 > 3) for (const i of g.invs) (i.hp = 40), (i.san = 40)
+		if (seed % 8 > 3) for (const i of g.invs) (i.hp = 90), (i.san = 90), (i.skills = { w: 7, i: 7, c: 7, a: 7 })
 		const r = rand(seed)
 		let n = 0
 		let stuck = 0

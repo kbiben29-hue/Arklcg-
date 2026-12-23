@@ -464,3 +464,21 @@ test('a game saved in the middle (JSON) loads and plays to the same end', () => 
 	}
 	assert.deepEqual(run(true), run(false))
 })
+
+test('falling to an attack of opportunity while giving keys away leaves no empty window behind', () => {
+	let g = structuredClone(mk({ players: 2 }))
+	const [a, b] = g.invs
+	b.loc = a.loc
+	a.keys = [...a.keys, ...g.keysAside.down.splice(0, 1)]
+	g.prompt = null
+	g.active = 0
+	a.damage = a.hp - 1
+	g = step(g, { k: 'turnStart', inv: 0 } as Step)
+	g = settle(g)
+	g = structuredClone(g)
+	g.prompt = { kind: 'choose', inv: 0, title: 'Give which keys to whom?', options: [], then: 'lairGive' }
+	g.steps = []
+	g = apply(g, { t: 'tool', inv: 1, what: 'action', delta: 0 })
+	assert.notEqual(g.prompt?.kind, 'choose')
+	assert.ok(g.prompt)
+})
