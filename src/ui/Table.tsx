@@ -4599,7 +4599,7 @@ function TracesMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => 
 		<div className="frame traces-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px', lineHeight: 1.12, cursor: 'pointer' }} {...press} title="Tap: the abducted cards · hold: the scenario reference card">
 			<div className="title" style={{ color: '#e6c27a', fontSize: 15, whiteSpace: 'nowrap' }}>
 				✋ Abducted {abductedAll(g).length}
-				{t.attached.length ? <span style={{ color: '#c9a3ff', fontSize: 12 }}> · {t.attached.length} on the Shambler</span> : null}
+				{t.attached.length ? <span style={{ color: '#c9a3ff', fontSize: 12 }}> · {t.attached.length} attached</span> : null}
 			</div>
 			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
 				Leads {t.leads.length} · sealed {t.sealed.length ? t.sealed.map((x, k) => <ChaosToken key={k} t={x} size={16} />) : '—'}
@@ -4627,9 +4627,9 @@ function TracesChip({ g, code, w, onTap, hot }: { g: Game; code: string; w: numb
 /** The facedown pile beneath the scenario reference card, the cards beneath the Otherworld, and the Shambler's. */
 function AbductedPile({ g, close }: { g: Game; close: () => void }) {
 	const t = g.traces!
-	const piles: [string, number][] = [
-		['Beneath the scenario reference card', t.abducted.length],
-		...Object.entries(t.beneath).filter(([id]) => g.locs.some((l) => l.id === id)).map(([id, p]) => [`Beneath ${card(g.locs.find((l) => l.id === id)!.code).name}`, p.length] as [string, number]),
+	const piles: [string, number, string[]?][] = [
+		['Beneath the scenario reference card', t.abducted.length, t.abducted.map((a) => a.code)],
+		...Object.entries(t.beneath).filter(([id]) => g.locs.some((l) => l.id === id)).map(([id, p]) => [`Beneath ${card(g.locs.find((l) => l.id === id)!.code).name}`, p.length, p.map((a) => a.code)] as [string, number, string[]]),
 		...(t.attached.length ? [['Attached to the Dimensional Shambler (no longer abducted)', t.attached.length] as [string, number]] : []),
 	]
 	const mine = (who: number) => abductedAll(g).filter((a) => a.owner === who).length
@@ -4638,15 +4638,19 @@ function AbductedPile({ g, close }: { g: Game; close: () => void }) {
 			<div className="frame pop" style={{ position: 'relative', padding: 18, width: 760 }} onClick={(e) => e.stopPropagation()}>
 				<div className="title gold" style={{ fontSize: 22 }}>Something abducts…</div>
 				<div className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>
-					Abducted cards lie facedown, out of play. In the Otherworld they can be pulled from Bone Pit to The Portal and rescued there, at random: a story asset goes to the victory display, a player card to its owner's hand, an encounter card is resolved as if just drawn.
+					Abducted cards lie out of play, but you may look at them at any time (tap one to read it). In the Otherworld they can be pulled from Bone Pit to The Portal and rescued there, at random: a story asset goes to the victory display, a player card to its owner's hand, an encounter card is resolved as if just drawn.
 				</div>
-				{piles.map(([label, n]) => (
+				{piles.map(([label, n, codes]) => (
 					<div key={label} style={{ margin: '8px 0' }}>
 						<div style={{ fontSize: 15 }}>{label}: {n}</div>
 						<div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', minHeight: 30 }}>
-							{Array.from({ length: Math.min(n, 24) }, (_, k) => (
-								<span key={k} className="abducted-back" />
-							))}
+							{codes
+								? codes.map((c, k) => (
+										<span key={k} onClick={() => openZoom(c)} title={card(c).name} style={{ cursor: 'pointer' }}>
+											<Art code={c} crop={PCARDS[c] ? CROP.asset : ENC[c]?.type === 'treachery' ? CROP.treachery : CROP.enemy} style={{ width: 74, height: 56, borderRadius: 4, border: '1px solid #8a6a3a' }} />
+										</span>
+									))
+								: Array.from({ length: Math.min(n, 24) }, (_, k) => <span key={k} className="abducted-back" />)}
 						</div>
 					</div>
 				))}

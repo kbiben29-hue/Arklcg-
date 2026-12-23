@@ -17,20 +17,19 @@ const buildOnly = (code: string) => {
 	if (c?.set === 'the_silent_heath' && c.type !== 'enemy' && c.type !== 'treachery') return true
 	// A Light in the Fog: ArkhamDB shows the lighthouse's and the tunnels' other side (it would give the tunnels away)
 	if (c?.set === 'a_light_in_the_fog' && (c.type === 'location' || c.type === 'story')) return true
+	// Traces to Nowhere: ArkhamDB has no pictures of it at all, so don't wait for them
+	if (c?.set === 'traces_to_nowhere' || c?.set === 'dimensional_madness') return true
 	return !!c && c.type === 'location' && BUILD_ONLY_SETS.includes(c.set)
 }
 
-/** Traces to Nowhere's double-sided cards (scenario reference, agendas, acts, locations with a story side, the Abductor /
- * Dimensional Shambler and the culprits): arkham.build first, then ArkhamDB — whether ArkhamDB swaps their sides like
- * other recent double-sided cards couldn't be checked. */
+/** arkham.build first, then ArkhamDB. */
 const buildFirst = (code: string) => {
 	const c = ENC[code]
 	// Horror in High Gear: ArkhamDB shows one copy's scan for every Dimly Lit Road, Cliffside Road… (their numbers differ)
 	if (c?.set === 'horror_in_high_gear' && c.type === 'location') return true
 	// The Lair of Dagon: ArkhamDB's scan of agenda 2 (v. II) lies on its side
 	if (c?.set === 'the_lair_of_dagon' || c?.set === 'into_the_maelstrom') return true
-	if (!c || (c.set !== 'traces_to_nowhere' && c.set !== 'dimensional_madness')) return false
-	return ['scenario', 'agenda', 'act', 'location', 'story'].includes(c.type) || /^730(19|20|21|53)/.test(code)
+	return false
 }
 
 /** Card picture with fallbacks: .png → .jpg → other printings → a text card. */

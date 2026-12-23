@@ -57,9 +57,11 @@ list). One step per chat.
 
 ## Part 2: Traces to Nowhere
 
-- [ ] **10. Check Traces to Nowhere's guesses.** The codex conditions, the culprit order, story assets as real allies
-  that soak damage, the locked-unique UI, the bonus XP split, cab abilities, Heavy Rain's clue cap, when the Abductor
-  comes out. Check the card art too (it was built while ArkhamDB and arkham.build were blocked). List in CLAUDE.md.
+- [x] (2026-12-23) **10. Check Traces to Nowhere's guesses.** Every card picture, the campaign guide and the rules read against the
+  code. The codex, culprit order, connections, bonus XP, cab, Heavy Rain and the Abductor's arrival were right; Witnesses and Suspects
+  rightly don't soak damage. Corrected: ties and searches are now your choice, The Cleaner's doom, the Abductor (only a successful
+  fight or evade sends it away), doom at the interlude, Historical Society, blackjack, Bruiser, The Mystery Deepens, Aziza Steer's healing,
+  Ethereal Perch's victory point, abducted cards can be looked at. The list, and the points nobody has ruled on, are in CLAUDE.md "Next steps" 2.
 
 ## Part 3: Children of Blood
 

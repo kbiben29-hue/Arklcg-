@@ -193,7 +193,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
 - **Side story: Traces to Nowhere**, a standalone scenario (pick it on the title screen). Aziza Steer has been
   abducted; take over her search for the missing Husserls from her office. Draw leads to turn up Witnesses and
   Suspects across rainy 1920s Arkham, parley with them to read the case codex and seal chaos tokens, and keep ahead of
-  whatever is snatching cards away (they wait facedown until you rescue them; an abducted unique card locks its copies
+  whatever is snatching cards away (tap the marker to see what it has taken; they wait until you rescue them; an abducted unique card locks its copies
   in your hand). Name the culprit — Lina, Eugene or Albrecht — then fall into the Otherworld with the Dimensional
   Shambler to bring them home. Every encounter card, the Dimensional Madness set, blackjack at the speakeasy, the
   resolutions with bonus experience you hand out by tapping investigators, and Aziza Steer (Hardboiled) as a reward

@@ -118,7 +118,7 @@ export type Prompt =
 	| { kind: 'result'; inv: number }
 	| { kind: 'choose'; inv: number; title: string; text?: string; options: Option[]; then: string; data?: any; optional?: boolean }
 	| { kind: 'pickHand'; inv: number; title: string; count: number; then: string; data?: any; filter?: string; optional?: boolean }
-	| { kind: 'assign'; inv: number; damage: number; horror: number; direct: boolean; source: string; assignedDamage?: boolean; assignedHorror?: boolean; suited?: boolean; then?: Step[] }
+	| { kind: 'assign'; inv: number; damage: number; horror: number; direct: boolean; source: string; assignedDamage?: boolean; assignedHorror?: boolean; suited?: boolean; atk?: boolean; aziza?: boolean; then?: Step[] }
 	| { kind: 'notice'; title: string; code?: string; back?: boolean; text?: string; story?: string; style: 'location' | 'card' | 'story' | 'phase' | 'act' | 'agenda' }
 	| { kind: 'manual'; inv: number; code: string; text: string }
 

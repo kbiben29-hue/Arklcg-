@@ -604,7 +604,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 10, Traces to Nowhere's guesses. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 11, the plan for Children of Blood. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
    investigator came with (`Investigator.start`, `deckCodes` in store.ts), never a count of the table: weakness enemies in play used to go missing. A weakness
    enemy keeps its `owner` and goes to that discard pile. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
@@ -631,12 +631,19 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    direct damage never goes on the Diving Suit; a sleeper can't be chosen to attack ("must": the option has to do something); a key
    placed in the city can be taken back once its location has no clues. No official ruling: spawning at Sunken Halls counts as entering
    it (how players read it). A reinforced investigator gets no diving suit. The bot nearly always loses to the flood (tests force the endings).
-2. Traces to Nowhere guesses to check against the real cards: the codex conditions (which Witness/Suspect opens which letter); the
-   culprit order Albrecht → Lina → Eugene on the act 2 back; story assets are tracked as `t.story` (damage/horror,
-   abducted at agendas 1–3) rather than real allies that soak damage; the locked-unique UI; the bonus XP default even
-   split; the cab abilities only on the active turn; Heavy Rain's clue cap; the Abductor coming out at the agenda's
-   token. Card art couldn't be checked (ArkhamDB and arkham.build were blocked while building it): the double-sided
-   cards try arkham.build first (`buildFirst` in Card.tsx). The bot is rarely alive at the interlude, so act 4 is
-   covered by forced-state tests.
+2. Traces to Nowhere, checked against the card pictures (arkham.build has all of them; ArkhamDB has none: `buildOnly` in Card.tsx), the guide
+   (arkham-cards-data `campaigns/side/ttn.json`) and the rules (step 10, December 2026). Right as they were: every number and connection, the
+   codex letters and conditions, the culprit order Albrecht → Lina → Eugene (only one can ever be true), the bonus XP (1 per story asset, to whomever you
+   like), the cab only on your turn (its action does provoke attacks of opportunity: FAQ 1.1), Heavy Rain, the Abductor on the agenda's token, the locked
+   uniques. Witnesses and Suspects can't soak: only assets you control can, and nobody controls them (Charles Tamm has an ally slot but isn't an
+   Ally). Corrected: ties are the lead's choice (`tracesAdeleAt`, `tracesAbductorAt`, `tracesMost`, `tracesRainAt`); you choose The Cleaner's spawn, the
+   Syndicate enemy of a search (`tracesSyndicate`), the Ally a Bruiser hurts, each clue of The Mystery Deepens; The Cleaner's doom only counts in the
+   mythos phase; the Abductor has no health, only a successful fight or evade sends it away; the interlude clears all doom; Historical Society needs a
+   treachery in the discard ("Then"); blackjack tokens stay out of the bag until you stop; Aziza Steer's reaction (`tracesAzizaAsk`; `atk` on the damage step
+   marks an enemy attack) and she never enters a discard pile; Aziza Steer (Hardboiled) is a player card (`isStoryAsset`); act 4 is checked before Ethereal
+   Perch refills; abducted cards may be looked at (`AbductedPile`), those on the Shambler not.
+   No official ruling, our reading: the Witness goes to the victory display before act 1b looks for the farthest one; an automatic evasion doesn't send the
+   Abductor away; Aziza heals you or herself; a unique card attached to the Shambler no longer locks its copies. The bot is rarely alive at
+   the interlude, so act 4 is covered by forced-state tests.
 3. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).
 4. Spending XP in Hemlock Vale and The Drowned City (Innsmouth has it: `data/upgrade.ts`, `ui/Upgrade.tsx`).

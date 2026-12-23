@@ -280,8 +280,11 @@ test('Adele Husserl goes to the Arkham location farthest from each investigator'
 	g = edit(g, (x) => (x.traces!.leads = [TRACES.adele]))
 	g = edit(g, (x) => (x.invs[0].clues = 1))
 	g = settle(apply(g, { t: 'loc', loc: g.invs[0].loc!, what: 'lead' }))
+	// South Church and the Historical Society are equally far: the lead investigator decides
+	assert.ok(g.prompt?.kind === 'choose' && g.prompt.options.length === 2)
+	g = settle(apply(g, { t: 'choose', id: at(g, TRACES.church).id }))
 	const s = g.traces!.story.find((x) => x.code === TRACES.adele)!
-	assert.notEqual(s.loc, at(g, TRACES.office).id)
+	assert.equal(s.loc, at(g, TRACES.church).id)
 })
 
 test('codex A: Josephine’s Parley (spend 1 clue: difficulty 1) seals a cultist, advances act 1 and the Abductor spawns', () => {
@@ -696,6 +699,162 @@ test('blackjack: symbols 5, the auto-fail 10, the elder sign 1 or 11', () => {
 	assert.equal(blackjackTotal(['skull', 'tablet', 'cultist', 'elder_sign']), 16)
 	assert.equal(blackjackTotal(['auto_fail', 'elder_sign']), 21)
 	assert.equal(blackjackTotal(['-4', '+1', 'auto_fail', 'cultist', 'skull']), 25)
+})
+
+// ---------------------------------------------------------------- checked against the card pictures, the guide and the rules (step 10)
+const opts = (g: Game) => (g.prompt?.kind === 'choose' ? g.prompt.options.map((o) => o.id).sort() : [])
+const pickOpt = (g: Game, id: string) => settle(apply(g, { t: 'choose', id }))
+const foe = (g: Game, code: string, locCode: string, uid: number, over: object = {}) =>
+	edit(g, (x) => x.enemies.push({ uid, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: at(x, locCode).id, keys: [], ...over }))
+
+test('ties go to the lead: Adele’s farthest location, the Witness the Abductor comes for, most clues, Heavy Rain', () => {
+	let g = settle(step(mk(), { k: 'revealEnc', inv: 0, code: TRACES.adele }))
+	assert.deepEqual(opts(g), [at(g, CHU).id, at(g, SOC).id].sort())
+	g = pickOpt(g, at(g, SOC).id)
+	assert.equal(g.traces!.story.find((s) => s.code === TRACES.adele)!.loc, at(g, SOC).id)
+
+	g = place(place(mk(), TRACES.josephine, SOC), TRACES.adele, CHU)
+	g = settle(step(edit(g, (x) => x.traces!.sealed.push('skull')), { k: 'tracesSealed' }))
+	assert.deepEqual(opts(g), [at(g, CHU).id, at(g, SOC).id].sort())
+	g = pickOpt(g, at(g, CHU).id)
+	assert.equal(g.enemies.find((e) => e.code === TRACES.abductor)!.loc, at(g, CHU).id)
+	assert.ok(g.traces!.leads.includes(TRACES.cops))
+
+	g = edit(mk({ players: 2 }), (x) => ((x.agenda.stage = 2), (x.bag = ['skull'])))
+	g = settle(step(g, { k: 'tracesDoom' }))
+	assert.deepEqual(opts(g), ['0', '1'])
+	g = pickOpt(g, '1')
+	assert.equal(g.enemies.find((e) => e.code === TRACES.abductor)!.engaged, 1)
+
+	g = edit(mk(), (x) => ((at(x, OFF).clues = 0), (at(x, MER).clues = 1), (at(x, FRE).clues = 1)))
+	g = settle(step(g, { k: 'revealEnc', inv: 0, code: TRACES.rain }))
+	assert.deepEqual(opts(g), [at(g, MER).id, at(g, FRE).id].sort())
+	g = pickOpt(g, at(g, FRE).id)
+	assert.deepEqual(g.traces!.rain, [at(g, FRE).id])
+})
+
+test('Heavy Rain: every way of discovering clues is capped at 1 at a time, not only investigating', () => {
+	let g = edit(mk(), (x) => ((at(x, OFF).clues = 3), x.traces!.rain.push(at(x, OFF).id)))
+	g = settle(step(g, { k: 'discoverHere', inv: 0, n: 2 }))
+	assert.equal(g.invs[0].clues, 1)
+	g = settle(step(g, { k: 'discoverHere', inv: 0, n: 0 }))
+	assert.equal(g.invs[0].clues, 1)
+})
+
+test('the Abductor has no health: damage does nothing, a successful fight sends it away', () => {
+	let g = foe(mk(), TRACES.abductor, OFF, 900, { engaged: 0 })
+	g = settle(step(g, { k: 'hitEnemy', inv: 0, enemy: 900, n: 3 }))
+	assert.ok(g.enemies.some((e) => e.uid === 900))
+	g = settle(apply(edit(g, (x) => (x.invs[0].actions = 3)), { t: 'fight', enemy: 900 }), true)
+	assert.ok(!g.enemies.some((e) => e.uid === 900))
+	assert.ok(g.setAside.includes(TRACES.abductor))
+})
+
+test('The Cleaner: you pick his location; his doom counts in the mythos phase only', () => {
+	let g = edit(mk(), (x) => ((at(x, MER).clues = 1), (at(x, SOC).clues = 1)))
+	g = settle(step(g, { k: 'revealEnc', inv: 0, code: TRACES.cleaner }))
+	assert.deepEqual(opts(g), [at(g, MER).id, at(g, SOC).id].sort())
+	g = pickOpt(g, at(g, SOC).id)
+	g = edit(g, (x) => (x.agenda.doom = 3))
+	g = settle(step(g, { k: 'tracesEnemyEnds' }))
+	assert.equal(g.enemies.find((e) => e.code === TRACES.cleaner)!.doom, 1)
+	assert.equal(g.agenda.stage, 1)
+	g = settle(step(g, { k: 'checkDoom' }))
+	assert.equal(g.agenda.stage, 2)
+})
+
+test('the interlude takes all doom in play with the old agenda', () => {
+	let g = foe(mk(), TRACES.cleaner, SOC, 901, { doom: 2 })
+	g = settle(step(edit(g, (x) => x.traces!.flags.push(CULPRITS.lina.flag)), { k: 'tracesInterlude' }))
+	assert.equal(g.agenda.stage, 4)
+	assert.equal(g.enemies.find((e) => e.uid === 901)!.doom, 0)
+})
+
+test('Historical Society: no treachery in the discard pile, no clues', () => {
+	let g = moveInv(mk(), 0, SOC)
+	g = edit(g, (x) => ((at(x, SOC).revealed = true), (x.encDiscard = [TRACES.bruiser])))
+	assert.ok(!locAbilities(g, g.invs[0]).some((a) => a.what === 'society'))
+	g = edit(g, (x) => x.encDiscard.push(TRACES.square))
+	assert.ok(locAbilities(g, g.invs[0]).some((a) => a.what === 'society'))
+})
+
+test('a search for a Syndicate enemy lets you choose which', () => {
+	let g = edit(mk(), (x) => (x.encDeck = [TRACES.bruiser, TRACES.cleaner, TRACES.square]))
+	g = edit(g, (x) => (x.encDiscard = []))
+	g = settle(step(g, { k: 'tracesSyndicate', inv: 0, at: at(g, MER).id, n: 1 }))
+	assert.deepEqual(opts(g), [TRACES.bruiser, TRACES.cleaner].sort())
+	g = pickOpt(g, TRACES.cleaner)
+	assert.equal(g.enemies.find((e) => e.code === TRACES.cleaner)!.loc, at(g, MER).id)
+	assert.deepEqual([...g.encDeck].sort(), [TRACES.bruiser, TRACES.square].sort())
+})
+
+test('The Mystery Deepens: each clue may go to a different Crime Scene', () => {
+	let g = edit(mk(), (x) => ((at(x, OFF).clues = 2), (at(x, CHU).revealed = true), (at(x, SOC).revealed = true), (at(x, CHU).clues = 0), (at(x, SOC).clues = 0)))
+	g = settle(step(g, { k: 'tracesMysteryNext', inv: 0, n: 2 }))
+	g = pickOpt(g, at(g, CHU).id)
+	g = pickOpt(g, at(g, SOC).id)
+	assert.deepEqual([at(g, OFF).clues, at(g, CHU).clues, at(g, SOC).clues], [0, 1, 1])
+})
+
+test('blackjack: a token drawn stays out of the bag until you stop', () => {
+	let g = edit(mk(), (x) => (x.bag = ['0', '-1']))
+	g = settle(step(g, { k: 'tracesHit21', inv: 0, tokens: ['0'] }))
+	assert.ok(g.prompt?.kind === 'choose' && JSON.stringify(g.prompt.data) === '["0","-1"]')
+	assert.equal(g.bag.length, 2)
+})
+
+test('Aziza Steer: soaks for whoever controls her, exhausts to heal after an enemy attack, and never enters a deck', () => {
+	let g = edit(mk(), (x) => ((x.agenda.stage = 4), (x.invs[0].horror = 1)))
+	g = settle(step(g, { k: 'tracesAziza', choice: '0' }))
+	const uid = g.invs[0].play.find((c) => c.code === TRACES.aziza)!.uid
+	g = foe(g, TRACES.enforcer, OFF, 902, { engaged: 0 })
+	g = settle(step(g, { k: 'attack', enemy: 902, inv: 0, exhaust: false, force: true }))
+	assert.equal(g.prompt?.kind, 'assign')
+	g = settle(apply(g, { t: 'assign', kind: 'damage', target: uid }))
+	assert.deepEqual(opts(g), ['ad', 'h'])
+	g = pickOpt(g, 'h')
+	const a = g.invs[0].play.find((c) => c.uid === uid)!
+	assert.ok(a.exhausted && a.damage === 1 && g.invs[0].horror === 0)
+	// a Bruiser's damage has to go on her; defeated at agenda 4, she leaves play for good
+	g = edit(g, (x) => (x.invs[0].play.find((c) => c.uid === uid)!.damage = 3))
+	const hurt = g.invs[0].damage
+	g = settle(step(g, { k: 'tracesBruiser', inv: 0, dmg: 1, hor: 0 }))
+	assert.ok(!g.invs[0].play.some((c) => c.uid === uid) && g.invs[0].damage === hurt)
+	assert.ok(!g.invs[0].discard.some((c) => c.code === TRACES.aziza))
+})
+
+test('Witnesses and Suspects nobody controls take no damage for you; the reward Aziza is an ordinary player card', () => {
+	let g = place(mk(), TRACES.tamm, OFF)
+	const before = g.invs[0].damage
+	g = settle(step(g, { k: 'tracesBruiser', inv: 0, dmg: 1, hor: 0 }))
+	assert.equal(g.traces!.story[0].d, 0)
+	assert.ok(g.prompt?.kind === 'assign' || g.invs[0].damage === before + 1)
+	// abducted and rescued, Aziza Steer (Hardboiled) goes back to her owner's hand
+	g = interlude('lina', 1)
+	g = edit(g, (x) => {
+		x.invs[0].loc = at(x, POR).id
+		at(x, POR).revealed = true
+		x.enemies = []
+		x.traces!.beneath[at(x, POR).id] = [{ code: TRACES.hardboiled, owner: 0, uid: 4343 }]
+		x.invs[0].actions = 3
+	})
+	g = settle(apply(edit(g, (x) => ((x.prompt = { kind: 'turn', inv: 0 }), (x.active = 0), (x.phase = 'investigation'))), { t: 'loc', loc: at(g, POR).id, what: 'rescue' }))
+	assert.ok(g.invs[0].hand.some((c) => c.uid === 4343))
+	assert.ok(!g.victory.includes(TRACES.hardboiled))
+})
+
+test('act 4 comes before Ethereal Perch fills up again: an empty Perch is still worth its victory point', () => {
+	let g = interlude('lina', 1)
+	g = edit(g, (x) => {
+		x.enemies = x.enemies.filter((e) => e.code !== TRACES.shambler)
+		x.victory.push(TRACES.shambler)
+		x.enemies.find((e) => e.code === CULPRITS.lina.enemy)!.loc = at(x, OFF).id
+		at(x, PER).revealed = true
+		at(x, PER).clues = 0
+	})
+	g = settle(step(g, { k: 'tracesRoundEnds' }))
+	assert.equal(g.over?.resolution, 'R1')
+	assert.ok(g.victory.includes(TRACES.perch))
 })
 
 test('the bot plays whole games to an end (1–4 players, every difficulty)', () => {
