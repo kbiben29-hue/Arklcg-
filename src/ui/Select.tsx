@@ -4,7 +4,7 @@ import type { Difficulty } from '../engine/types'
 import { deckById, deleteDeck, needsReinforcements, type Party, type TdcLog } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
-import { DrownedGuide } from './Drowned'
+import { CampaignGuide } from './Drowned'
 
 export function Home({
 	canContinue,
@@ -83,7 +83,7 @@ export function Home({
 	/** The Drowned City campaign in progress: carry on (Prologue, reinforcements, the log) or read the log */
 	drowned?: { log: TdcLog; onContinue: () => void; onLog: () => void }
 }) {
-	const [guide, setGuide] = useState(false)
+	const [guide, setGuide] = useState<'tdc' | 'cob' | null>(null)
 	const [restart, setRestart] = useState(false)
 	const tdcLog = drowned?.log
 	const tdcLabel = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : tdcLog.step === 'one_last_job' ? 'One Last Job' : tdcLog.step === 'an_offer_you_cant_refuse' ? 'Interlude I' : 'Campaign log'
@@ -219,19 +219,19 @@ export function Home({
 					</button>
 				)}
 				<div className="v-campaigns" style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
-					{(['tic', 'fhv', 'ttn', 'tdc'] as CampaignId[]).map((id) => {
+					{(['tic', 'fhv', 'ttn', 'tdc', 'cob'] as CampaignId[]).map((id) => {
 						const c = CAMPAIGNS[id]
 						const first = GUIDE[c.first]
 						return (
-							<div key={id} className="campaign-pick" onClick={() => (c.soon ? setGuide(true) : id === 'tdc' && drowned ? drowned.onContinue() : onNew(id))} style={{ cursor: 'pointer', width: 270 }}>
-								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 270, height: 127, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
-								<div className="title gold" style={{ fontSize: 22, marginTop: 6, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
+							<div key={id} className="campaign-pick" onClick={() => (c.soon ? setGuide(id === 'cob' ? 'cob' : 'tdc') : id === 'tdc' && drowned ? drowned.onContinue() : onNew(id))} style={{ cursor: 'pointer', width: 214 }}>
+								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 214, height: 112, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
+								<div className="title gold" style={{ fontSize: 18, marginTop: 6, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
 									{c.name}
 								</div>
-								<div className="muted" style={{ fontSize: 15, margin: '2px 0 8px' }}>
+								<div className="muted" style={{ fontSize: 14, margin: '2px 0 8px' }}>
 									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : id === 'tdc' && tdcLog ? tdcLog.step === 'campaign_ended' ? 'The campaign is lost' : `Next: ${GUIDE[tdcLog.step]?.name ?? first.name}` : first.header ? `${first.header}: ${first.name}` : first.name}
 								</div>
-								<button className={'btn' + (id === 'tdc' && tdcLog ? ' glow' : '')} style={{ width: 240, fontSize: 18 }}>
+								<button className={'btn' + (id === 'tdc' && tdcLog ? ' glow' : '')} style={{ width: 206, fontSize: 17 }}>
 									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : id === 'tdc' && tdcLog ? tdcLabel : 'Begin this campaign'}
 								</button>
 								{id === 'tic' && onTicSummary && (
@@ -243,7 +243,7 @@ export function Home({
 								)}
 								{id === 'tdc' && (
 									<div className="v-links" style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 6, fontSize: 14 }} onClick={(e) => e.stopPropagation()}>
-										<span role="button" className="link" onClick={() => setGuide(true)}>
+										<span role="button" className="link" onClick={() => setGuide('tdc')}>
 											Campaign guide
 										</span>
 										{tdcLog && tdcLabel !== 'Campaign log' && (
@@ -266,7 +266,7 @@ export function Home({
 					Unofficial fan table. Card pictures load from ArkhamDB and arkham.build.
 				</div>
 			</div>
-			{guide && <DrownedGuide onClose={() => setGuide(false)} />}
+			{guide && <CampaignGuide campaign={guide} onClose={() => setGuide(null)} />}
 		</div>
 	)
 }

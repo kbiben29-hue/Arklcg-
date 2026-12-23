@@ -19,6 +19,8 @@ const buildOnly = (code: string) => {
 	if (c?.set === 'a_light_in_the_fog' && (c.type === 'location' || c.type === 'story')) return true
 	// Traces to Nowhere: ArkhamDB has no pictures of it at all, so don't wait for them
 	if (c?.set === 'traces_to_nowhere' || c?.set === 'dimensional_madness') return true
+	// Children of Blood: ArkhamDB has no pictures of it at all (13001–13118)
+	if (c && /^13[01]\d\d/.test(code)) return true
 	return !!c && c.type === 'location' && BUILD_ONLY_SETS.includes(c.set)
 }
 
@@ -103,6 +105,7 @@ export const SYM: Record<string, string> = {
 	elder_thing: '✺',
 	auto_fail: '✖',
 	elder_sign: '✪',
+	blood: '🩸',
 	per_investigator: '👤',
 	guardian: 'Guardian',
 	seeker: 'Seeker',

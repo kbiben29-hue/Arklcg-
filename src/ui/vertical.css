@@ -281,6 +281,14 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 }
 .vertical .campaign-pick > .title {
 	white-space: normal !important;
+	font-size: 22px !important;
+}
+.vertical .campaign-pick > .muted {
+	font-size: 15px !important;
+}
+.vertical .campaign-pick > .btn {
+	width: 240px !important;
+	font-size: 18px !important;
 }
 
 /* ---------- investigator selection, reinforcements ---------- */

@@ -65,9 +65,33 @@ list). One step per chat.
 
 ## Part 3: Children of Blood
 
-- [ ] **11. Children of Blood, plan.** Gather the card data and the campaign guide (`npm run data` sources, or a brief
-  from Kris), add it to `CAMPAIGNS` on the home screen, and write its own steps here, one scenario's rules and one
-  scenario's look and sound per step, like Part 1.
+- [x] (2026-12-23) **11. Children of Blood, plan.** Every card and the whole guide are in `src/data/cob.json` (`npm run data`), the home
+  screen has a fifth card that opens the campaign guide (`CAMPAIGNS.cob.soon`), and the steps are below. What was read off the
+  cards and what the data file leaves out (map diagrams, connections, difficulty versions) is in CLAUDE.md, "Children of Blood".
+
+The campaign: Prologue → I River of Blood → II New Horizons → Interlude, Friends in Low Places → III Blood Money → Epilogue.
+
+- [ ] **11a. Blood tokens, the campaign log and the Prologue.** The parts every scenario needs, with tests: the `blood` token (−1, reveal
+  another; on a failed test one is sealed on you; 3 on an investigator, 12 in all; its picture, shown on the investigator),
+  sealing and releasing, the keywords Predator and Doomed, The Blood Blight (13118) in a deck. `ark.cob` (`CobLog`, like
+  `ark.tic`): investigators, decks, story assets, experience, trauma, notes, `flags`, `step`, added and removed tokens. The
+  Prologue as parchment pages, 5 experience each on Hard and Expert, Upgrade decks, replacement investigators. Drop `soon`.
+- [ ] **11b. River of Blood, rules.** The dawn or dusk map by difficulty, the three Julia Sterns, cards facedown beneath the Lairs, day and night
+  agendas (she hides and heals by day, hunts civilians by night), snares, burning the warehouse and cleansing the alley, the sacrificial
+  dagger, every encounter card, all resolutions (spare or kill her, experience for removing a blood token, Detective Reynolds).
+- [ ] **11c. River of Blood, look and sound.** The Waterfront turning from daylight to night and back with the agenda: river water, gulls and
+  carts by day; by night footsteps, a scream far off, the moon on the Miskatonic. Both modes.
+- [ ] **11d. New Horizons, rules.** By day or after dark (the players choose): two maps, two agenda decks, Javier Rivera or the Night
+  Watchman. The caverns below, the chambers, Zburamoarte in three versions, every encounter card, all resolutions.
+- [ ] **11e. New Horizons, look and sound.** The meat packing plant: hooks and chains, machines by day, a flashlight in the dark at night; then
+  the caves and a slow zoom on Zburamoarte, feeding. Both modes.
+- [ ] **11f. Friends in Low Places and Blood Money, rules.** The interlude as story pages (Charlie Kane's choice; what 12 blood tokens
+  do). The party: talking to the guests (Codex A by chaos token, tokens sealed on enemies) and Priscilla Thomas (Codex B), Howard Wilkes
+  and Julia Stern by difficulty and by the log, civilians and cultists turning, the balcony, every encounter card, all resolutions.
+- [ ] **11g. Blood Money, look and sound, and the Epilogue.** The penthouse: a jazz band, glasses, laughter; then the blood moon, and the music
+  stops. The Epilogue as parchment pages with a summary of the campaign, then the title screen.
+- [ ] **11h. The reward, and playing it through.** Chosen of Zburamoarte as a reward for decks in the other campaigns (its blood tokens
+  work there too). Then the whole campaign start to finish, in both modes, by day and by night. Fix what is small, add a step here for anything big.
 
 ## Part 4: Player cards
 

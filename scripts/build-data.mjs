@@ -4,7 +4,7 @@
 // Usage: node scripts/build-data.mjs ../arkhamdb-json-data ../arkham-cards-data
 // Writes src/data/player.json (player cards + investigators), src/data/tic.json (The Innsmouth Conspiracy),
 // src/data/fhv.json (The Feast of Hemlock Vale) and src/data/ttn.json (the side story Traces to Nowhere) and
-// src/data/tdc.json (The Drowned City).
+// src/data/tdc.json (The Drowned City) and src/data/cob.json (Children of Blood).
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -183,6 +183,9 @@ const ttn = buildCampaign('side', ['ttn'], { allText: true, side: { file: 'ttn.j
 // are "hidden" (the guide branches into them), so buildCampaign walks hidden_scenarios too.
 const tdc = buildCampaign('tdc', ['tdcc'], { allText: true, extraSets: ['tasks'] })
 
+// Children of Blood (a small campaign: Prologue, three scenarios with an interlude, Epilogue)
+const cob = buildCampaign('cob', ['cob'], { allText: true })
+
 const out = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'data')
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(path.join(out, 'player.json'), JSON.stringify({ packs: Object.fromEntries(packs.map((p) => [p.code, p.name])), cards: player }))
@@ -190,4 +193,5 @@ fs.writeFileSync(path.join(out, 'tic.json'), JSON.stringify(tic))
 fs.writeFileSync(path.join(out, 'fhv.json'), JSON.stringify(fhv))
 fs.writeFileSync(path.join(out, 'ttn.json'), JSON.stringify(ttn))
 fs.writeFileSync(path.join(out, 'tdc.json'), JSON.stringify(tdc))
-console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}, Hemlock Vale: ${Object.keys(fhv.cards).length}, Traces to Nowhere: ${Object.keys(ttn.cards).length}, The Drowned City: ${Object.keys(tdc.cards).length}`)
+fs.writeFileSync(path.join(out, 'cob.json'), JSON.stringify(cob))
+console.log(`player cards: ${player.length}, investigators: ${player.filter((c) => c.type === 'investigator').length}, Innsmouth encounter cards: ${Object.keys(tic.cards).length}, Hemlock Vale: ${Object.keys(fhv.cards).length}, Traces to Nowhere: ${Object.keys(ttn.cards).length}, The Drowned City: ${Object.keys(tdc.cards).length}, Children of Blood: ${Object.keys(cob.cards).length}`)

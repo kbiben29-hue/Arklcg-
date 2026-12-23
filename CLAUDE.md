@@ -3,7 +3,7 @@
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
 Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, Scenario VI, A Light in the Fog, Scenario VII, The Lair of Dagon, Interlude IV, Hidden Truths, Scenario VIII, Into the Maelstrom, and the Epilogue) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
-Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). The home screen
+Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). *Children of Blood* has its data and a guide window. The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -24,7 +24,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
 - `src/data/` — `player.json` (every player card + investigators with ArkhamDB deck_options), `tic.json`
   (Innsmouth encounter cards, campaign guide steps/story/resolutions, chaos bags, flood/key rules), `fhv.json`
   (Hemlock Vale: every scenario's encounter cards, every guide step with text — codex entries too — bags, `$` rules),
-  `tdc.json` (The Drowned City, same shape as fhv.json: `TDC`, `TDC_CHAPTERS` in data.ts; hidden scenarios included).
+  `tdc.json` (The Drowned City, same shape as fhv.json: `TDC`, `TDC_CHAPTERS` in data.ts; hidden scenarios included), `cob.json` (Children of Blood: `COB`, `COB_CHAPTERS`).
   `data.ts` typed access + `img()`; `decks.ts` deckbuilding rules (`allowedBy`, `check`) and `starterDeck()`.
 - `src/engine/` — DOM-free rules. `engine.ts`: `newGame()` sets up the Pit; `apply(game, intent)` returns the next
   state (structuredClone). Work waits in `g.steps` (plain data); decisions are `g.prompt`; reveal windows queue in
@@ -594,7 +594,7 @@ The Drowned City: **`DROWNED-TODO.md` is the list**, same rules. So far: the dat
    builder's "Begin the Prologue" (`start` in App.tsx) writes a new log and opens screen 'prologue' (`DrownedPrologue` in
    ui/Drowned.tsx: epigraph, April 15, the log's sections, One Last Job; the last page runs `tdcPrologueDone` → step
    `one_last_job`; the page is saved as `ark.tdcpage`). The home card then reads "Continue the Prologue" /
-   "Reinforcements" / "Campaign log" (`tdcNext`), with links to the guide (`DrownedGuide`), the log (`DrownedLog`) and a
+   "Reinforcements" / "Campaign log" (`tdcNext`), with links to the guide (`CampaignGuide`, shared with Children of Blood), the log (`DrownedLog`) and a
    two-tap "New campaign". Reinforcements are shared with Hemlock Vale (`RosterLog`, `lostIn`: `killed:`/`insane:` flags,
    `Reinforce` takes `save` and `words`; screen 'tdcReinforce'); the new investigator keeps the slot's Task and progress
    and gets half the old earned XP (both guesses: the guide says nothing). Campaign log sections still to fill in as the
@@ -604,7 +604,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 11, the plan for Children of Blood. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: step 11a, Children of Blood. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
    investigator came with (`Investigator.start`, `deckCodes` in store.ts), never a count of the table: weakness enemies in play used to go missing. A weakness
    enemy keeps its `owner` and goes to that discard pile. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,
@@ -645,5 +645,24 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    No official ruling, our reading: the Witness goes to the victory display before act 1b looks for the farthest one; an automatic evasion doesn't send the
    Abductor away; Aziza heals you or herself; a unique card attached to the Shambler no longer locks its copies. The bot is rarely alive at
    the interlude, so act 4 is covered by forced-state tests.
+   **Children of Blood** (steps 11a–11h): what `cob.json` doesn't hold, read off the cards and the guide on 2026-12-23. Pictures are on arkham.build only
+   (`buildOnly`). The raw guide with its branches: arkham-cards-data `campaigns/cob/*.json` (cob.json has the texts, not conditions, effects or diagrams).
+   - A connection is what the location you leave prints, so some are one way. Diagrams: `·` is an empty space.
+   - River of Blood (even codes 13008–13022 = Dawn, Easy/Standard; odd = Dusk, Hard/Expert; same symbols). Links: Water Street – Garrison
+     Street – Waterfront Warehouse (all three with each other), River Docks – Main Street – Back Alley (likewise), Erwin Bridge with Water, Garrison,
+     Docks and Main. Unvisited Isle → River Docks (revealed side; unrevealed prints none); Docks → Isle only once the captain is hired, but both ways for
+     moving enemies while the Isle is unrevealed. Three columns, half rows: · Warehouse · / Garrison · Water / (empty) / Isle Bridge · / (empty) / Docks · Main
+     (the data has River Docks twice in that row, a slip) / · Alley ·. Start: Water Street.
+   - New Horizons, links: Factory Floor West – East, Loading Dock, Manager's Office; East – Dock, Storage; Office – Dock; Dock – Storage. Storage → Cavern
+     Entrance and Cavern Entrance → Loading Dock are one way. Entrance – every Side Chamber (unrevealed), Hidden Laboratory, Locked Chamber, Secret Chamber; Secret
+     Chamber – Descending Tunnel (its revealed side is Zburamoarte's Lair). Diagram: · West · East · / Office · Dock · Storage; the caves go below. Day 13039–13043,
+     night 13044–13048; caves 13049 + 13052–13054 (Easy/Standard), 13050 + 13055–13057 (Hard/Expert), 13051 always.
+   - Blood Money, links: Foyer – Dining Hall, Study; Dining Hall – Study, Master Bedroom, Kitchen; Study – Master Bedroom, Office; Master Bedroom – Balcony.
+     Diagram: Office Study · Dining Kitchen / · · Foyer · ·. The Foyer has two revealed sides (13076, 13076b).
+   - Bosses by difficulty (Easy / Standard / Hard and Expert): Julia Stern 13024–13026, Zburamoarte 13058–13060, Howard Wilkes 13084–13086, Julia Stern again 13087–13089.
+   - Doomed (printed on the 2026 core's cards): when this enemy is defeated, place 1 doom on the current agenda; it can advance. Predator: `COB.rules`.
+   - A cultist token joins the bag at the setup of New Horizons and once more at Blood Money. Experience is spent before the Prologue ends (Hard/Expert), after River of Blood
+     and after the interlude; New Horizons itself doesn't offer it.
+   - The guide's New Horizons no-resolution text goes on to R5, and records no note about the search or Zburamoarte.
 3. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).
 4. Spending XP in Hemlock Vale and The Drowned City (Innsmouth has it: `data/upgrade.ts`, `ui/Upgrade.tsx`).

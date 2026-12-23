@@ -4,6 +4,7 @@ import ticRaw from './tic.json'
 import fhvRaw from './fhv.json'
 import ttnRaw from './ttn.json'
 import tdcRaw from './tdc.json'
+import cobRaw from './cob.json'
 
 export type Cls = 'guardian' | 'seeker' | 'rogue' | 'mystic' | 'survivor' | 'neutral' | 'mythos'
 export type Skill = 'w' | 'i' | 'c' | 'a'
@@ -134,13 +135,14 @@ const T = ticRaw as unknown as CampaignData & { rules: Record<string, string> }
 const F = fhvRaw as unknown as CampaignData & { rules: Record<string, Story> }
 const TT = ttnRaw as unknown as CampaignData
 const TD = tdcRaw as unknown as CampaignData & { rules: Record<string, Story> }
+const CB = cobRaw as unknown as CampaignData & { rules: Record<string, Story> }
 
 export const PACKS = P.packs
 export const PLAYER: PCard[] = P.cards
 export const PCARDS: Record<string, PCard> = Object.fromEntries(PLAYER.map((c) => [c.code, c]))
 // let any printing's code find the card
 for (const c of PLAYER) for (const a of c.alt ?? []) if (!PCARDS[a]) PCARDS[a] = c
-export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards, ...TT.cards, ...TD.cards }
+export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards, ...TT.cards, ...TD.cards, ...CB.cards }
 /** Hemlock Vale story assets the campaign adds to decks (The First Evening: Worry Rock, Helen Peters; the heirlooms;
  * The Longest Night: Ajax, Dr. Rosa Marquez): playable like player cards, but never in the deckbuilding pool. */
 export const STORY_DECK = ['10703', '10713', '10714', '10715', '10642', '10702']
@@ -182,7 +184,7 @@ for (const code of TDC_STORY) {
 	if (!e || PCARDS[code]) continue
 	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tdcc', qty: 1, cost: null, traits: e.traits, text: e.text, permanent: 1, hidden: 1, story: 'deck' }
 }
-export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios, ...TT.scenarios, ...TD.scenarios }
+export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios, ...TT.scenarios, ...TD.scenarios, ...CB.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules
 export const PROLOGUE = T.prologue
@@ -195,6 +197,10 @@ export const TTN_GUIDE = { bags: TT.bags, intro: TT.prologue }
 export const TDC = { bags: TD.bags, rules: TD.rules, prologue: TD.prologue }
 /** The Drowned City's chapters in the guide's order (the scenarios after Interlude I are branches the guide picks). */
 export const TDC_CHAPTERS = Object.keys(TD.scenarios)
+/** Children of Blood: chaos bags (a `blood` token from Hard up), the guide's `$` rules (blood tokens, Predator) and the
+ * prologue's epigraph (ARKHAM-TODO.md, Part 3). */
+export const COB = { bags: CB.bags, rules: CB.rules, prologue: CB.prologue }
+export const COB_CHAPTERS = Object.keys(CB.scenarios)
 
 const GUIDE_TEXT = (scenario: string, id: string) => F.scenarios[scenario]?.story[id]?.text
 /** The rules to show for a scenario (Intro and Menu → Scenario rules). */
@@ -403,13 +409,14 @@ export function scenarioRules(scenario: string): Story[] {
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }
 
-export type CampaignId = 'tic' | 'fhv' | 'ttn' | 'tdc'
+export type CampaignId = 'tic' | 'fhv' | 'ttn' | 'tdc' | 'cob'
 export const CAMPAIGNS: Record<CampaignId, { name: string; first: string; art: string; standalone?: boolean; soon?: boolean }> = {
 	tic: { name: 'The Innsmouth Conspiracy', first: 'the_pit_of_despair', art: '07042' },
 	fhv: { name: 'The Feast of Hemlock Vale', first: 'fhv_prologue', art: '10706a' },
 	ttn: { name: 'Traces to Nowhere', first: 'traces_to_nowhere', art: '73008', standalone: true },
-	/** soon: the home screen opens the campaign guide instead of starting a game (no campaign uses it now) */
+	/** soon: the home screen opens the campaign guide instead of starting a game */
 	tdc: { name: 'The Drowned City', first: 'tdc_prologue', art: '11509' },
+	cob: { name: 'Children of Blood', first: 'cob_prologue', art: '13016', soon: true },
 }
 
 export const INVESTIGATORS = PLAYER.filter((c) => c.type === 'investigator' && !c.hidden)

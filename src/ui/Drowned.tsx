@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CAMPAIGNS, card, GUIDE, INVESTIGATORS, PCARDS, TDC, TDC_CHAPTERS } from '../data/data'
+import { CAMPAIGNS, COB, COB_CHAPTERS, card, GUIDE, INVESTIGATORS, PCARDS, TDC, TDC_CHAPTERS } from '../data/data'
 import { GLYPHS, loadTdcPage, RLYEH, saveTdcLog, saveTdcPage, TDC_TASKS, tdcPrologueDone, type TdcLog } from '../store'
 import { Art, CROP, strip } from './Card'
 import { play } from './sound'
 
-/** The Drowned City's campaign guide (from the home-screen card): the prologue, then every chapter in the guide's
- * order; tap one to read how it opens. */
-export function DrownedGuide({ onClose }: { onClose: () => void }) {
+/** The campaign guide of The Drowned City or Children of Blood (from the home-screen card): the prologue, then every
+ * chapter in the guide's order; tap one to read how it opens (not an epilogue: that would give the ending away). */
+export function CampaignGuide({ campaign, onClose }: { campaign: 'tdc' | 'cob'; onClose: () => void }) {
+	const book = campaign === 'cob' ? COB : TDC
+	const chapters = campaign === 'cob' ? COB_CHAPTERS : TDC_CHAPTERS
+	const rules = campaign === 'cob' ? Object.values(COB.rules) : []
 	const [open, setOpen] = useState('')
-	const newcomers = [...new Set(INVESTIGATORS.filter((c) => c.pack === 'tdcp').map((c) => c.name))]
+	const newcomers = [...new Set(INVESTIGATORS.filter((c) => campaign === 'tdc' && c.pack === 'tdcp').map((c) => c.name))]
 	return (
 		<div className="overlay" style={{ zIndex: 60 }} onClick={onClose}>
 			<div className="parch pop" style={{ width: 760, maxHeight: 640, display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
@@ -19,19 +22,19 @@ export function DrownedGuide({ onClose }: { onClose: () => void }) {
 					<span className="stars" style={{ right: 14 }}>
 						✶ ✶
 					</span>
-					<h2 style={{ fontSize: 26 }}>{CAMPAIGNS.tdc.name}</h2>
+					<h2 style={{ fontSize: 26 }}>{CAMPAIGNS[campaign].name}</h2>
 					<h3>Campaign guide</h3>
 				</div>
 				<div className="body scroll" style={{ overflowY: 'auto' }}>
 					<div className="story" style={{ whiteSpace: 'pre-line', fontStyle: 'italic' }}>
-						{strip(TDC.prologue)}
+						{strip(book.prologue)}
 					</div>
 					<b className="title" style={{ display: 'block', fontSize: 19, margin: '14px 0 4px' }}>
 						The campaign
 					</b>
-					{TDC_CHAPTERS.map((id) => {
+					{chapters.map((id) => {
 						const s = GUIDE[id]
-						const intro = s.story.intro?.text ?? s.story.intro_1?.text ?? Object.values(s.story)[0]?.text
+						const intro = id === 'cob_epilogue' ? undefined : s.story.intro?.text ?? s.story.intro_1?.text ?? Object.values(s.story)[0]?.text
 						const isOpen = open === id
 						return (
 							<div key={id} style={{ borderTop: '1px solid #0002', padding: '6px 0' }}>
@@ -48,6 +51,17 @@ export function DrownedGuide({ onClose }: { onClose: () => void }) {
 							</div>
 						)
 					})}
+					{rules.map((r) => (
+						<div key={r.title} style={{ borderTop: '1px solid #0002', marginTop: 10, paddingTop: 8, textAlign: 'left' }}>
+							<b className="title" style={{ display: 'block', textAlign: 'center', fontSize: 19 }}>{r.title}</b>
+							<div style={{ whiteSpace: 'pre-line', fontSize: 15, marginTop: 4 }}>{strip(r.text)}</div>
+							<ul style={{ margin: '6px 0 0', paddingLeft: 20, fontSize: 15 }}>
+								{r.bullets?.map((b) => (
+									<li key={b} style={{ whiteSpace: 'pre-line', marginBottom: 4 }}>{strip(b)}</li>
+								))}
+							</ul>
+						</div>
+					))}
 					{newcomers.length > 0 && (
 						<div style={{ marginTop: 14, fontSize: 15 }}>
 							Its investigators are already in the deck builder: {newcomers.join(', ')}.

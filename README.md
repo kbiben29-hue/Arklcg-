@@ -209,6 +209,8 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   sounds: rain, a streetcar, a speakeasy, a cop's whistle and gunfire a few blocks off. Then **Interlude I: An Offer
   You Can't Refuse**: each investigator takes a Task (tap its card), then you accept or refuse Tillinghast. The rest comes next
   (`DROWNED-TODO.md`).
+- **Children of Blood** (being built): its card on the title screen opens the campaign guide, with the rules for blood
+  tokens and Predator. The scenarios come next (`ARKHAM-TODO.md`, Part 3).
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final
