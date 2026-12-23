@@ -332,6 +332,7 @@ export function newGame(s: Setup): Game {
 			horror: 0,
 			resources: 5,
 			clues: 0,
+			start: [...p.deck],
 			deck: [],
 			hand: [],
 			discard: [],
@@ -2263,7 +2264,7 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
 	if (c.type === 'enemy') {
 		if (g.light && loc(g, i.loc)?.code === LIGHT.cells) return spawnByCells(g, i, code, uid)
-		const e: Enemy = { uid, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [] }
+		const e: Enemy = { uid, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [], owner: i.idx }
 		g.enemies.push(e)
 		engage(g, e, i)
 		return
@@ -3015,7 +3016,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (e.keys.length) i.keys.push(...e.keys)
 	const pc = PCARDS[e.code]
 	if (pc) {
-		const owner = g.invs.find((x) => x.idx === i.idx)!
+		const owner = g.invs[e.owner ?? i.idx]
 		owner.discard.push({ uid: e.uid, code: e.code })
 	} else if (ENC[e.code]?.victory || ((g.heath || g.lair) && ENC[e.code]?.victory === 0)) g.victory.push(e.code)
 	// The Longest Night: enemies go to the Enemy deck's own discard pile
@@ -19927,7 +19928,7 @@ function maelAct(g: Game) {
 		if (l.revealed && !l.clues && ENC[l.code]?.victory) g.victory.push(l.code)
 		for (const e of g.enemies.filter((e) => e.loc === l.id)) {
 			if (ENC[e.code]) g.encDiscard.push(e.code)
-			else leader(g).discard.push({ uid: e.uid, code: e.code })
+			else (g.invs[e.owner ?? -1] ?? leader(g)).discard.push({ uid: e.uid, code: e.code })
 		}
 		g.enemies = g.enemies.filter((e) => e.loc !== l.id)
 		f.out.push(...l.hiddenKeys)

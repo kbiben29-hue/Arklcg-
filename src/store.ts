@@ -4,8 +4,8 @@ import type { Deck } from './data/decks'
 import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
-import type { Difficulty, Game } from './engine/types'
-import { GUIDE, PCARDS } from './data/data'
+import type { Difficulty, Game, Investigator } from './engine/types'
+import { GUIDE, PCARDS, TIC_STORY } from './data/data'
 import { settleHideouts, settleReef } from './engine/engine'
 
 export interface Party {
@@ -246,6 +246,10 @@ export function reinforce<L extends RosterLog>(log: L, k: number, code: string, 
 
 
 // ---------------------------------------------------------------- The Innsmouth Conspiracy: the campaign log
+/** An investigator's whole deck after a scenario, without the story assets (the log keeps those apart): the deck they came
+ * with, wherever its cards ended up. A game saved before `start` existed is gathered from the table. */
+export const deckCodes = (i: Investigator) =>
+	(i.start ?? [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code)).filter((c) => !!PCARDS[c] && !TIC_STORY.includes(c))
 /** The Innsmouth Conspiracy campaign log so far, carried from scenario to scenario. */
 export interface TicLog {
 	updated: number

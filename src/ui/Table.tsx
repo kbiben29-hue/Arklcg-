@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
-import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, TIC_STORY, card, hasTrait, scenarioRules, type Skill } from '../data/data'
+import { ENC, GUIDE, PCARDS, RULES, SKILL_NAME, SKILLS, card, hasTrait, scenarioRules, type Skill } from '../data/data'
 import {
 	lampLit,
 	lightBelow,
@@ -135,7 +135,7 @@ import { PhaseTrack } from './PhaseTrack'
 import { MEMORIES } from '../engine/epilogue'
 import { SoundButton, useGameFx, useSoundOn } from './fx'
 import { elinaEarned, truthsApply, truthsPages } from '../engine/truths'
-import { addTrauma, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
+import { addTrauma, deckCodes, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
 
 type Act = (it: Intent) => void
@@ -981,6 +981,7 @@ function LocTile({
 	picking?: boolean
 	ahead?: 'ok' | 'bad'
 }) {
+	const { vertical } = useStage()
 	const H = H0 ?? W * 1.396
 	const compact = H < W
 	const press = usePress(
@@ -1090,7 +1091,7 @@ function LocTile({
 				)}
 			</div>
 			{vessel && (
-				<div style={{ position: 'absolute', left: W * 0.14, top: -W * 0.5, zIndex: 3 }}>
+				<div style={{ position: 'absolute', left: W * 0.14, top: vertical ? -W * 0.5 : Math.max(-W * 0.5, 64 - at.top), zIndex: 3 }}>
 					<VesselChip g={g} w={W * 0.72} onTap={() => (here && myTurn ? setPop({ kind: 'loc', id: l.id }) : openZoom(REEF.vessel))} hot={myTurn && here} />
 				</div>
 			)}
@@ -3555,11 +3556,6 @@ function HarperNotebook({ g, close }: { g: Game; close: () => void }) {
 	)
 }
 
-/** Every card in an investigator's deck (for the campaign log): deck, hand, discard and play. */
-function deckCodes(i: Investigator) {
-	return [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code).filter((c) => !!PCARDS[c] && !TIC_STORY.includes(c))
-}
-
 const PIECES: [string, string][] = [
 	['a meeting with Thomas Dawson', 'thomas_dawson_story'],
 	['a battle with a horrifying devil', 'devil_fight_story'],
@@ -3811,7 +3807,7 @@ export function Syzygy({ g, onHome, onDeep }: { g: Game | null; onHome: () => vo
 				{cur?.elina && !done && (
 					<div style={{ marginTop: 10 }}>
 						<b>Any one investigator may add the Elina Harper story asset to their deck</b> <span className="muted">(it doesn’t count against deck size)</span>
-						<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+						<div style={{ display: 'flex', gap: 10, justifyContent: 'center', alignItems: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
 							{(log?.investigators ?? []).map((c, k) => (
 								<div key={c} onClick={() => setWho(k)} style={{ cursor: 'pointer', textAlign: 'center', outline: who === k ? '3px solid #7a2a1a' : undefined, borderRadius: 6, padding: 2 }}>
 									<CardView code={c} w={92} onClick={() => setWho(k)} />

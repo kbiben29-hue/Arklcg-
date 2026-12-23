@@ -33,6 +33,8 @@ export interface Investigator {
 	horror: number
 	resources: number
 	clues: number
+	/** the whole deck this scenario began with (what the campaign log keeps); missing in games saved before December 23, 2026 */
+	start?: string[]
 	deck: PlayerCard[]
 	hand: PlayerCard[]
 	discard: PlayerCard[]
@@ -91,6 +93,8 @@ export interface Enemy {
 	site?: string
 	/** clues on the enemy (The Vanishing of Elina Harper: the Suspects) */
 	clues?: number
+	/** a weakness: whose deck it came from (its discard pile when it is defeated) */
+	owner?: number
 }
 
 /** One piece of work for the engine. Data only, so games can be saved. */

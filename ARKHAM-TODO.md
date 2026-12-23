@@ -47,7 +47,8 @@ list). One step per chat.
   decks, experience and the sounds. Two whole campaigns in the browser (sideways and won, upright and lost with a replacement
   investigator). Fixed: The Syzygy crashed when opened from Elina Harper's end screen; tapping a card to choose who takes Elina
   Harper opened the card instead; the way on was hidden below long end screens held sideways; "Play again" on a lost scenario began a new
-  campaign; falling to an attack while giving keys away froze the game; The Pit's experience was locked until The Syzygy; starter decks held other investigators' own cards. Not played by
+  campaign; falling to an attack while giving keys away froze the game; The Pit's experience was locked until The Syzygy; starter decks held other investigators' own cards; weakness enemies still in play went missing
+  from the decks in the log (or moved to whoever defeated them); the Fishing Vessel covered the act's name. Not played by
   hand: the relics of Devil Reef on their way through Interlude III, A Light in the Fog and Interlude IV (rules tests only).
 - [ ] **9b. Spending experience.** The log counts it (`spendable`) but the deck builder can't spend it: it always says "0 XP
   remaining" and refuses cards above level 0. An "Upgrade decks" way in from the title screen and from each end screen / interlude that
