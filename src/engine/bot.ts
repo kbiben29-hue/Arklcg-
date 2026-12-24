@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { bloodOn, isJulia, isCob, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -308,6 +308,28 @@ export function botMove(g: Game, r: () => number): Intent {
 				if (!engagedHere && l.clues > 0 && r() < 0.7) return { t: 'investigate' }
 				if (!engagedHere && r() < 0.5) return r() < 0.5 ? { t: 'draw' } : { t: 'resource' }
 			}
+			// Children of Blood: talk to civilians (above), use what the places offer, go where the clues and the quarry are
+			if (isCob(g)) {
+				const ok = (x: { action: boolean }) => !x.action || i.actions >= 1
+				for (const [w, p] of [['lair', 1], ['snare', 0.9], ['dagger', 0.7], ['captain', 0.3], ['burn', 0.15], ['help', 0.3], ['slip', 0.05]] as const) {
+					const x = la.find((x) => x.what.startsWith(w) && ok(x))
+					if (x && r() < p) return { t: 'loc', loc: l.id, what: x.what }
+				}
+				if (!g.enemies.some((e) => e.engaged === i.idx)) {
+					const mates = g.invs.filter((x) => !x.defeated && !x.resigned)
+					const clues = mates.reduce((n, x) => n + x.clues, 0)
+					const julia = g.enemies.find(isJulia)
+					if (julia && julia.loc === i.loc && julia.snares && r() < 0.9) return { t: 'fight', enemy: julia.uid }
+					const under = g.river ? g.locs.filter((x) => g.river!.beneath[x.id]?.length) : []
+					const goals = julia && (julia.snares || clues >= g.invs.length) ? g.locs.filter((x) => x.id === julia.loc) : g.river && clues >= 2 * g.invs.length && under.length ? under : g.locs.filter((x) => x.id !== l.id && (!x.revealed || x.clues > 0))
+					if (goals.length && !goals.includes(l) && r() < (l.clues > 0 && !julia ? 0.2 : 0.9)) {
+						const next = toward(g, l.id, goals.map((x) => x.id))
+						if (next) return { t: 'move', loc: next }
+					}
+				}
+				const blight = i.play.find((c) => c.code === '13118')
+				if (blight && bloodOn(g, i) && i.hp - i.damage > 4 && r() < 0.2) return { t: 'ability', uid: blight.uid, ab: 0 }
+			}
 			// The Vanishing of Elina Harper: follow leads, use the town, and lay low only late
 			if (g.elina) {
 				const use = (w: string, p: number) => la.some((x) => x.what === w && (!x.action || i.actions >= (x.cost ?? 1))) && r() < p
@@ -389,4 +411,19 @@ export function botMove(g: Game, r: () => number): Intent {
 			return { t: 'endTurn' }
 		}
 	}
+}
+
+/** The next step along the investigators' connections (some of them one way) toward the nearest of the goals. */
+function toward(g: Game, from: string, goals: string[]): string | undefined {
+	const seen: Record<string, string> = { [from]: '' }
+	const q = [from]
+	for (const c of q) {
+		if (c !== from && goals.includes(c)) {
+			let x = c
+			while (seen[x] !== from) x = seen[x]
+			return x
+		}
+		for (const n of connected(g, c)) if (seen[n] == null) (seen[n] = c), q.push(n)
+	}
+	return undefined
 }

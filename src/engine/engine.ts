@@ -1,9 +1,9 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
-import { BAGS, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
+import { BAGS, BLOOD_BLIGHT, COB, COB_STORY, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
-import type { Abducted, Car, GearState, JobState, LairState, LightState, MaelState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
+import type { Abducted, Car, CobState, GearState, JobState, LairState, LightState, MaelState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
 export * from './types'
 
@@ -96,6 +96,8 @@ export interface Setup {
 	tic?: { memories: string[]; flags?: string[]; added?: string[] }
 	/** The Drowned City: the campaign log so far (flags, tokens added to the bag) */
 	tdc?: { flags: string[]; added?: string[] }
+	/** Children of Blood: the campaign log so far; blood = every blood token of the campaign (missing: the difficulty's own) */
+	cob?: { flags: string[]; added?: string[]; blood?: number }
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -132,6 +134,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.light) return lightConnected(g, l)
 	if (g.lair) return lairConnected(g, l)
 	if (g.job) return jobConnected(g, l)
+	if (g.river) return riverConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -164,6 +167,7 @@ export function shroud(g: Game, l: Location): number {
 	if (g.elina) s = elinaShroud(g, l, s)
 	if (g.traces) s = tracesShroud(g, l, s)
 	if (g.job) s = jobShroud(g, l, s)
+	if (g.cob) s = cobShroud(g, l, s)
 	if (g.mael) s = maelShroud(g, l, s)
 	// Shrine to Hydra: -3 shroud while an investigator there controls the green key
 	if (g.light && l.code === LIGHT.shrine && active(g).some((i) => i.loc === l.id && i.keys.includes('green'))) s -= 3
@@ -188,6 +192,7 @@ export function enemyHp(g: Game, e: Enemy) {
 	// Dagon and Hydra have no health: they can be hurt, never defeated
 	if (g.mael && isAncient(e)) return NO_HEALTH
 	if (g.job) return jobHp(g, e)
+	if (g.cob) return cobHp(g, e)
 	if (g.night && e.code === NIGHT.ursine) return 6 + 3 * players(g)
 	// Mother Rachel gets +2 health per investigator
 	if (g.eve && e.code === EVE.rachel) return 2 + 2 * players(g)
@@ -202,6 +207,7 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (g.deep) return deepStat(g, e, v)
 	if (g.traces) return tracesStat(g, e, s, v)
 	if (g.job) return jobStat(g, e, s, v)
+	if (g.cob) return v + (s === 'fight' ? strengthOn(g, e) : 0)
 	if (g.light) return lightStat(g, e, s, v)
 	if (g.mael) return maelStat(g, e, s, v)
 	// Initiate of Dagon: +2 fight and +2 evade while it has no doom on it
@@ -222,11 +228,11 @@ export function enemyDmg(g: Game, e: Enemy) {
 	if (g.hollow && e.code === HOLLOW.poison) return d + (g.hollow.growth[e.uid] ?? 0)
 	// Barn: enemies at Barn get +1 damage value
 	if (g.night && loc(g, e.loc)?.code === NIGHT.barn && loc(g, e.loc)?.revealed) return d + 1
-	return d
+	return d + (g.cob ? strengthOn(g, e) : 0)
 }
 export function maxSan(g: Game, i: Investigator) {
 	// Innsmouth Look: -1 sanity
-	return i.san - i.threat.filter((t) => t.code === DREAMS || t.code === ELINA.look).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
+	return i.san - i.threat.filter((t) => t.code === DREAMS || t.code === ELINA.look || t.code === COBC.blighted).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
 }
 export function maxHp(g: Game, i: Investigator) {
 	return i.hp + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
@@ -239,6 +245,8 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 		if (card(t.code).name === 'Haunted') v -= 1
 		// Innsmouth Look: -1 intellect
 		if (t.code === ELINA.look && s === 'i') v -= 1
+		// Blighted Blood: the same
+		if (t.code === COBC.blighted && s === 'i') v -= 1
 	}
 	for (const a of [...(g.rock?.allies ?? []), ...(g.house?.allies ?? []), ...(g.night?.allies ?? []), ...(g.eve?.allies ?? [])]) if (a.owner === i.idx && RESIDENT_BOOST[a.code] === s) v += 1
 	// The Final Evening: Dr. Marquez under your control (no ally slot) gives +1 intellect and +1 agility
@@ -280,7 +288,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : s.scenario === 'one_last_job' ? 'tdc' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : s.scenario === 'one_last_job' ? 'tdc' : s.scenario === 'river_of_blood' ? 'cob' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -447,6 +455,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'one_last_job') {
 		setupJob(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'river_of_blood') {
+		setupRiver(g, s)
 		run(g)
 		return g
 	}
@@ -791,6 +804,8 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('mael')) return maelStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			if (s.k.startsWith('job')) return jobStep(g, s)
+			if (s.k.startsWith('cob')) return cobStep(g, s)
+			if (s.k.startsWith('river')) return riverStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -850,6 +865,8 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.lair ? [{ k: 'lairEnemyEnds' }] : []),
 			...(g.mael ? [{ k: 'maelEnemyEnds' }] : []),
 			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
+			...(g.cob ? [{ k: 'cobEnemyEnds' }] : []),
+			...(g.river ? [{ k: 'riverEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
 	} else if (p === 'upkeep') {
@@ -934,6 +951,7 @@ function endTurn(g: Game, i: Investigator) {
 	g.turnFlags = {}
 	if (g.house) g.house.used = g.house.used.filter((u) => !u.endsWith('@turn'))
 	if (g.night) g.night.used = g.night.used.filter((u) => !u.endsWith('@turn'))
+	if (g.cob) g.cob.used = g.cob.used.filter((u) => !u.endsWith('@turn'))
 	say(g, `${i.name} ends their turn.`)
 	const l = loc(g, i.loc)
 	if (!isOut(i)) {
@@ -952,6 +970,8 @@ function endTurn(g: Game, i: Investigator) {
 		// Frozen in Fear: at the end of your turn, test Willpower (3); if you succeed, discard it
 		const fz = i.threat.find((t) => t.code === NIGHT.frozen)
 		if (fz) later(g, testStep(g, i, 'w', 3, 'treachery', 'Frozen in Fear', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: fz.uid }] }))
+		// Frenzied Hunger: when your turn ends, test Willpower (3); if you succeed, discard it
+		for (const t of i.threat.filter((t) => t.code === COBC.hunger)) later(g, testStep(g, i, 'w', 3, 'treachery', 'Frenzied Hunger', { onWin: [{ k: 'discardThreat', inv: i.idx, uid: t.uid }] }))
 		// Drawn to Darkness: when your turn ends, if you have no cards in hand, discard it
 		if (!i.hand.length) for (const t of i.threat.filter((t) => t.code === JOB.drawn)) later(g, { k: 'discardThreat', inv: i.idx, uid: t.uid })
 		// Crystal Nursery: after you end your turn in it, you may take 1 direct horror to draw the card beneath it
@@ -1015,6 +1035,7 @@ function upkeep(g: Game) {
 		...(g.lair ? [{ k: 'lairRoundEnds' }] : []),
 		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
 		...(g.job ? [{ k: 'jobRoundEnds' }] : []),
+		...(g.cob ? [{ k: 'cobRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -1040,6 +1061,7 @@ export function agendaCard(g: Game) {
 	if (isReef(g)) return ENC[g.agenda.stage === 1 ? (g.reef?.terror === 'v1' ? REEF.agendaV1 : REEF.agendaV2) : REEF.agenda2]
 	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
 	if (isJob(g)) return ENC[JOB.agendas[Math.min(2, g.agenda.stage) - 1]]
+	if (isRiver(g)) return ENC[RIVER.agendas[Math.min(4, g.agenda.stage) - 1]]
 	if (isLight(g)) return ENC[LIGHT.agendas[g.agenda.stage - 1]]
 	if (isLair(g)) return ENC[lairAgendaCode(g)]
 	if (isMael(g)) return ENC[MAEL.agendas[g.agenda.stage - 1]]
@@ -1061,6 +1083,7 @@ export function actCard(g: Game) {
 	if (isLair(g)) return ENC[LAIR.acts[g.act.stage - 1]]
 	if (isMael(g)) return ENC[g.act.stage === 1 ? MAEL.act : MAEL.city[g.mael?.acts[0] ?? 'v1']]
 	if (isJob(g) && g.job) return ENC[g.act.stage === 1 ? JOB.act1[g.job.gang] : g.act.stage === 2 ? JOB.act2[g.job.gang] : JOB.music]
+	if (isRiver(g)) return ENC[RIVER.acts[Math.min(2, g.act.stage) - 1]]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
@@ -1073,7 +1096,7 @@ export function actClues(g: Game) {
 	return a.clues ? a.clues * (a.cluesFixed ? 1 : players(g)) : 0
 }
 export function canAdvanceAct(g: Game) {
-	if (g.act.stage !== 1 || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g)) return false
+	if (g.act.stage !== 1 || isCob(g) || isVale(g) || isRock(g) || isHollow(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g)) return false
 	const have = active(g).reduce((n, i) => n + i.clues, 0)
 	return have >= actClues(g)
 }
@@ -1094,6 +1117,7 @@ function advanceAgenda(g: Game) {
 	if (isMael(g)) return maelAgenda(g)
 	if (isTraces(g)) return tracesAgenda(g)
 	if (isJob(g)) return jobAgenda(g)
+	if (isRiver(g)) return riverAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -1130,7 +1154,7 @@ function advanceAct(g: Game) {
 	if (isLight(g)) return lightAct(g)
 	if (isLair(g)) return lairAct(g)
 	if (isMael(g)) return maelAct(g)
-	if (isDeep(g) || isReef(g) || isTraces(g) || isGear(g)) return
+	if (isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isCob(g)) return
 	if (g.act.stage === 1) {
 		// spend the clues as a group, starting with the active investigator
 		let need = actClues(g)
@@ -1207,7 +1231,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isLair(g)) return lairRevealed(g, l, s.inv)
 	if (isMael(g)) return maelRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
-	if (isJob(g)) return
+	if (isJob(g) || isRiver(g)) return
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -1286,6 +1310,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isMael(g)) return maelLocAbilities(g, i, l)
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	if (isJob(g)) return jobLocAbilities(g, i, l)
+	if (isRiver(g)) return riverLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	out.push(...giveKeys(g, i, l))
@@ -1374,7 +1399,7 @@ export function keyText(g: Game, code: string) {
 }
 /** Massive (Night): engaged with each investigator at its location. */
 export function massive(g: Game, e: Enemy) {
-	return (!!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.gear || !!g.lair || !!g.mael) && /\bMassive\b/.test(keyText(g, e.code))
+	return (!!g.cob || !!g.hollow || !!g.house || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.gear || !!g.lair || !!g.mael) && /\bMassive\b/.test(keyText(g, e.code))
 }
 /** Is this enemy engaged with the investigator (Massive enemies: with everyone at their location)? */
 export function engagedWith(g: Game, e: Enemy, i: Investigator) {
@@ -1426,17 +1451,20 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				return
 			}
 			// The Silent Heath: Overgrown Tunnel costs 1 more action to leave while it has clues
-			const og = g.heath ? rockMoveCost(g, i) : 0
+			// Children of Blood: Frenzied Hunger's extra action, the extra action to leave Unvisited Isle, …
+			const og = g.heath ? rockMoveCost(g, i) : g.cob ? cobMoveCost(g, i, it.loc) : 0
+			if (og >= 9) return false
 			if (og && !needAction(1 + og + frozen(g, i))) return false
 			g.prompt = null
+			if (g.cob) hungerPaid(g, i)
 			spendAction(g, i, 1 + og + frozenPay(g, i))
 			later(g, { k: 'moveTo', inv: i.idx, loc: it.loc })
 			return
 		}
 		case 'draw':
-			if (!needAction()) return false
+			if (!needAction(1 + hungry(g, i))) return false
 			g.prompt = null
-			spendAction(g, i)
+			spendAction(g, i, 1 + hungerPaid(g, i))
 			later(g, { k: 'draw', inv: i.idx, n: 1 })
 			later(g, { k: 'say', text: `${i.name} draws 1 card.` })
 			return
@@ -1541,6 +1569,13 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 				else g.prompt = { kind: 'choose', inv: i.idx, title: 'Drawing Heat: test Willpower or Agility (4)', options: (['w', 'a'] as Skill[]).map((x) => ({ id: x, label: `${SKILL_NAME[x]} (${skillValue(g, i, x)})` })), then: 'tracesThreatTest', data: t.uid }
 				return
 			}
+			if (COB_THREATS.includes(t.code)) {
+				if (!needAction()) return false
+				g.prompt = null
+				spendAction(g, i)
+				later(g, testStep(g, i, 'w', 3, 'treachery', nameOf(t.code), { onWin: [{ k: 'discardThreat', inv: i.idx, uid: t.uid }] }))
+				return
+			}
 			if (t.code === DREAMS) {
 				if (!needAction()) return false
 				g.prompt = null
@@ -1636,6 +1671,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	const ip = c as InPlay
 	if (ab.spend && (ip.uses ?? 0) < ab.spend.n) return false
 	if (ab.resources && i.resources < ab.resources) return false
+	if (COB_STORY.includes(c.code)) return cobAbility(g, i, ip)
 	const limitKey = `${c.code}#${idx}@${ab.limit === 'phase' ? 'phase' : ab.limit === 'game' ? 'game' : 'round'}`
 	if (ab.limit && i.used.includes(limitKey)) return false
 	// pay
@@ -1763,6 +1799,7 @@ function choice(g: Game, s: Step) {
 			// Devil Reef: swimming from one Ocean location to another costs 2 more actions, by card or not
 			if (g.reef && reefMoveCost(g, i!, s.choice) === 3) i!.actions = Math.max(0, i!.actions - 2)
 			if (g.gear) i!.actions = Math.max(0, i!.actions - 2)
+			if (g.cob) i!.actions = Math.max(0, i!.actions - leaveCost(g, i!, s.choice))
 			return moveTo(g, i!, s.choice)
 		case 'hitEnemy':
 			return hitEnemy(g, i!, s.enemy, s.n, s.src)
@@ -1904,6 +1941,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isMael(g)) return maelLocAbility(g, i, l, what)
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (isJob(g)) return jobLocAbility(g, i, l, what)
+	if (isRiver(g)) return riverLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1952,7 +1990,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// One Last Job: Sadie Sheldon and Naomi O'Bannion cannot move — they stay behind
 	// A Light in the Fog: enemies cannot follow you into the Holding Cells
 	if (g.job || g.light) for (const e of g.enemies) if (e.engaged === i.idx && e.loc !== id) e.engaged = null
-	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light || g.lair || g.mael ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light || g.lair || g.mael || g.cob ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
 	if (g.deep && from !== id) deepEntered(g, i, from, to)
@@ -1986,6 +2024,8 @@ function prey(g: Game, e: Enemy, opts: Investigator[]): Investigator {
 	if (opts.length === 1) return opts[0]
 	const t = card(e.code).text ?? ''
 	if (/Prey<\/b> - Fewest cards in hand/.test(t)) return [...opts].sort((a, b) => a.hand.length - b.hand.length)[0]
+	if (/Prey \(most clues\)/.test(t)) return [...opts].sort((a, b) => b.clues - a.clues)[0]
+	if (/Prey \(most sealed \[blood\] tokens\)/.test(t)) return [...opts].sort((a, b) => bloodOn(g, b) - bloodOn(g, a))[0]
 	if (/Prey<\/b> - Most clues/.test(t)) return [...opts].sort((a, b) => b.clues - a.clues)[0]
 	if (/Prey<\/b> - Lowest remaining health/.test(t)) return [...opts].sort((a, b) => a.hp - a.damage - (b.hp - b.damage))[0]
 	const m = t.match(/Prey<\/b> - Lowest \[(\w+)\]/)
@@ -2012,6 +2052,7 @@ function afterEngage(g: Game, uid: number, idx: number) {
 	if (g.reef) reefAfterEngage(g, e, i)
 	if (g.light) lightAfterEngage(g, e, i)
 	if (g.mael) maelAfterEngage(g, e, i)
+	if (g.cob) cobAfterEngage(g, e, i)
 	if (e.code === LAIR.cerenerian) addTokens(g, 'curse', 2)
 	if (e.code === PIT.amalgam && i.keys.length) {
 		g.prompt = {
@@ -2041,6 +2082,7 @@ function hunters(g: Game) {
 	}
 	if (isTraces(g)) return tracesHunters(g)
 	if (isJob(g)) return jobHunters(g)
+	if (g.cob) return cobHunters(g)
 	if (isEve(g)) eveBertie(g)
 	for (const e of g.enemies) {
 		if (e.engaged != null || e.exhausted || !e.loc) continue
@@ -2109,6 +2151,8 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isTraces(g) && tracesTreachery(g, i, code, surge)) return
 	if (isJob(g) && c.type === 'enemy') return jobEnemyDrawn(g, i, code)
 	if (isJob(g) && jobTreachery(g, i, code, surge)) return
+	if (g.cob && c.type === 'enemy') return cobEnemyDrawn(g, i, code)
+	if (g.cob && cobTreachery(g, i, code, surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -2326,9 +2370,10 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	if (ride && !also) now(g, ...ride.crew.filter((x) => x !== i.idx).map((x) => ({ k: 'gearMotorcar', enemy: uid, inv: x })))
 	if (g.elina || g.reef || g.gear || g.lair) dawsonReacts(g, i)
 	if (g.traces) tracesAfterAttack(g, e, i)
+	if (g.cob) now(g, { k: 'cobAttacked', enemy: uid, inv: idx, ready: !e.exhausted, dmg })
 	// The Final Evening: an Elusive resident slips away after it attacks (if it was ready)
 	if (g.eve && !e.exhausted && /\bElusive\b/.test(keyText(g, e.code))) now(g, { k: 'eveElusive', enemy: uid })
-	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef ?? g.gear ?? g.lair ?? g.mael)!.massive.push(uid)
+	if (exhaust && massive(g, e)) (g.hollow ?? g.house ?? g.night ?? g.heath ?? g.elina ?? g.deep ?? g.reef ?? g.gear ?? g.lair ?? g.mael ?? g.cob)!.massive.push(uid)
 	else if (exhaust) now(g, { k: 'exhaustEnemy', enemy: uid })
 	if (card(e.code).name === 'Silver Twilight Acolyte' && g.night) {
 		// The Onslaught: doom a card effect would place on the agenda goes on The Captives instead
@@ -2453,13 +2498,14 @@ function checkDefeat(g: Game) {
 		if (g.reef) g.reef.aboard = g.reef.aboard.filter((x) => x !== i.idx)
 		if (g.gear) gearOut(g, i)
 		if (g.light) g.light.captured = g.light.captured.filter((x) => x !== i.idx)
+		if (g.cob) cobGone(g, i)
 	}
 	if (g.gear && active(g).length) now(g, { k: 'gearCheckAct' })
 	if (g.lair && active(g).length) now(g, { k: 'lairCheck' })
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g) || isCob(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2481,6 +2527,7 @@ function endScenario(g: Game, res: string) {
 	if (isMael(g)) res = maelEnding(g, res)
 	if (isTraces(g)) res = tracesEnding(g, res)
 	if (isJob(g)) res = jobEnding(g, res)
+	if (isRiver(g)) res = riverEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -2488,7 +2535,7 @@ function endScenario(g: Game, res: string) {
 	for (const i of g.invs) trauma[i.idx] = { physical: i.physical, mental: i.mental }
 	g.over = { ...g.over, resolution: res, xp: isTraces(g) && res === 'no_resolution' ? 0 : xp + (g.over?.bonusXp ?? 0), trauma }
 	g.prompt = null
-	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isLight(g) || isLair(g) || isMael(g) || isJob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
+	if (isRock(g) || isHollow(g) || isDawn(g) || isFinal(g) || isEve(g) || isHouse(g) || isNight(g) || isHeath(g) || isElina(g) || isDeep(g) || isReef(g) || isTraces(g) || isGear(g) || isLight(g) || isLair(g) || isMael(g) || isJob(g) || isCob(g)) return say(g, `${GUIDE[g.scenario].resolutions.find((r) => r.id === res)?.title ?? 'The end'}.`)
 	say(g, res === 'R1' ? 'Resolution 1.' : 'No resolution was reached: each investigator was defeated.')
 }
 
@@ -2512,6 +2559,7 @@ function discover(g: Game, i: Investigator, n: number, investigating = false) {
 	if (g.heath) heathDiscovered(g, i, l)
 	if (g.elina) elinaDiscovered(g, i, l)
 	if (g.job) jobDiscovered(g, i, l)
+	if (g.cob) cobDiscovered(g, i, l)
 	if (g.mael) maelDiscovered(g, l)
 	// Dr. Rosa Marquez: after you discover the last clue at your location (codex Θ)
 	if (g.eve && l.clues === 0 && hasMarquez(g, i) && !eveCodexClosed(g, 'theta')) later(g, { k: 'valeCodex', inv: i.idx, n: 'theta' })
@@ -2666,6 +2714,9 @@ interface TestOpts {
 	bonusNote?: string
 	extraDamage?: number
 	extraClues?: number
+	twice?: boolean
+	perBlood?: 'damage' | 'clue'
+	sealAll?: boolean
 	autoFailOn?: string
 	onWin?: Step[]
 	onFail?: Step[]
@@ -2685,6 +2736,9 @@ function testStep(g: Game, i: Investigator, skill: Skill, diff: number, kind: Sk
 		extraDamage: o.extraDamage ?? 0,
 		extraClues: o.extraClues ?? 0,
 		autoFailOn: o.autoFailOn,
+		...(o.twice ? { twice: true } : {}),
+		...(o.perBlood ? { perBlood: o.perBlood } : {}),
+		...(o.sealAll ? { sealAll: true } : {}),
 		onWin: o.onWin ?? (kind === 'investigate' ? [{ k: 'investigated', inv: i.idx, loc: o.target, extra: o.extraClues ?? 0 }] : []),
 		onFail: o.onFail ?? [],
 		parley: o.parley,
@@ -2730,6 +2784,9 @@ function startTest(g: Game, s: Step) {
 		onFail: s.onFail ?? [],
 		after: [],
 		parley: !!s.parley,
+		...(s.twice ? { twice: true } : {}),
+		...(s.perBlood ? { perBlood: s.perBlood } : {}),
+		...(s.sealAll ? { sealAll: true } : {}),
 	}
 	g.prompt = { kind: 'commit', inv: s.inv }
 }
@@ -2816,6 +2873,10 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = jobToken(g, tok, i, hard)
 		if (v) return v
 	}
+	if (g.cob) {
+		const v = cobToken(g, tok, i, hard)
+		if (v) return v
+	}
 	// curse and bless tokens: -2 / +2, reveal another token (they leave the bag once revealed)
 	if (tok === 'curse') return { v: -2, note: 'Curse: -2, and reveal another token. It leaves the bag.', again: true }
 	if (tok === 'bless') return { v: 2, note: 'Bless: +2, and reveal another token. It leaves the bag.', again: true }
@@ -2843,6 +2904,7 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 }
 
 function revealToken(g: Game) {
+	if (g.cob) return cobReveal(g)
 	const t = g.test!
 	const i = g.invs[t.inv]
 	const tok = g.bag[pick(g.bag.length, rng(g))]
@@ -2971,6 +3033,7 @@ function testDone(g: Game) {
 	if (g.elina) steps.push(...elinaTestDone(g, t))
 	if (g.traces) steps.push(...tracesTestDone(g, t))
 	if (g.job) steps.push(...jobTestDone(g, t))
+	if (g.cob) steps.push(...cobTestDone(g, t))
 	if (g.eve) steps.push(...eveTestDone(g, t))
 	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
 	steps.push(...t.after)
@@ -2991,12 +3054,14 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.night && NIGHT.reduced.includes(e.code)) n = Math.min(n, 1)
 	if (g.elina || g.gear) n = wingedSoak(g, e, n, src)
 	if (g.traces && tracesHit(g, i, e, n)) return
+	if (g.cob && n > 0 && cobSoak(g, e)) return
 	// Caught in the Crossfire: the damage waits for its test
 	if (g.job && src !== 'xf' && jobCrossfire(g, i, e, n, src)) return
 	if (slumbering(e)) return say(g, `${nameOf(e.code)} slumbers: nothing you do can harm ${/Hydra/.test(nameOf(e.code)) ? 'her' : 'him'}.`)
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (g.job) jobDamaged(g, e)
+	if (g.cob && n > 0) strengthGone(g, e)
 	if (g.mael && isAncient(e)) return n > 0 ? now(g, { k: 'maelEcho', enemy: e.uid, inv: i.idx, n }) : undefined
 	// Apostle of Dagon: when an investigator damages it, 1 curse token
 	if (n > 0 && e.code === LAIR.apostle) addTokens(g, 'curse', 1)
@@ -3014,6 +3079,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	if (g.elina && elinaDefeated(g, i, e)) return
 	if (g.traces && tracesDefeated(g, i, e)) return
 	if (g.job && jobDefeated(g, e)) return
+	if (g.cob) return cobDefeated(g, e)
 	if (g.eve && eveDefeated(g, i, e)) return
 	if (e.code === PIT.amalgam) return toDepths(g, e, i)
 	g.enemies = g.enemies.filter((x) => x !== e)
@@ -3118,7 +3184,8 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 				!(ab.spend && c.uses < ab.spend.n) &&
 				!(ab.resources && i.resources < ab.resources) &&
 				!(ab.limit && i.used.includes(limitKey)) &&
-				!(ab.timing === 'action' && i.actions < Math.max(1, ab.actions))
+				!(ab.timing === 'action' && i.actions < Math.max(1, ab.actions)) &&
+				!(COB_STORY.includes(c.code) && !cobAbilityOk(g, i, c.code))
 			out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok })
 		})
 	return out
@@ -3261,6 +3328,7 @@ export function parleyOptions(g: Game, i: Investigator): { code: string; label: 
 	if (g.elina) return elinaParleyOptions(g, i)
 	if (g.traces) return tracesParleyOptions(g, i)
 	if (g.job) return jobParleyOptions(g, i)
+	if (g.cob) return cobParleyOptions(g, i)
 	if (g.eve) return eveParleyOptions(g, i)
 	if (!g.vale) return []
 	const day = g.vale.day
@@ -3282,6 +3350,7 @@ function parley(g: Game, i: Investigator, code: string): boolean | void {
 	if (g.elina) return elinaParley(g, i, code)
 	if (g.traces) return tracesParley(g, i, code)
 	if (g.job) return jobParley(g, i, code)
+	if (g.cob) return cobParley(g, i, code)
 	if (g.eve) return eveParley(g, i, code)
 	const opt = parleyOptions(g, i).find((o) => o.code === code)
 	if (!opt?.ok) return false
@@ -9755,7 +9824,7 @@ export function isAloof(g: Game, e: Enemy) {
 	return true
 }
 /** How many cards lie facedown beneath a location. */
-export const beneathCount = (g: Game, id: string) => g.heath?.beneath[id]?.length ?? 0
+export const beneathCount = (g: Game, id: string) => (g.heath ?? g.river)?.beneath[id]?.length ?? 0
 
 function heathConnected(g: Game, l: Location): string[] {
 	const out = [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([dx, dy]) => locAt(g, l.x + dx, l.y + dy)?.id).filter((x): x is string => !!x)
@@ -20294,5 +20363,1274 @@ function maelStep(g: Game, s: Step) {
 			}
 			f.massive = []
 			return lloigorFeeds(g)
+	}
+}
+
+// ================================================================ Children of Blood: what every scenario shares
+// Blood tokens (−1, reveal another; on a failed test one is sealed on you: 3 at most on an investigator, 12 in all), the
+// keywords Predator, Doomed, Elusive, Patrol, Retaliate and Alert, The Blood Blight and the other story cards, and the
+// encounter sets the scenarios have in common. Steps named `cob*` go to `cobStep`.
+export const COBC = {
+	reynolds: '13029', fang: '13030', song: '13066', permit: '13067',
+	suspicions: '12160', herring: '12161', bat: '12162', aerial: '12163', decay: '12191', vapors: '12192',
+	hunger: '13094', transformation: '13095', rotting: '13096', spawn: '13097', strength: '13098', blighted: '13099', grisly: '13100',
+	moon: '13101', bloodthirst: '13102', child: '13103', hands: '13104', ofNight: '13106', nowhere: '13107', misinformation: '13108',
+	mongrel: '13109', feeder: '13110', grounds: '13111', cultist: '13112', zealot: '13113', rituals: '13114', shadows: '13115', voices: '13116',
+	vermin: '13117', echoing: '13065', civilian: '13027',
+}
+/** Treacheries in your threat area that ➤ test Willpower (3) discards. */
+export const COB_THREATS = [COBC.blighted, COBC.voices, COBC.echoing]
+export const MAX_BLOOD = 12
+export const isCob = (g: Game) => g.campaign === 'cob'
+const isCivilian = (code: string) => hasTrait(code, 'civilian')
+const isMonster = (code: string) => hasTrait(code, 'monster')
+/** Blood tokens sealed on an investigator. */
+export const bloodOn = (g: Game, i: Investigator) => g.cob?.sealed[i.idx] ?? 0
+/** Every blood token of the campaign: in the bag and sealed. */
+export const bloodTotal = (g: Game) => inBag(g, 'blood') + (g.cob?.sealed ?? []).reduce((a, b) => a + b, 0)
+const cobAsk = (g: Game, p: Prompt) => now(g, { k: 'cobAsk', p })
+/** A choice whose only answer is made at once. */
+function cobPick(g: Game, inv: number, title: string, options: Option[], then: string, data?: unknown, text?: string) {
+	if (!options.length) return
+	if (options.length === 1) return now(g, { k: then, inv, choice: options[0].id, data })
+	cobAsk(g, { kind: 'choose', inv, title, text, options, then, data })
+}
+const cobSpot = (l: Location) => (l.revealed ? nameOf(l.code) : ((card(l.code) as { backName?: string }).backName ?? nameOf(l.code)))
+const cobLoc = (l: Location): Option => ({ id: l.id, label: cobSpot(l), code: l.code, back: !l.revealed })
+const cobFoe = (e: Enemy): Option => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })
+
+function newCob(g: Game, s: Setup): CobState {
+	const base = COB.bags[s.difficulty] ?? COB.bags.standard
+	g.bag = base.filter((t) => t !== 'blood')
+	for (const t of s.cob?.added ?? []) g.bag.push(t)
+	for (const t of g.removedTokens) take(g.bag, t)
+	const blood = s.cob?.blood ?? base.filter((t) => t === 'blood').length
+	for (let k = 0; k < Math.min(MAX_BLOOD, blood); k++) g.bag.push('blood')
+	g.keysAside = { up: [], down: [] }
+	g.invs.forEach((i, k) => {
+		i.damage = s.trauma?.[k]?.physical ?? 0
+		i.horror = s.trauma?.[k]?.mental ?? 0
+	})
+	return { sealed: g.invs.map(() => 0), ended: g.invs.map(() => null), attached: [], used: [], flags: [...(s.cob?.flags ?? [])], notes: [], massive: [], lost: 0 }
+}
+
+// ---------------------------------------------------------------- blood tokens
+function addBlood(g: Game, n: number) {
+	const k = Math.max(0, Math.min(n, MAX_BLOOD - bloodTotal(g)))
+	for (let x = 0; x < k; x++) g.bag.push('blood')
+	if (k) say(g, `${k} blood token${k > 1 ? 's are' : ' is'} added to the chaos bag (${inBag(g, 'blood')} in it).`)
+	return k
+}
+const canAddBlood = (g: Game, n: number) => bloodTotal(g) + n <= MAX_BLOOD
+/** Search the chaos bag for a blood token and seal it on an investigator. */
+function sealBlood(g: Game, i: Investigator): boolean {
+	const c = g.cob!
+	if (isOut(i) || c.sealed[i.idx] >= 3 || !g.bag.includes('blood')) return false
+	take(g.bag, 'blood')
+	c.sealed[i.idx]++
+	say(g, `A blood token is sealed on ${i.name} (${c.sealed[i.idx]} of 3).`)
+	// Blood-Crazed Zealot, Forced: after a blood token is sealed on an investigator, 1 doom on it
+	for (const e of g.enemies.filter((e) => e.code === COBC.zealot)) {
+		e.doom++
+		say(g, 'The Blood-Crazed Zealot howls in delight: 1 doom on it.')
+	}
+	return true
+}
+function releaseBlood(g: Game, i: Investigator, n: number) {
+	const k = Math.min(n, bloodOn(g, i))
+	if (!k) return 0
+	g.cob!.sealed[i.idx] -= k
+	for (let x = 0; x < k; x++) g.bag.push('blood')
+	say(g, `${k} blood token${k > 1 ? 's are' : ' is'} released from ${i.name}.`)
+	return k
+}
+/** Out of the game: the tokens go back into the bag, and the count is remembered for the resolution. */
+function cobGone(g: Game, i: Investigator) {
+	g.cob!.ended[i.idx] = bloodOn(g, i)
+	releaseBlood(g, i, 3)
+}
+const cobEnded = (g: Game, i: Investigator) => g.cob!.ended[i.idx] ?? bloodOn(g, i)
+
+function cobToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean; again?: boolean } | null {
+	if (tok === 'blood') return { v: -1, note: 'Blood: −1, and reveal another token. If the test fails, one is sealed on you.', again: true }
+	if (g.river) return riverToken(g, tok, hard)
+	return null
+}
+/** Reveal chaos tokens: none comes up twice in a test; blood tokens chain, the Fang and Sanguine Song reveal two. */
+function cobReveal(g: Game) {
+	const t = g.test!
+	const i = g.invs[t.inv]
+	const hard = hardMode(g)
+	const left = [...g.bag]
+	const seen: string[] = []
+	const notes: string[] = []
+	let waiting = t.twice ? 2 : 1
+	let auto = false
+	let v = 0
+	while (waiting > 0 && left.length) {
+		waiting--
+		const tok = left.splice(pick(left.length, rng(g)), 1)[0]
+		seen.push(tok)
+		// Feeding Grounds: a blood token fails the test at once, and no more tokens are revealed
+		if (t.autoFailOn === tok) {
+			auto = true
+			notes.push('Revealing this token makes you fail automatically.')
+			break
+		}
+		const tv = tokenValue(g, tok, i, t.parley)
+		v += tv.v
+		if (tv.note && !notes.includes(tv.note)) notes.push(tv.note)
+		if (tv.auto) auto = true
+		if (tv.again) waiting++
+	}
+	const blood = seen.filter((x) => x === 'blood').length
+	t.token = seen[0]
+	t.token2 = seen[1]
+	t.seen = seen
+	t.tokenValue = v
+	t.tokenNote = notes.join(' ')
+	t.autoFail = auto
+	if (blood && t.perBlood === 'damage') t.extraDamage += blood
+	if (blood && t.perBlood === 'clue') t.extraClues += blood
+	t.total = auto ? 0 : testTotal(g)
+	t.success = !auto && t.total >= t.diff
+	t.by = t.success ? t.total - t.diff : Math.max(1, t.diff - t.total)
+	say(g, `${i.name} tests ${SKILL_NAME[t.skill]} (${t.label}): ${seen.map((x) => x.replace('_', ' ')).join(', ')} → ${t.total} vs ${t.diff}: ${t.success ? 'success' : 'failure'}.`)
+	if (blood && (t.sealAll || !t.success)) t.after.push({ k: 'cobSeal', inv: i.idx, n: t.sealAll ? blood : 1 })
+	if (g.river) t.after.push(...seen.flatMap((x) => riverTokenAfter(g, x, t.success!, hard, i)))
+	g.prompt = { kind: 'result', inv: i.idx }
+}
+
+// ---------------------------------------------------------------- numbers
+const strengthOn = (g: Game, e: Enemy) => g.cob?.attached.filter((a) => a.code === COBC.strength && a.enemy === e.uid).length ?? 0
+function strengthGone(g: Game, e: Enemy) {
+	// Unnatural Strength, Forced: after attached enemy takes damage
+	const c = g.cob!
+	for (const a of c.attached.filter((a) => a.code === COBC.strength && a.enemy === e.uid)) {
+		c.attached = c.attached.filter((x) => x !== a)
+		g.encDiscard.push(a.code)
+		say(g, `The Unnatural Strength leaves ${nameOf(e.code)}.`)
+	}
+}
+function cobShroud(g: Game, l: Location, s: number) {
+	// Garrison Street (Dusk): +1 shroud while an enemy is there
+	if (l.code === RIVER.garrisonDusk && g.enemies.some((e) => e.loc === l.id)) s += 1
+	return s
+}
+function cobHp(g: Game, e: Enemy) {
+	const hp = (card(e.code) as { hp?: number }).hp ?? 1
+	if (isJulia(e)) return hp + players(g) * (e.code === RIVER.julia.hard ? 2 : 1)
+	return hp
+}
+/** Frenzied Hunger: the first draw, move or parley action each round costs 1 more. */
+function hungry(g: Game, i: Investigator) {
+	return g.cob && i.threat.some((t) => t.code === COBC.hunger) && !i.used.includes('hunger@round') ? 1 : 0
+}
+function hungerPaid(g: Game, i: Investigator) {
+	const n = hungry(g, i)
+	if (n) i.used.push('hunger@round')
+	return n
+}
+/** Actions a move costs on top of the first by leaving where you are (Unvisited Isle: 1). */
+function leaveCost(g: Game, i: Investigator, to: string) {
+	const l = loc(g, i.loc)
+	return l && l.id !== to && RIVER.isles.includes(l.code) ? 1 : 0
+}
+/** Actions a move costs on top of the first (9 and up: you cannot go there). */
+export function cobMoveCost(g: Game, i: Investigator, to: string) {
+	return hungry(g, i) + leaveCost(g, i, to)
+}
+
+// ---------------------------------------------------------------- enemies
+/** Where an enemy can go: the investigators' connections, and River Docks – Unvisited Isle while the Isle is unrevealed. */
+function foeConnected(g: Game, id: string): string[] {
+	const out = connected(g, id)
+	if (g.river) {
+		const isle = riverAt(g, RIVER.isles[0])
+		const docks = riverAt(g, RIVER.docks[0])
+		if (isle && docks && !isle.revealed && (id === isle.id || id === docks.id)) out.push(id === isle.id ? docks.id : isle.id)
+	}
+	return [...new Set(out)]
+}
+function foeDistances(g: Game, from: string): Record<string, number> {
+	const d: Record<string, number> = { [from]: 0 }
+	const q = [from]
+	for (const cur of q) for (const n of foeConnected(g, cur)) if (d[n] == null) (d[n] = d[cur] + 1), q.push(n)
+	return d
+}
+/** The next locations on the shortest paths from one place to the nearest of the goals (none: it is there, or cut off). */
+function foeSteps(g: Game, from: string, goals: string[]): string[] {
+	const d = foeDistances(g, from)
+	const near = goals.filter((x) => d[x] != null)
+	if (!near.length) return []
+	const min = Math.min(...near.map((x) => d[x]))
+	if (min === 0) return []
+	const at = near.filter((x) => d[x] === min)
+	return foeConnected(g, from).filter((n) => {
+		const e = foeDistances(g, n)
+		return at.some((x) => e[x] === min - 1)
+	})
+}
+/** Enemies nearest to a location. */
+function foesNear(g: Game, from: string | null, ok: (e: Enemy) => boolean): Enemy[] {
+	const all = g.enemies.filter((e) => e.loc && ok(e))
+	if (!from || !all.length) return all
+	const d = distances(g, from)
+	const min = Math.min(...all.map((e) => d[e.loc!] ?? 99))
+	return all.filter((e) => (d[e.loc!] ?? 99) === min)
+}
+/** An enemy moves (not by an investigator dragging it along): it disengages, and engages whoever it finds. */
+function foeTo(g: Game, e: Enemy, to: string, how = 'moves to') {
+	e.engaged = null
+	e.loc = to
+	say(g, `${nameOf(e.code)} ${how} ${cobSpot(loc(g, to)!)}.`)
+	engageAll(g)
+}
+/** An enemy moves once toward the nearest of these places; the lead chooses for Julia Stern when there are two ways. */
+function foeToward(g: Game, e: Enemy, goals: string[]) {
+	if (!e.loc) return
+	const steps = foeSteps(g, e.loc, goals)
+	if (!steps.length) return
+	if (steps.length === 1 || !isJulia(e)) return foeTo(g, e, steps[0])
+	cobPick(g, leader(g)?.idx ?? 0, `Which way does ${nameOf(e.code)} go?`, steps.map((id) => cobLoc(loc(g, id)!)), 'cobFoeTo', e.uid)
+}
+const civilianLocs = (g: Game, but?: Enemy) => [...new Set(g.enemies.filter((e) => e !== but && isCivilian(e.code) && e.loc).map((e) => e.loc!))]
+
+function cobHunters(g: Game) {
+	const movers = g.enemies.filter((e) => e.engaged == null && !e.exhausted && e.loc && /\b(Hunter|Patrol)\b/.test(card(e.code).text ?? ''))
+	now(g, ...movers.map((e) => ({ k: 'cobMove', enemy: e.uid })), { k: 'cobPredators' })
+}
+function cobMove(g: Game, e: Enemy) {
+	if (e.engaged != null || e.exhausted || !e.loc) return
+	const text = card(e.code).text ?? ''
+	if (/\bPatrol \(nearest \[\[Civilian\]\] enemy\)/.test(text)) return foeToward(g, e, civilianLocs(g, e))
+	if (!/\bHunter\./.test(text)) return
+	const d = foeDistances(g, e.loc)
+	const all = active(g).filter((i) => i.loc && d[i.loc] != null)
+	if (!all.length) return
+	const min = Math.min(...all.map((i) => d[i.loc!]))
+	if (min === 0) return
+	return foeToward(g, e, [prey(g, e, all.filter((i) => d[i.loc!] === min)).loc!])
+}
+/** Predator: after hunters move, each ready, unengaged one deals 1 damage to a weaker non-Elite enemy beside it. */
+function cobPredate(g: Game, e: Enemy) {
+	if (e.engaged != null || e.exhausted || !e.loc) return
+	const mine = enemyStat(g, e, 'fight')
+	const weak = g.enemies.filter((x) => x !== e && x.loc === e.loc && !isElite(x.code) && enemyStat(g, x, 'fight') < mine)
+	if (!weak.length) return
+	const left = (x: Enemy) => enemyHp(g, x) - x.damage
+	const min = Math.min(...weak.map(left))
+	const at = weak.filter((x) => left(x) === min)
+	cobPick(g, leader(g)?.idx ?? 0, `${nameOf(e.code)} (Predator) hurts which enemy?`, at.filter((x, k) => at.findIndex((y) => y.code === x.code) === k).map(cobFoe), 'cobPredated', e.uid)
+}
+/** "After it deals damage: Heal 1 damage from it." */
+function cobFed(g: Game, e: Enemy) {
+	if (!/After (this enemy|[\w' -]+) deals damage: Heal/.test(card(e.code).text ?? '') || !e.damage) return
+	e.damage = Math.max(0, e.damage - 1)
+	say(g, `${nameOf(e.code)} feeds, and heals.`)
+}
+/** Elusive: it disengages, slips to a connecting location (one without investigators, if able) and exhausts. */
+function cobElusive(g: Game, e: Enemy) {
+	if (!e.loc) return
+	const opts = foeConnected(g, e.loc)
+	const quiet = opts.filter((id) => !active(g).some((i) => i.loc === id))
+	const pool = quiet.length ? quiet : opts
+	e.engaged = null
+	e.exhausted = true
+	if (!pool.length) return
+	if (isJulia(e)) return cobPick(g, leader(g)?.idx ?? 0, `${nameOf(e.code)} slips away: to where?`, pool.map((id) => cobLoc(loc(g, id)!)), 'cobFoeTo', e.uid)
+	foeTo(g, e, pool[pick(pool.length, rng(g))], 'slips away to')
+}
+/** An enemy is defeated, by an investigator or by a predator. */
+function cobDefeated(g: Game, e: Enemy) {
+	const c = g.cob!
+	g.enemies = g.enemies.filter((x) => x !== e)
+	for (const a of c.attached.filter((a) => a.enemy === e.uid)) {
+		c.attached = c.attached.filter((x) => x !== a)
+		g.encDiscard.push(a.code)
+	}
+	if (PCARDS[e.code]) g.invs[e.owner ?? 0].discard.push({ uid: e.uid, code: e.code })
+	else if (ENC[e.code]?.victory != null) g.victory.push(e.code)
+	else g.encDiscard.push(e.code)
+	if (isCivilian(e.code)) c.lost++
+	const steps: Step[] = []
+	if (/\bDoomed\b/.test(card(e.code).text ?? '')) steps.push({ k: 'cobDoomed', name: nameOf(e.code) })
+	if (isJulia(e)) steps.push({ k: 'riverAct' })
+	now(g, ...steps)
+}
+function cobTestDone(g: Game, t: SkillTest): Step[] {
+	const out: Step[] = []
+	const i = g.invs[t.inv]
+	if (t.kind !== 'fight' && t.kind !== 'evade') return out
+	const e = typeof t.target === 'number' ? enemy(g, t.target) : undefined
+	const text = e ? (card(e.code).text ?? '') : ''
+	if (e && t.kind === 'fight' && !t.success && !e.exhausted && /\bRetaliate\b/.test(text)) {
+		say(g, `${nameOf(e.code)} retaliates!`)
+		out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	if (e && t.kind === 'evade' && !t.success && /\bAlert\b/.test(text)) {
+		say(g, `${nameOf(e.code)} is alert: it attacks!`)
+		out.push({ k: 'attack', enemy: e.uid, inv: t.inv, exhaust: false, force: true })
+	}
+	if (e && t.kind === 'fight' && !e.exhausted && /\bElusive\b/.test(text)) out.push({ k: 'cobElusive', enemy: e.uid })
+	// Erwin Bridge, Forced: after you fail a fight or evade test there
+	if (!t.success && RIVER.bridge.includes(loc(g, i.loc)?.code ?? '')) out.push({ k: 'riverBridge', inv: i.idx })
+	return out
+}
+function cobAfterEngage(g: Game, e: Enemy, i: Investigator) {
+	// Voices in the Night, Forced: after an enemy engages you, discard it: that enemy attacks you
+	for (const t of i.threat.filter((t) => t.code === COBC.voices)) {
+		say(g, `The Voices in the Night were a warning: ${nameOf(e.code)} attacks ${i.name}.`)
+		now(g, { k: 'discardThreat', inv: i.idx, uid: t.uid }, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+	}
+}
+/** Any empty location (Civilians of the Waterfront: an Arkham one); whoever draws it chooses. */
+function cobEnemyDrawn(g: Game, i: Investigator, code: string) {
+	const text = card(code).text ?? ''
+	if (/Any empty/.test(text)) {
+		const at = emptyLocs(g).filter((l) => !/Any empty \[\[Arkham\]\]/.test(text) || isArkham(l.code))
+		if (!at.length) {
+			g.encDiscard.push(code)
+			return say(g, `There is no empty location for ${nameOf(code)}: it is discarded.`)
+		}
+		return cobPick(g, i.idx, `${nameOf(code)} spawns at an empty location of your choice`, at.map(cobLoc), 'cobSpawnAt', code)
+	}
+	spawnEngaged(g, code, i)
+}
+function cobSpawn(g: Game, code: string, at: string, exhausted = false): Enemy {
+	const e: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted, engaged: null, loc: at, keys: [] }
+	g.enemies.push(e)
+	say(g, `${nameOf(code)} spawns at ${cobSpot(loc(g, at)!)}.`)
+	// Sanguine Cultist, Forced: 1 doom on it, unless an investigator seals a blood token
+	if (code === COBC.cultist) now(g, { k: 'cobCultist', enemy: e.uid })
+	engageAll(g)
+	return e
+}
+
+// ---------------------------------------------------------------- parleys, clues, story cards
+/** Parley abilities of the enemies at your location. */
+function cobParleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	const cost = 1 + hungry(g, i)
+	return g.enemies.flatMap((e) => {
+		if (!e.loc || e.loc !== i.loc) return []
+		const p = COB_PARLEY[e.code]
+		if (!p) return []
+		const why = i.actions < cost ? 'Not enough actions' : ''
+		return [{ code: `e${e.uid}`, label: `${'➤'.repeat(cost)} Parley: test ${SKILL_NAME[p.skill]} (${p.diff}) — ${p.win}`, ok: !why, why }]
+	})
+}
+const COB_PARLEY: Record<string, { skill: Skill; diff: number; win: string; then: string }> = {
+	[COBC.civilian]: { skill: 'w', diff: 2, win: 'send them home (set aside, out of play)', then: 'riverSafe' },
+}
+function cobParley(g: Game, i: Investigator, code: string): boolean | void {
+	const opt = cobParleyOptions(g, i).find((o) => o.code === code)
+	const e = enemy(g, Number(code.slice(1)))
+	if (!opt?.ok || !e) return false
+	const p = COB_PARLEY[e.code]
+	g.prompt = null
+	spendAction(g, i, 1 + hungerPaid(g, i))
+	later(g, testStep(g, i, p.skill, p.diff, 'other', `Parley with ${nameOf(e.code)}`, { parley: true, onWin: [{ k: p.then, inv: i.idx, enemy: e.uid }] }))
+}
+function cobDiscovered(g: Game, i: Investigator, l: Location) {
+	const steps: Step[] = []
+	if (g.river && l.clues === 0) {
+		if (l.code === RIVER.water[1]) steps.push({ k: 'cobAgendaDoom', why: 'Water Street' })
+		if (l.code === RIVER.main[1]) steps.push({ k: 'riverMainAsk', inv: i.idx })
+	}
+	// Detective Reynolds: after you discover clues, exhaust him and draw an encounter card for one more
+	if (i.play.some((c) => c.code === COBC.reynolds && !c.exhausted)) steps.push({ k: 'cobReynoldsAsk', inv: i.idx })
+	now(g, ...steps)
+}
+/** Discover 1 clue at a location, wherever the investigator stands. */
+function clueFrom(g: Game, i: Investigator, l: Location) {
+	if (!l.clues) return
+	l.clues--
+	i.clues++
+	say(g, `${i.name} discovers 1 clue at ${nameOf(l.code)}.`)
+	cobDiscovered(g, i, l)
+}
+const groupHas = (g: Game, l: Location) => active(g).filter((x) => x.loc === l.id).reduce((n, x) => n + x.clues, 0)
+/** Investigators at a location spend clues (or resources) as a group, the one acting first. */
+function groupPay(g: Game, i: Investigator, l: Location, n: number, what: 'clues' | 'resources' = 'clues') {
+	for (const x of [i, ...active(g).filter((x) => x.loc === l.id && x !== i)]) {
+		const k = Math.min(n, x[what])
+		x[what] -= k
+		n -= k
+	}
+}
+
+export function cobAbilityOk(g: Game, i: Investigator, code: string): boolean {
+	if (!g.cob) return code !== COBC.reynolds
+	switch (code) {
+		case BLOOD_BLIGHT:
+			return bloodOn(g, i) > 0
+		case COBC.fang:
+			return fightTargets(g, i).length > 0
+		case COBC.song:
+			return !!loc(g, i.loc)
+		case COBC.permit:
+			return permitted(g, i).length > 0
+	}
+	// Detective Reynolds asks by himself
+	return false
+}
+/** Forged Permit: Item assets in hand that could be played for free. */
+const permitted = (g: Game, i: Investigator) => i.hand.filter((c) => PCARDS[c.code]?.type === 'asset' && hasTrait(c.code, 'item') && playable(g, { ...i, resources: 99, actions: 9 }, c).ok)
+/** The abilities of The Blood Blight, the Fang of Zburamoarte, Sanguine Song and the Forged Permit. */
+function cobAbility(g: Game, i: Investigator, c: InPlay): boolean | void {
+	if (!cobAbilityOk(g, i, c.code)) return false
+	if (c.code === COBC.permit) {
+		g.prompt = { kind: 'choose', inv: i.idx, title: 'Forged Permit: play which Item for free?', options: permitted(g, i).map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })), then: 'cobPermit', data: c.uid }
+		return
+	}
+	if (i.actions < 1) return false
+	g.prompt = null
+	say(g, `${i.name} uses ${nameOf(c.code)}.`)
+	spendAction(g, i, 1, c.code !== COBC.fang)
+	if (c.code === BLOOD_BLIGHT) return void later(g, { k: 'cobBlight', inv: i.idx })
+	later(g, { k: 'cobCharge', inv: i.idx, uid: c.uid })
+}
+
+// ---------------------------------------------------------------- encounter cards
+function cobTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
+	const c = g.cob!
+	const name = nameOf(code)
+	const blood = bloodOn(g, i)
+	const hurt = (dmg: number, hor: number): Step => ({ k: 'damage', inv: i.idx, dmg, hor, direct: false, src: name })
+	const test = (s: Skill, diff: number, onFail: Step[], o: TestOpts = {}) => {
+		g.encDiscard.push(code)
+		now(g, testStep(g, i, s, diff, 'treachery', name, { onFail, ...o }))
+		return true
+	}
+	// Echoing in Darkness, Forced: after you draw and resolve another treachery, discard it and draw another card
+	const echo = i.threat.find((t) => t.code === COBC.echoing)
+	if (echo) now(g, { k: 'cobEcho', inv: i.idx, uid: echo.uid })
+	switch (code) {
+		case COBC.suspicions: {
+			g.encDiscard.push(code)
+			const at = foesNear(g, i.loc, (e) => !e.doom)
+			if (!at.length) surge()
+			else cobPick(g, leader(g).idx, 'Raising Suspicions: 1 doom on the nearest enemy', at.map(cobFoe), 'cobDoomOn')
+			return true
+		}
+		case COBC.herring:
+			return test('i', i.clues >= 2 ? 4 : 2, [hurt(0, 1), { k: 'cobDropClue', inv: i.idx }])
+		case COBC.aerial: {
+			g.encDiscard.push(code)
+			surge()
+			const at = foesNear(g, i.loc, (e) => !isElite(e.code))
+			if (at.length) cobPick(g, leader(g).idx, 'Aerial Pursuit: which enemy moves toward you?', at.map(cobFoe), 'cobAerial', i.idx)
+			return true
+		}
+		case COBC.decay:
+			return test('w', 4, [{ k: 'cobDecay', inv: i.idx }])
+		case COBC.vapors:
+			return test('a', 3, [hurt(0, 1), { k: 'cobLoseAsset', inv: i.idx, title: 'Putrid Vapors: discard a non-story asset' }])
+		case COBC.hunger:
+			if (i.threat.some((t) => t.code === code)) {
+				g.encDiscard.push(code)
+				surge()
+			} else i.threat.push(threatCard(g, code, i.idx))
+			return true
+		case COBC.transformation:
+			g.encDiscard.push(code)
+			if (!blood) {
+				i.resources = Math.max(0, i.resources - 2)
+				say(g, `${name}: ${i.name} loses 2 resources.`)
+			} else now(g, hurt(1, 1), ...(blood >= 3 ? [{ k: 'cobRandom', inv: i.idx, src: name }] : []))
+			return true
+		case COBC.rotting:
+			return test('w', 3, [{ k: 'cobByPoints', inv: i.idx, what: 'horror', src: name }])
+		case COBC.hands:
+			return test('a', 3, [{ k: 'cobByPoints', inv: i.idx, what: 'damage', src: name }])
+		case COBC.strength: {
+			const at = foesNear(g, i.loc, (e) => isMonster(e.code))
+			if (!at.length) {
+				g.encDiscard.push(code)
+				surge()
+			} else cobPick(g, leader(g).idx, 'Unnatural Strength: attach it to the nearest Monster', at.map(cobFoe), 'cobStrength')
+			return true
+		}
+		case COBC.blighted:
+			if (blood) {
+				i.threat.push(threatCard(g, code, i.idx))
+				now(g, { k: 'checkDefeat' })
+			} else {
+				g.encDiscard.push(code)
+				if (!sealBlood(g, i)) say(g, 'There is no blood token in the chaos bag.')
+			}
+			return true
+		case COBC.grisly:
+			return test('w', 2 + blood, [{ k: 'cobGrisly', inv: i.idx }])
+		case COBC.moon:
+			g.encDiscard.push(code)
+			if (!canAddBlood(g, 1)) now(g, hurt(0, 2))
+			else cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Blood Moon (Peril): you must either', options: [{ id: 'blood', label: 'Add 1 blood token to the chaos bag' }, { id: 'horror', label: 'Take 2 horror' }], then: 'cobMoon' })
+			return true
+		case COBC.bloodthirst:
+			return test('i', 3, [{ k: 'cobRandom', inv: i.idx, src: name }], { sealAll: true })
+		case COBC.ofNight:
+			return test('w', 4, [{ k: 'cobOfNight', inv: i.idx }])
+		case COBC.nowhere:
+			return test('a', 4, [{ k: 'cobNowhere', inv: i.idx }])
+		case COBC.misinformation:
+			return test('i', 3, [{ k: 'cobMisled', inv: i.idx }])
+		case COBC.grounds:
+			return test('w', 3, [hurt(0, 2)], { autoFailOn: 'blood' })
+		case COBC.rituals: {
+			g.encDiscard.push(code)
+			const at = foesNear(g, i.loc, (e) => hasTrait(e.code, 'cultist'))
+			if (!at.length || !blood) sealBlood(g, i)
+			else cobPick(g, leader(g).idx, `Morbid Rituals: ${blood} doom on the nearest Cultist`, at.map(cobFoe), 'cobDoomOn', blood)
+			return true
+		}
+		case COBC.shadows:
+			return test('a', 3, [{ k: 'cobShadows', inv: i.idx }])
+		case COBC.voices:
+			i.threat.push(threatCard(g, code, i.idx))
+			return true
+		case COBC.echoing:
+			// Limit 1 per investigator (and it is not "another" treachery to the copy already there)
+			if (echo) {
+				g.encDiscard.push(code)
+				return true
+			}
+			i.threat.push(threatCard(g, code, i.idx))
+			return true
+		case RIVER.daylight:
+			if (g.agenda.stage === 1 || g.agenda.stage === 3) {
+				g.encDiscard.push(code)
+				now(g, { k: 'cobAgendaDoom', why: name, check: true })
+				return true
+			}
+			return test('w', 3, [{ k: 'riverAmbush', inv: i.idx }])
+	}
+	void c
+	return false
+}
+
+// ---------------------------------------------------------------- steps
+function cobStep(g: Game, s: Step) {
+	const c = g.cob!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const e = s.enemy != null ? enemy(g, s.enemy) : undefined
+	const chosen = s.choice != null ? enemy(g, Number(s.choice)) : undefined
+	switch (s.k) {
+		case 'cobAsk':
+			if ('inv' in s.p && isOut(g.invs[s.p.inv]) && !active(g).length) return
+			g.prompt = s.p
+			return
+		case 'cobSeal':
+			for (let n = 0; n < s.n; n++) sealBlood(g, i!)
+			return
+		case 'cobRelease':
+			// "release 1 of those tokens and take 1 damage"
+			if (!i || isOut(i) || !releaseBlood(g, i, 1) || !s.dmg) return
+			return now(g, { k: 'damage', inv: i.idx, dmg: s.dmg, hor: 0, direct: !!s.direct, src: 'Elder thing' })
+		// The Blood Blight, Forced: when the round ends, search the chaos bag for a blood token and seal it on you
+		case 'cobRoundEnds':
+			c.used = c.used.filter((u) => !u.endsWith('@round'))
+			for (const x of active(g)) if (x.play.some((p) => p.code === BLOOD_BLIGHT)) sealBlood(g, x)
+			return
+		case 'cobEnemyEnds':
+			for (const uid of c.massive) {
+				const m = enemy(g, uid)
+				if (m) m.exhausted = true
+			}
+			c.massive = []
+			return
+		case 'cobAgendaDoom':
+			g.agenda.doom++
+			say(g, `${s.why}: 1 doom on the current agenda (${g.agenda.doom}).`)
+			if (s.check) now(g, { k: 'checkDoom' })
+			return
+		case 'cobDoomed':
+			g.agenda.doom++
+			say(g, `${s.name} was Doomed: 1 doom on the current agenda (${g.agenda.doom}).`)
+			return now(g, { k: 'checkDoom' })
+
+		// ------------------------------ enemies
+		case 'cobMove':
+			return e && cobMove(g, e)
+		case 'cobFoeTo': {
+			const x = enemy(g, s.data)
+			return x && foeTo(g, x, s.choice)
+		}
+		case 'cobPredators':
+			return now(g, ...g.enemies.filter((x) => x.engaged == null && !x.exhausted && x.loc && /\bPredator\b/.test(card(x.code).text ?? '')).map((x) => ({ k: 'cobPredate', enemy: x.uid })))
+		case 'cobPredate':
+			return e && cobPredate(g, e)
+		case 'cobPredated': {
+			const by = enemy(g, s.data)
+			if (!by || !chosen) return
+			chosen.damage++
+			say(g, `${nameOf(by.code)} feeds on ${nameOf(chosen.code)}: 1 damage.`)
+			strengthGone(g, chosen)
+			cobFed(g, by)
+			if (chosen.damage < enemyHp(g, chosen)) return
+			say(g, `${nameOf(chosen.code)} is defeated!`)
+			return cobDefeated(g, chosen)
+		}
+		case 'cobAttacked': {
+			if (!e) return
+			if (s.dmg > 0) cobFed(g, e)
+			if (s.ready && /\bElusive\b/.test(card(e.code).text ?? '')) return cobElusive(g, e)
+			return
+		}
+		case 'cobElusive':
+			return e && !e.exhausted ? cobElusive(g, e) : undefined
+		case 'cobSpawnAt':
+			return void cobSpawn(g, s.data, s.choice)
+		case 'cobCultist': {
+			const able = active(g).filter((x) => bloodOn(g, x) < 3)
+			if (!e) return
+			if (!able.length || !g.bag.includes('blood')) return now(g, { k: 'cobCultistAnswer', inv: leader(g)?.idx, choice: 'skip', data: e.uid })
+			return cobAsk(g, { kind: 'choose', inv: leader(g).idx, title: 'Sanguine Cultist: 1 doom on it, unless an investigator seals a blood token on themself', options: able.map((x) => ({ id: String(x.idx), label: `${x.name} (${bloodOn(g, x)} sealed)`, code: x.code })), then: 'cobCultistAnswer', data: e.uid, optional: true })
+		}
+		case 'cobCultistAnswer': {
+			const x = enemy(g, s.data)
+			if (s.choice !== 'skip' && sealBlood(g, g.invs[Number(s.choice)])) return
+			if (x) (x.doom++, say(g, 'Sanguine Cultist: 1 doom on it.'))
+			return
+		}
+
+		// ------------------------------ encounter cards
+		case 'cobDoomOn':
+			if (chosen) (chosen.doom += s.data ?? 1), say(g, `${s.data ?? 1} doom on ${nameOf(chosen.code)}.`)
+			return
+		case 'cobDropClue': {
+			const l = i && loc(g, i.loc)
+			if (!l || !i.clues) return
+			i.clues--
+			l.clues++
+			return say(g, `${i.name} places 1 clue on ${nameOf(l.code)}.`)
+		}
+		case 'cobAerial': {
+			const to = g.invs[s.data]
+			if (!chosen?.loc || !to.loc) return
+			const was = chosen.engaged
+			const next = foeSteps(g, chosen.loc, [to.loc])
+			if (!next.length) return
+			foeTo(g, chosen, next[0], 'swoops to')
+			if (chosen.engaged != null && was == null) {
+				const who = chosen.engaged
+				// (after whatever engaging sets off)
+				const k = g.steps.findIndex((x) => x.k === 'afterEngage' && x.enemy === chosen.uid)
+				g.steps.splice(k + 1, 0, { k: 'attack', enemy: chosen.uid, inv: who, exhaust: false })
+			}
+			return
+		}
+		case 'cobDecay': {
+			const mine = i!.play.filter((x) => PCARDS[x.code]?.type === 'asset')
+			return cobPick(g, i!.idx, 'Unnatural Decay: 1 doom on an asset you control, or take 2 damage', [...mine.map((x) => ({ id: String(x.uid), label: `1 doom on ${nameOf(x.code)}`, code: x.code })), { id: 'hurt', label: 'Take 2 damage' }], 'cobDecayed')
+		}
+		case 'cobDecayed': {
+			const x = i!.play.find((y) => y.uid === Number(s.choice))
+			if (!x) return now(g, { k: 'damage', inv: i!.idx, dmg: 2, hor: 0, direct: false, src: 'Unnatural Decay' })
+			x.doom++
+			return say(g, `1 doom on ${nameOf(x.code)}.`)
+		}
+		case 'cobLoseAsset': {
+			const mine = i!.play.filter((x) => PCARDS[x.code]?.type === 'asset' && !PCARDS[x.code]?.permanent && (s.any || !PCARDS[x.code]?.story))
+			return cobPick(g, i!.idx, s.title, mine.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })), 'cobAssetLost')
+		}
+		case 'cobAssetLost': {
+			const x = i!.play.find((y) => y.uid === Number(s.choice))
+			if (!x) return
+			say(g, `${i!.name} discards ${nameOf(x.code)}.`)
+			return discardInPlay(g, i!, x)
+		}
+		case 'cobRandom':
+			return i && !isOut(i) ? discardNow(g, i, 1, true, s.src) : undefined
+		case 'cobByPoints': {
+			const n = g.test?.by ?? 1
+			return now(g, { k: 'damage', inv: i!.idx, dmg: s.what === 'damage' ? n : 0, hor: s.what === 'horror' ? n : 0, direct: false, src: s.src })
+		}
+		case 'cobStrength':
+			if (!chosen) return
+			c.attached.push({ uid: g.uid++, code: COBC.strength, enemy: chosen.uid })
+			return say(g, `Unnatural Strength fills ${nameOf(chosen.code)}: +1 fight, +1 damage.`)
+		case 'cobGrisly': {
+			const here = active(g).filter((x) => x.loc === i!.loc)
+			const opts: Option[] = here.flatMap((x) => [{ id: `i${x.idx}`, label: x.name, code: x.code }, ...x.play.filter((p) => hasTrait(p.code, 'ally') && (soakOf(p.code).hp ?? 0) > 0).map((p) => ({ id: `a${p.uid}`, label: nameOf(p.code), code: p.code }))])
+			return cobPick(g, i!.idx, 'Grisly Compulsion: deal 2 damage to whom?', opts, 'cobGrislyHit')
+		}
+		case 'cobGrislyHit': {
+			if (s.choice[0] === 'i') return now(g, { k: 'damage', inv: Number(s.choice.slice(1)), dmg: 2, hor: 0, direct: false, src: 'Grisly Compulsion' })
+			for (const x of g.invs)
+				for (const p of x.play.filter((p) => p.uid === Number(s.choice.slice(1)))) {
+					p.damage += 2
+					say(g, `Grisly Compulsion: 2 damage to ${nameOf(p.code)}.`)
+					if (p.damage >= (soakOf(p.code).hp ?? 99)) (say(g, `${nameOf(p.code)} is defeated.`), discardInPlay(g, x, p))
+				}
+			return
+		}
+		case 'cobMoon':
+			if (s.choice === 'blood') return void addBlood(g, 1)
+			return now(g, { k: 'damage', inv: i!.idx, dmg: 0, hor: 2, direct: false, src: 'Blood Moon' })
+		case 'cobOfNight': {
+			const opts = [...(i!.resources ? [{ id: 'res', label: `Lose ${Math.min(3, i!.resources)} resources` }] : []), ...(i!.clues ? [{ id: 'clues', label: `Lose ${Math.min(2, i!.clues)} clue${i!.clues > 1 ? 's' : ''}` }] : [])]
+			return cobPick(g, i!.idx, 'Of the Night: you must either', opts, 'cobLost')
+		}
+		case 'cobLost':
+			if (s.choice === 'res') i!.resources = Math.max(0, i!.resources - 3)
+			else i!.clues = Math.max(0, i!.clues - 2)
+			return say(g, `Of the Night: ${i!.name} loses ${s.choice === 'res' ? 'resources' : 'clues'}.`)
+		case 'cobNowhere': {
+			const assets = i!.play.filter((x) => PCARDS[x.code]?.type === 'asset' && !PCARDS[x.code]?.permanent)
+			const opts = [...assets.map((x) => ({ id: String(x.uid), label: `Discard ${nameOf(x.code)}`, code: x.code })), ...(i!.hand.length ? [{ id: 'hand', label: `Discard ${Math.min(2, i!.hand.length)} card${i!.hand.length > 1 ? 's' : ''} from your hand` }] : [])]
+			return cobPick(g, i!.idx, 'Nowhere to Hide: you must either', opts, 'cobHid')
+		}
+		case 'cobHid':
+			if (s.choice === 'hand') return cobHandLoss(g, i!, 2, 'Nowhere to Hide')
+			return now(g, { ...s, k: 'cobAssetLost' })
+		// for each point you fail by, one of your clues or a card of your choice
+		case 'cobMisled':
+			return now(g, ...Array.from({ length: g.test?.by ?? 1 }, () => ({ k: 'cobMisledOne', inv: i!.idx })))
+		case 'cobMisledOne': {
+			const opts = [...(i!.clues ? [{ id: 'clue', label: `Place 1 of your ${i!.clues} clue${i!.clues > 1 ? 's' : ''} on your location` }] : []), ...(i!.hand.length ? [{ id: 'card', label: 'Discard 1 card from your hand' }] : [])]
+			return cobPick(g, i!.idx, 'Misinformation: you must either', opts, 'cobMisledBy')
+		}
+		case 'cobMisledBy':
+			if (s.choice === 'clue') return now(g, { k: 'cobDropClue', inv: i!.idx })
+			return cobHandLoss(g, i!, 1, 'Misinformation')
+		case 'cobShadows': {
+			const at = [...g.encDeck, ...g.encDiscard].filter((x) => ENC[x]?.type === 'enemy' && (isMonster(x) || hasTrait(x, 'creature')))
+			if (!at.length) return
+			return cobPick(g, i!.idx, 'In the Shadows: draw a Creature or Monster enemy', [...new Set(at)].map((x) => ({ id: x, label: nameOf(x), code: x })), 'cobShadowsOut')
+		}
+		case 'cobShadowsOut':
+			if (g.encDiscard.includes(s.choice)) take(g.encDiscard, s.choice)
+			else take(g.encDeck, s.choice)
+			g.encDeck = shuffle(g.encDeck, rng(g))
+			return now(g, { k: 'revealEnc', inv: i!.idx, code: s.choice })
+		case 'cobEcho': {
+			const t = i!.threat.find((x) => x.uid === s.uid)
+			if (!t || isOut(i!)) return
+			i!.threat = i!.threat.filter((x) => x !== t)
+			g.encDiscard.push(t.code)
+			say(g, 'Something answers in the dark: Echoing in Darkness is discarded, and another card is drawn.')
+			return now(g, { k: 'surge', inv: i!.idx })
+		}
+
+		// ------------------------------ story cards
+		case 'cobReynoldsAsk': {
+			const l = loc(g, i!.loc)
+			const r = i!.play.find((x) => x.code === COBC.reynolds && !x.exhausted)
+			if (!l || !r || isOut(i!)) return
+			const at = [l, ...connected(g, l.id).map((id) => loc(g, id)!).filter((x) => x.revealed)].filter((x) => x.clues > 0)
+			if (!at.length) return
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: 'Detective Reynolds: exhaust him and draw the top encounter card, to discover 1 more clue where?', options: at.map(cobLoc), then: 'cobReynolds', optional: true })
+		}
+		case 'cobReynolds': {
+			const r = i!.play.find((x) => x.code === COBC.reynolds && !x.exhausted)
+			if (s.choice === 'skip' || !r) return
+			r.exhausted = true
+			say(g, 'Detective Reynolds follows up on the lead.')
+			return now(g, { k: 'mythosDraw', inv: i!.idx }, { k: 'cobClueFrom', inv: i!.idx, loc: s.choice })
+		}
+		case 'cobClueFrom': {
+			const l = loc(g, s.loc)
+			return l && !isOut(i!) ? clueFrom(g, i!, l) : undefined
+		}
+		// Fang of Zburamoarte and Sanguine Song: 1 charge reveals two tokens
+		case 'cobCharge': {
+			const x = i!.play.find((p) => p.uid === s.uid)
+			if (!x || isOut(i!)) return
+			if (!x.uses) return now(g, { k: 'cobCharged', inv: i!.idx, choice: 'no', data: s.uid })
+			g.prompt = { kind: 'choose', inv: i!.idx, title: `${nameOf(x.code)}: spend 1 of its ${x.uses} charge${x.uses > 1 ? 's' : ''} to reveal 2 chaos tokens (both count)?`, text: x.code === COBC.fang ? 'Each blood token revealed adds 1 damage.' : 'Each blood token revealed adds 1 clue if you succeed.', options: [{ id: 'yes', label: 'Spend 1 charge: reveal 2 tokens' }, { id: 'no', label: 'Reveal 1 token' }], then: 'cobCharged', data: s.uid }
+			return
+		}
+		case 'cobCharged': {
+			const x = i!.play.find((p) => p.uid === s.data)
+			if (!x) return
+			const twice = s.choice === 'yes'
+			if (twice) x.uses--
+			if (x.code === COBC.fang) return cobPick(g, i!.idx, 'Fang of Zburamoarte: attack which enemy?', fightTargets(g, i!).map(cobFoe), 'cobFang', twice)
+			const l = loc(g, i!.loc)!
+			return now(g, testStep(g, i!, 'i', shroud(g, l), 'investigate', 'Sanguine Song: investigate', { target: l.id, bonus: 3, bonusNote: 'Sanguine Song +3', twice, perBlood: 'clue' }))
+		}
+		case 'cobFang':
+			if (!chosen) return
+			return now(g, { ...fightStep(g, i!, chosen, 3, 0, 'c', nameOf(COBC.fang), COBC.fang), ...(s.data ? { twice: true } : {}), perBlood: 'damage' })
+		case 'cobPermit': {
+			const x = i!.play.find((p) => p.uid === s.data)
+			const it = i!.hand.find((p) => p.uid === Number(s.choice))
+			if (!x || !it) return
+			discardInPlay(g, i!, x)
+			return now(g, { k: 'playCard', inv: i!.idx, uid: it.uid, paid: true }, { k: 'cobPermitUse', inv: i!.idx, uid: it.uid })
+		}
+		case 'cobPermitUse': {
+			const x = i!.play.find((p) => p.uid === s.uid)
+			const opts = x ? abilities(x.code).flatMap((a, k) => (a.timing === 'action' && a.actions <= 1 && !(a.spend && x.uses < a.spend.n) && !(a.resources && i!.resources < a.resources) ? [{ id: String(k), label: a.text }] : [])) : []
+			if (!x || !opts.length) return
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: `Forged Permit: use ${nameOf(x.code)} now, without spending an action?`, options: opts, then: 'cobPermitAct', data: x.uid, optional: true })
+		}
+		case 'cobPermitAct':
+			if (s.choice === 'skip') return
+			i!.actions++
+			if (useAbility(g, i!, s.data, Number(s.choice), false) === false) i!.actions--
+			return
+		// The Blood Blight: deal up to 3 damage to an investigator here to release that many tokens
+		case 'cobBlight': {
+			const here = active(g).filter((x) => x.loc === i!.loc)
+			return cobPick(g, i!.idx, 'The Blood Blight: feed on whom?', here.map((x) => ({ id: String(x.idx), label: x === i ? `${x.name} (yourself)` : x.name, code: x.code })), 'cobBlightWho')
+		}
+		case 'cobBlightWho': {
+			const n = bloodOn(g, i!)
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: `How much damage to ${g.invs[Number(s.choice)].name}?`, options: [1, 2, 3].filter((k) => k <= n || k === 3).map((k) => ({ id: String(k), label: `${k} damage: release ${Math.min(k, n)}${k === 3 ? ', then remove 1 blood token from the bag for good' : ''}` })), then: 'cobBlightDo', data: Number(s.choice) })
+		}
+		case 'cobBlightDo': {
+			const n = Number(s.choice)
+			return now(g, { k: 'damage', inv: s.data, dmg: n, hor: 0, direct: false, src: 'The Blood Blight' }, { k: 'cobBlightEnd', inv: i!.idx, n })
+		}
+		case 'cobBlightEnd':
+			releaseBlood(g, i!, s.n)
+			if (s.n === 3 && g.bag.includes('blood')) {
+				take(g.bag, 'blood')
+				say(g, '1 blood token is removed from the chaos bag for good.')
+			}
+			return
+	}
+}
+function cobHandLoss(g: Game, i: Investigator, n: number, src: string) {
+	discardNow(g, i, n, false, src)
+}
+/** What every resolution of the campaign shares: who carries The Blood Blight out of it, and the blood in the bag. */
+function cobOver(g: Game, res: string, o: { chain: string[]; log: string[]; blight: Investigator[]; blood: number; bonusXp?: number }) {
+	const c = g.cob!
+	const blighted = o.blight.filter((i) => !(i.start ?? []).includes(BLOOD_BLIGHT))
+	g.over = {
+		resolution: res, xp: 0, trauma: {}, bonusXp: o.bonusXp ?? 0, chain: o.chain,
+		log: [...o.log, ...c.notes],
+		adds: blighted.map((i) => ({ inv: i.idx, code: BLOOD_BLIGHT })),
+		blood: Math.max(0, Math.min(MAX_BLOOD, bloodTotal(g) + o.blood)),
+	}
+	return res
+}
+
+// ================================================================ River of Blood (Children of Blood, Scenario I)
+// The Waterfront District, three days and nights. Julia Stern hides beneath a Lair by day (cards facedown beneath the
+// Warehouse, the Back Alley and Unvisited Isle) and hunts Civilians by night. Act 1: search a Lair for her; act 2: snare her
+// (she takes no damage without a snare) and bring her down; when she gets away, act 1 begins again. Steps `river*`.
+export const RIVER = {
+	scenario: '13001',
+	agendas: ['13002', '13003', '13004', '13005'],
+	acts: ['13006', '13007'],
+	// each place: [Dawn (Easy, Standard), Dusk (Hard, Expert)]
+	water: ['13008', '13009'],
+	garrison: ['13010', '13011'],
+	garrisonDusk: '13011',
+	docks: ['13012', '13013'],
+	main: ['13014', '13015'],
+	bridge: ['13016', '13017'],
+	isles: ['13018', '13019'],
+	warehouse: ['13020', '13021'],
+	alley: ['13022', '13023'],
+	julia: { easy: '13024', standard: '13025', hard: '13026' },
+	civilian: '13027',
+	daylight: '13028',
+}
+const RIVER_SETS = {
+	all: ['river_of_blood', 'blood_blight', 'blood_moon', 'children_of_blood', 'hunted', 'misinformation', 'dead_ends', 'flying_terrors'],
+	dawn: ['preyed_upon', 'vermin'],
+	dusk: ['agents_of_zburamoarte', 'mongrels'],
+}
+export const isRiver = (g: Game) => g.scenario === 'river_of_blood'
+export const isJulia = (e: { code: string }) => e.code >= '13024' && e.code <= '13026'
+/** A place by its Dawn code, whichever side of the day it shows. */
+const riverBase = (code: string) => (Number(code) % 2 ? String(Number(code) - 1) : code)
+const riverAt = (g: Game, code: string) => g.locs.find((l) => riverBase(l.code) === riverBase(code))
+/** The guide's three columns, half a row apart. */
+export const RIVER_AT: Record<string, [number, number]> = {
+	'13020': [1, 0],
+	'13010': [0, 0.55], '13008': [2, 0.55],
+	'13018': [0, 1.5], '13016': [1, 1.5],
+	'13012': [0, 2.45], '13014': [2, 2.45],
+	'13022': [1, 3],
+}
+/** The symbols printed on the cards (by the Dawn codes; Dusk has the same). */
+export const RIVER_LINKS: [string, string][] = [
+	['13008', '13010'], ['13008', '13020'], ['13010', '13020'],
+	['13012', '13014'], ['13012', '13022'], ['13014', '13022'],
+	['13016', '13008'], ['13016', '13010'], ['13016', '13012'], ['13016', '13014'],
+]
+function riverConnected(g: Game, l: Location): string[] {
+	const a = riverBase(l.code)
+	const out = g.locs.filter((o) => o !== l && RIVER_LINKS.some(([x, y]) => (x === a && y === riverBase(o.code)) || (y === a && x === riverBase(o.code)))).map((o) => o.id)
+	// Unvisited Isle leads back to River Docks once it is revealed; the way there needs the captain
+	if (a === RIVER.isles[0] && l.revealed) out.push(riverAt(g, RIVER.docks[0])!.id)
+	if (a === RIVER.docks[0] && g.river!.hired) out.push(riverAt(g, RIVER.isles[0])!.id)
+	return out
+}
+export const riverJulia = (g: Game) => g.enemies.find(isJulia)
+/** Is it night (agendas 2 and 4: Julia hunts)? */
+export const riverNight = (g: Game) => g.agenda.stage % 2 === 0
+const riverLairs = (g: Game) => g.locs.filter((l) => hasTrait(l.code, 'lair'))
+const hidden = (g: Game) => Object.values(g.river!.beneath).reduce((n, x) => n + x.length, 0)
+const topEnc = (g: Game): string | undefined => {
+	if (!g.encDeck.length) {
+		g.encDeck = shuffle(g.encDiscard, rng(g))
+		g.encDiscard = []
+	}
+	return g.encDeck.shift()
+}
+
+function setupRiver(g: Game, s: Setup) {
+	g.cob = newCob(g, s)
+	const dusk = hardMode(g) ? 1 : 0
+	const julia = dusk ? RIVER.julia.hard : s.difficulty === 'easy' ? RIVER.julia.easy : RIVER.julia.standard
+	g.river = { beneath: {}, hired: false, wounds: 0, julia }
+	for (const pair of [RIVER.water, RIVER.garrison, RIVER.docks, RIVER.main, RIVER.bridge, RIVER.isles, RIVER.warehouse, RIVER.alley]) addLoc(g, pair[dusk], ...RIVER_AT[pair[0]])
+	const start = riverAt(g, RIVER.water[0])!
+	start.revealed = true
+	start.clues = clueValue(g, start.code)
+	for (const i of g.invs) i.loc = start.id
+	const many = players(g) >= 3
+	const sets = [...RIVER_SETS.all, ...(dusk ? RIVER_SETS.dusk : RIVER_SETS.dawn), ...(many ? ['afflicted'] : [])]
+	const prowler = dusk ? COBC.spawn : COBC.feeder
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!sets.includes(c.set) || !['enemy', 'treachery'].includes(c.type) || isJulia(c) || c.code === RIVER.civilian) continue
+		for (let k = 0; k < c.qty; k++) (c.code === prowler ? g.setAside : enc).push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	const homes = [RIVER.main[0], ...(many ? [RIVER.garrison[0]] : [])]
+	for (const at of homes) cobSpawn(g, RIVER.civilian, riverAt(g, at)!.id)
+	for (let k = homes.length; k < ENC[RIVER.civilian].qty; k++) g.setAside.push(RIVER.civilian)
+	const under = shuffle([g.encDeck.shift()!, g.encDeck.shift()!, julia], rng(g))
+	riverLairs(g).forEach((l, k) => (g.river!.beneath[l.id] = [under[k]]))
+	for (const i of g.invs) drawOpening(g, i)
+	say(g, 'Morning on the Miskatonic. Somewhere in the Waterfront District, Julia Stern is sleeping off the night.')
+	g.steps = []
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+function riverToken(g: Game, tok: string, hard: boolean): { v: number; note: string } | null {
+	const n = Math.min(4, g.agenda.stage)
+	if (tok === 'skull') return { v: -(n + (hard ? 1 : 0)), note: `Agenda ${n} is the current one${hard ? ' (1 more)' : ''}.` }
+	if (tok === 'tablet') return { v: hard ? -3 : -2, note: `If you${hard ? '' : ' fail and'} are at a Lair, take 1 horror.` }
+	if (tok === 'elder_thing') return { v: hard ? -4 : -3, note: `If ${hard ? '' : 'you fail and '}a blood token is sealed on you, release 1 and take 1 ${hard ? 'direct ' : ''}damage.` }
+	return null
+}
+function riverTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (!hard && success) return []
+	if (tok === 'tablet' && hasTrait(loc(g, i.loc)?.code ?? '', 'lair')) return [{ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Tablet' }]
+	if (tok === 'elder_thing') return [{ k: 'cobRelease', inv: i.idx, dmg: 1, direct: hard }]
+	return []
+}
+/** Julia Stern, Forced: damage takes a snare off her, and without one it does nothing. True: the damage is lost. */
+function cobSoak(g: Game, e: Enemy): boolean {
+	if (!isJulia(e)) return false
+	if (!e.snares) {
+		say(g, 'No snare holds Julia Stern: the damage is reduced to 0.')
+		return true
+	}
+	e.snares--
+	say(g, `A snare holds her fast, and breaks (${e.snares} left).`)
+	return false
+}
+
+// ---------------------------------------------------------------- the district
+function riverLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typeof locAbilities> {
+	const r = g.river!
+	const c = g.cob!
+	const out: ReturnType<typeof locAbilities> = []
+	const have = groupHas(g, l)
+	const under = r.beneath[l.id]?.length ?? 0
+	const dusk = Number(l.code) % 2
+	const julia = riverJulia(g)
+	const mine = g.active === i.idx
+	if (g.act.stage === 1 && under && have >= 2) out.push({ what: 'lair', label: `Spend 2 clues as a group: search the lair (${under} card${under > 1 ? 's' : ''} beneath it)`, action: true, code: RIVER.acts[0] })
+	if (g.act.stage === 2 && julia?.loc === l.id && have >= players(g)) out.push({ what: 'snare', label: `Spend ${players(g)} clue${players(g) > 1 ? 's' : ''} as a group: 1 snare on Julia Stern`, action: true, code: RIVER.acts[1] })
+	const at = riverBase(l.code)
+	if (l.code === RIVER.water[0] && !c.used.includes(`water:${i.idx}@turn`) && i.deck.length) out.push({ what: 'help', label: 'Look for help: search the top 9 cards of your deck for an Ally', action: true, code: l.code })
+	if ((l.code === RIVER.garrison[0] || l.code === RIVER.main[0]) && mine && !g.enemies.some((e) => e.loc === l.id)) out.push({ what: 'slip', label: `${nameOf(l.code)}: move to a connecting location`, action: false, code: l.code })
+	if (at === RIVER.docks[0] && !r.hired) {
+		const fare = dusk ? 5 : 3
+		if (active(g).filter((x) => x.loc === l.id).reduce((n, x) => n + x.resources, 0) >= fare) out.push({ what: 'captain', label: `Spend ${fare} resources as a group: hire a captain to Unvisited Isle`, action: true, code: l.code })
+	}
+	const price = dusk ? 2 : 1
+	const blood = `add ${price} blood token${price > 1 ? 's' : ''} to the chaos bag`
+	if (at === RIVER.isles[0] && !l.clues && !c.used.includes('dagger') && canAddBlood(g, price)) out.push({ what: 'dagger', label: `Take the sacrificial dagger: ${blood}`, action: false, code: l.code })
+	if ((at === RIVER.warehouse[0] || at === RIVER.alley[0]) && !l.clues && !under && canAddBlood(g, price)) out.push({ what: 'burn', label: `${at === RIVER.warehouse[0] ? 'Set fire to the warehouse' : 'Perform a ritual to cleanse the alley'}: ${blood}`, action: true, code: l.code })
+	return out
+}
+function riverLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const r = g.river!
+	const c = g.cob!
+	const price = Number(l.code) % 2 ? 2 : 1
+	if (isOut(i)) return
+	switch (what) {
+		case 'lair':
+			groupPay(g, i, l, 2)
+			say(g, `${i.name} searches ${nameOf(l.code)}.`)
+			return now(g, { k: 'riverSearch', inv: i.idx, loc: l.id })
+		case 'snare': {
+			const e = riverJulia(g)!
+			groupPay(g, i, l, players(g))
+			e.snares = (e.snares ?? 0) + 1
+			return say(g, `${i.name} lays a snare for Julia Stern (${e.snares}).`)
+		}
+		case 'help': {
+			c.used.push(`water:${i.idx}@turn`)
+			const hits = i.deck.slice(0, 9).filter((x) => PCARDS[x.code]?.type === 'asset' && hasTrait(x.code, 'ally'))
+			if (!hits.length) {
+				i.deck = shuffle(i.deck, rng(g))
+				return say(g, `${i.name} knocks on doors, and nobody answers: no Ally among the top 9 cards.`)
+			}
+			return cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Water Street: add an Ally to your hand', options: hits.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })), then: 'riverHelp' })
+		}
+		case 'slip':
+			return cobPick(g, i.idx, `${nameOf(l.code)}: move to a connecting location`, connected(g, l.id).map((id) => cobLoc(loc(g, id)!)), 'riverGo')
+		case 'captain':
+			groupPay(g, i, l, Number(l.code) % 2 ? 5 : 3, 'resources')
+			r.hired = true
+			say(g, `${i.name} hires a captain: River Docks is connected to Unvisited Isle from now on.`)
+			return now(g, ...active(g).filter((x) => x.loc === l.id).map((x) => ({ k: 'riverFerry', inv: x.idx })))
+		case 'dagger':
+			addBlood(g, price)
+			c.used.push('dagger')
+			return notice(g, { kind: 'notice', style: 'card', title: 'A sacrificial dagger', code: COBC.fang, text: 'Remember that the investigators found a sacrificial dagger.' })
+		case 'burn':
+			addBlood(g, price)
+			say(g, riverBase(l.code) === RIVER.warehouse[0] ? 'The warehouse goes up in flames.' : 'The ritual is done: the alley is clean.')
+			c.used.push(riverBase(l.code) === RIVER.warehouse[0] ? 'burned' : 'cleansed')
+			return now(g, ...active(g).filter((x) => x.loc === l.id).map((x) => ({ k: 'riverOut', inv: x.idx, loc: l.id })), { k: 'riverFlee', loc: l.id }, { k: 'riverGone', loc: l.id })
+	}
+}
+
+// ---------------------------------------------------------------- days and nights
+function riverAgenda(g: Game) {
+	const a = agendaCard(g)
+	const day = g.agenda.stage
+	clearDoom(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	if (day === 4) {
+		notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: 'The third dawn breaks, and Julia Stern is still out there.' })
+		g.steps = []
+		return later(g, { k: 'end', res: 'R3' })
+	}
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	g.agenda.stage = day + 1
+	if (day === 2) return now(g, { k: 'riverDawn' })
+	now(g, { k: 'riverDusk', last: day === 3 })
+}
+/** Dusk of the First Day / the Second Day: everything beneath the Lairs comes out, and Julia goes hunting. */
+function riverDusk(g: Game, last: boolean) {
+	const r = g.river!
+	if (hidden(g) >= 2) addBlood(g, 1)
+	for (const l of g.locs)
+		for (const code of r.beneath[l.id]?.splice(0) ?? []) {
+			notice(g, { kind: 'notice', style: 'card', title: nameOf(code), code, text: card(code).text })
+			if (ENC[code]?.type === 'enemy') cobSpawn(g, code, l.id)
+			else {
+				g.encDiscard.push(code)
+				say(g, `${nameOf(code)}, beneath ${cobSpot(l)}, is discarded.`)
+			}
+		}
+	const e = riverJulia(g)
+	if (last && e) {
+		e.damage += r.wounds
+		if (r.wounds) say(g, `Julia Stern’s old wounds have not closed: ${r.wounds} damage on her.`)
+		r.wounds = 0
+	}
+	later0(g, [{ k: 'riverCivilians', n: last ? 9 : 1, none: true }, { k: 'riverPounce' }, { k: 'riverAct' }])
+}
+/** Steps for right after whatever is already waiting at the front (notices, engagements), before the rest of the round. */
+const later0 = (g: Game, steps: Step[]) => {
+	const k = g.steps.findIndex((s) => !['afterEngage', 'cobCultist', 'attack'].includes(s.k))
+	g.steps.splice(k < 0 ? g.steps.length : k, 0, ...steps)
+}
+/** Dawn of the Second Day: Julia heals, and hides again beneath one of the Lairs. */
+function riverDawn(g: Game) {
+	const r = g.river!
+	const e = riverJulia(g)
+	const lairs = riverLairs(g)
+	if (e) {
+		r.wounds += Math.floor(e.damage / 2)
+		if (e.damage) say(g, `Julia Stern heals ${e.damage} damage${r.wounds ? `; ${r.wounds} of it will come back (on the scenario reference card)` : ''}.`)
+		e.damage = 0
+		// with every Lair gone she has nowhere to hide, and stays where she is
+		if (lairs.length) {
+			g.enemies = g.enemies.filter((x) => x !== e)
+			for (const a of g.cob!.attached.filter((a) => a.enemy === e.uid)) g.encDiscard.push(a.code)
+			g.cob!.attached = g.cob!.attached.filter((a) => a.enemy !== e.uid)
+		}
+	}
+	if (lairs.length) {
+		const cards = shuffle([topEnc(g), topEnc(g), ...(e ? [e.code] : [])].filter((x): x is string => !!x), rng(g))
+		const order = shuffle(lairs, rng(g))
+		cards.forEach((code, k) => (r.beneath[order[k % order.length].id] ??= []).push(code))
+		say(g, `The sun comes up. ${cards.length} cards lie facedown beneath the Lairs.`)
+	}
+	now(g, { k: 'riverAct' }, ...[...rotate(g)].map((x) => ({ k: 'riverCivilians', n: 1, inv: x.idx })), { k: 'riverCivilians', n: 9, round: true })
+}
+/** The enemy phase ends by day: Julia goes to ground at a Lair, or makes for the nearest one. */
+function riverEnemyEnds(g: Game) {
+	const e = riverJulia(g)
+	if (riverNight(g) || !e?.loc) return
+	const l = loc(g, e.loc)!
+	if (hasTrait(l.code, 'lair')) {
+		const top = topEnc(g)
+		g.enemies = g.enemies.filter((x) => x !== e)
+		for (const a of g.cob!.attached.filter((a) => a.enemy === e.uid)) g.encDiscard.push(a.code)
+		g.cob!.attached = g.cob!.attached.filter((a) => a.enemy !== e.uid)
+		g.river!.beneath[l.id] = shuffle([...(g.river!.beneath[l.id] ?? []), e.code, ...(top ? [top] : [])], rng(g))
+		say(g, `Julia Stern vanishes into ${cobSpot(l)}.`)
+		return now(g, { k: 'riverAct' })
+	}
+	if (!e.exhausted) foeToward(g, e, riverLairs(g).map((x) => x.id))
+}
+/** Both acts turn by themselves: Julia entering play, Julia leaving it. */
+function riverAct(g: Game) {
+	if (g.over) return
+	const e = riverJulia(g)
+	if (g.act.stage === 1 && e) {
+		const a = actCard(g)
+		say(g, `The act advances: ${a.backName}.`)
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+		for (const l of g.locs) if (l.revealed && !ENC[l.code]?.victory) l.clues = Math.max(l.clues, clueValue(g, l.code))
+		g.act.stage = 2
+		return
+	}
+	if (g.act.stage !== 2 || e) return
+	const a = actCard(g)
+	if (!g.victory.some((code) => isJulia({ code }))) {
+		notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: 'Julia proves to be a difficult target to pin down. Even when you think you have her, you are surprised to find that she is quick to slip away into the shadows once more.\n\nThe act deck is reset to act 1.' })
+		say(g, 'Julia Stern is gone: the act deck is reset to Locate the Lair.')
+		g.act.stage = 1
+		return
+	}
+	g.steps = []
+	g.test = null
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: 'After hours—days—of struggling, you finally bring Julia down. She lies in a crumpled heap on the cobblestones, her breathing ragged as she barely clings to consciousness.' })
+	cobAsk(g, {
+		kind: 'choose', inv: leader(g)?.idx ?? g.lead, title: 'The investigators must decide the fate of Julia Stern', text: 'Decide together: it will be remembered.',
+		options: [{ id: 'R1', label: '“There might still be hope for her.”', code: g.river!.julia }, { id: 'R2', label: '“We need to put an end to this monster.”', code: g.river!.julia }], then: 'riverFate',
+	})
+}
+function riverEnding(g: Game, res: string) {
+	const c = g.cob!
+	const lost = res === 'no_resolution'
+	const note = res === 'R1' ? ['The investigators spared Julia Stern.', '#spared_julia_stern'] : res === 'R2' ? ['The investigators killed Julia Stern.', '#killed_julia_stern'] : ['The investigators failed to stop Julia Stern.', '#failed_to_stop_julia_stern']
+	return cobOver(g, res, {
+		chain: [res, 'R4'],
+		log: [...note, ...(c.used.includes('dagger') ? ['The investigators found a sacrificial dagger.', '#found_a_sacrificial_dagger'] : [])],
+		blight: lost ? g.invs : g.invs.filter((i) => cobEnded(g, i) >= 3),
+		blood: lost ? 1 : res === 'R2' ? -1 : 0,
+		bonusXp: lost ? 3 : res === 'R3' ? 2 : 0,
+	})
+}
+function riverStep(g: Game, s: Step) {
+	const r = g.river!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	switch (s.k) {
+		case 'riverAct':
+			return riverAct(g)
+		case 'riverFate':
+			return later(g, { k: 'end', res: s.choice })
+		case 'riverEnemyEnds':
+			return riverEnemyEnds(g)
+		case 'riverDusk':
+			return riverDusk(g, s.last)
+		case 'riverDawn':
+			return riverDawn(g)
+		// draw set-aside Civilians: one, or (n > 1) until none is left; none: only if there is no Civilian in play
+		case 'riverCivilians': {
+			if (s.none && g.enemies.some((e) => isCivilian(e.code))) return
+			if (!g.setAside.includes(RIVER.civilian) || !active(g).length) return
+			const who = i && !isOut(i) ? i : leader(g)
+			take(g.setAside, RIVER.civilian)
+			const next = s.round ? active(g)[(active(g).indexOf(who) + 1) % active(g).length] : who
+			return now(g, { k: 'revealEnc', inv: who.idx, code: RIVER.civilian }, ...(s.n > 1 ? [{ ...s, inv: next.idx, n: s.n - 1, none: false }] : []))
+		}
+		case 'riverPounce': {
+			const e = riverJulia(g)
+			if (!e) return
+			e.exhausted = false
+			return foeToward(g, e, civilianLocs(g))
+		}
+		// act 1: one at a time, draw each card beneath the Lair; Julia comes out with a snare on her
+		case 'riverSearch': {
+			const code = r.beneath[s.loc]?.shift()
+			if (!code || isOut(i!)) return
+			if (!isJulia({ code })) return now(g, { k: 'revealEnc', inv: i!.idx, code }, { ...s })
+			notice(g, { kind: 'notice', style: 'card', title: nameOf(code), code, text: card(code).text })
+			spawnEngaged(g, code, i!)
+			riverJulia(g)!.snares = 1
+			say(g, 'Julia Stern bursts out of hiding, into a snare.')
+			return later0(g, [{ ...s }, { k: 'riverAct' }])
+		}
+		case 'riverHelp': {
+			const c = i!.deck.find((x) => x.uid === Number(s.choice))
+			if (c) {
+				i!.deck = i!.deck.filter((x) => x !== c)
+				i!.hand.push(c)
+				say(g, `${i!.name} finds ${nameOf(c.code)}.`)
+			}
+			i!.deck = shuffle(i!.deck, rng(g))
+			return
+		}
+		case 'riverGo':
+			return moveTo(g, i!, s.choice)
+		case 'riverFerry': {
+			const isle = riverAt(g, RIVER.isles[0])!
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: 'Take the boat to Unvisited Isle now?', options: [{ ...cobLoc(isle), id: 'yes' }], then: 'riverFerried', optional: true })
+		}
+		case 'riverFerried':
+			return s.choice === 'yes' ? moveTo(g, i!, riverAt(g, RIVER.isles[0])!.id) : undefined
+		// the warehouse burns, or the alley is cleansed: everyone there moves to a connecting location, then it is gone
+		case 'riverOut':
+			return i && !isOut(i) && i.loc === s.loc ? cobPick(g, i.idx, `Leave ${nameOf(loc(g, s.loc)!.code)}: to where?`, connected(g, s.loc).map((id) => cobLoc(loc(g, id)!)), 'riverGo') : undefined
+		case 'riverFlee':
+			for (const e of g.enemies.filter((e) => e.loc === s.loc)) {
+				const to = foeConnected(g, s.loc)
+				if (isJulia(e)) cobPick(g, leader(g).idx, 'Julia Stern flees: to where?', to.map((id) => cobLoc(loc(g, id)!)), 'cobFoeTo', e.uid)
+				else foeTo(g, e, to[pick(to.length, rng(g))], 'flees to')
+			}
+			return
+		case 'riverGone': {
+			const l = loc(g, s.loc)
+			if (!l) return
+			g.locs = g.locs.filter((x) => x !== l)
+			delete r.beneath[l.id]
+			g.victory.push(l.code)
+			return say(g, `${nameOf(l.code)} is added to the victory display.`)
+		}
+		case 'riverSafe': {
+			const e = enemy(g, s.enemy)
+			if (!e) return
+			g.enemies = g.enemies.filter((x) => x !== e)
+			g.setAside.push(e.code)
+			return say(g, 'The civilian hurries home (set aside, out of play).')
+		}
+		// Burning Daylight by night: a random set-aside Monster
+		case 'riverAmbush': {
+			const m = g.setAside.filter(isMonster)
+			if (!m.length) return
+			const code = m[pick(m.length, rng(g))]
+			take(g.setAside, code)
+			return now(g, { k: 'revealEnc', inv: i!.idx, code })
+		}
+		case 'riverBridge':
+			if (isOut(i!) || !riverAt(g, RIVER.isles[0])) return
+			return now(g, testStep(g, i!, 'a', hardMode(g) ? 4 : 2, 'other', 'Erwin Bridge', { onFail: [{ k: 'damage', inv: i!.idx, dmg: 1, hor: 0, direct: hardMode(g), src: 'Erwin Bridge' }, { k: 'riverFall', inv: i!.idx }] }))
+		case 'riverFall':
+			if (isOut(i!)) return
+			for (const e of g.enemies) if (e.engaged === i!.idx) e.engaged = null
+			say(g, `${i!.name} goes over the rail, and the river carries them to Unvisited Isle.`)
+			return moveTo(g, i!, riverAt(g, RIVER.isles[0])!.id)
+		case 'riverMainAsk': {
+			const from = i!.loc
+			const at = foesNear(g, from, (e) => isMonster(e.code)).filter((e) => foeSteps(g, e.loc!, civilianLocs(g)).length)
+			return cobPick(g, i!.idx, 'Main Street: you must either', [{ id: 'draw', label: 'Draw the top card of the encounter deck' }, ...at.map((e) => ({ ...cobFoe(e), label: `${nameOf(e.code)} moves once toward the nearest Civilian` }))], 'riverMain')
+		}
+		case 'riverMain': {
+			if (s.choice === 'draw') return now(g, { k: 'mythosDraw', inv: i!.idx })
+			const e = enemy(g, Number(s.choice))
+			return e && foeToward(g, e, civilianLocs(g))
+		}
 	}
 }

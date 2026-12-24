@@ -93,6 +93,8 @@ export interface Enemy {
 	site?: string
 	/** clues on the enemy (The Vanishing of Elina Harper: the Suspects) */
 	clues?: number
+	/** River of Blood: resources on Julia Stern, as snares */
+	snares?: number
 	/** a weakness: whose deck it came from (its discard pile when it is defeated) */
 	owner?: number
 }
@@ -151,6 +153,11 @@ export interface SkillTest {
 	parley?: boolean
 	/** a second token revealed by the elder thing during a parley */
 	token2?: string
+	/** Fang of Zburamoarte / Sanguine Song: reveal 2 tokens and resolve both; what each blood token revealed adds */
+	twice?: boolean
+	perBlood?: 'damage' | 'clue'
+	/** Bloodthirst: seal every blood token revealed, not just one on a failure */
+	sealAll?: boolean
 	/** every token revealed during the test, in order (curse and bless tokens chain) */
 	seen?: string[]
 }
@@ -716,11 +723,46 @@ export interface JobState {
 	notes: string[]
 }
 
+/** Children of Blood, every scenario: the blood tokens, attachments, the campaign's keywords. */
+export interface CobState {
+	/** blood tokens sealed on each investigator (by index; 3 at most, 12 in the bag and sealed together) */
+	sealed: number[]
+	/** how many were sealed on an investigator when they left the game (their tokens go back into the bag) */
+	ended: (number | null)[]
+	/** encounter cards attached to an enemy (Unnatural Strength) or a location */
+	attached: { uid: number; code: string; loc?: string; enemy?: number }[]
+	/** limits: 'docks@game', 'water:0@turn', … and what the investigators remember: 'dagger', 'keys', 'permits', 'symbols' */
+	used: string[]
+	/** the campaign log keys known at setup */
+	flags: string[]
+	/** campaign log lines and #flags recorded during the scenario */
+	notes: string[]
+	/** Massive enemies that attacked this enemy phase */
+	massive: number[]
+	/** Civilian enemies defeated */
+	lost: number
+}
+/** River of Blood (Children of Blood, Scenario I): the hunt for Julia Stern. */
+export interface RiverState {
+	/** cards facedown beneath each Lair (by location id), top first: encounter cards, Julia Stern among them */
+	beneath: Record<string, string[]>
+	/** a captain was hired: River Docks is connected to Unvisited Isle */
+	hired: boolean
+	/** damage on the scenario reference card: Julia's again on the last night */
+	wounds: number
+	/** which Julia Stern this difficulty uses */
+	julia: string
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'the_lair_of_dagon' | 'into_the_maelstrom' | 'traces_to_nowhere' | 'one_last_job'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'the_lair_of_dagon' | 'into_the_maelstrom' | 'traces_to_nowhere' | 'one_last_job' | 'river_of_blood'
+	/** Children of Blood: what all its scenarios share */
+	cob?: CobState
+	/** River of Blood (Children of Blood, Scenario I) */
+	river?: RiverState
 	/** Traces to Nowhere (side story) */
 	traces?: TracesState
 	/** One Last Job (The Drowned City, Scenario I) */
@@ -756,7 +798,7 @@ export interface Game {
 	/** The Twisted Hollow */
 	hollow?: HollowState
 	/** missing in games saved before Hemlock Vale: The Innsmouth Conspiracy */
-	campaign?: 'tic' | 'fhv' | 'ttn' | 'tdc'
+	campaign?: 'tic' | 'fhv' | 'ttn' | 'tdc' | 'cob'
 	vale?: ValeState
 	difficulty: Difficulty
 	bag: string[]
@@ -800,6 +842,8 @@ export interface Game {
 		chain?: string[]
 		/** bonus experience the players split among the investigators (Traces to Nowhere: 1 per story asset) */
 		bonusPool?: number
+		/** Children of Blood: the blood tokens the campaign goes on with (in the bag, once the sealed ones are released) */
+		blood?: number
 	}
 	/** temporary effects: "this attack deals +1 damage" etc. */
 	turnFlags: Record<string, number>

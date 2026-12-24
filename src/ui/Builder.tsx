@@ -387,7 +387,7 @@ export function Builder({
 				style={{ position: 'absolute', right: 14, top: 664, width: 300, fontSize: 18 }}
 				onClick={() => (allValid ? onStart() : setModal('errors'))}
 			>
-				{party.campaign === 'tdc' ? 'Begin the Prologue' : 'Start Scenario'}
+				{party.campaign === 'tdc' || party.campaign === 'cob' ? 'Begin the Prologue' : 'Start Scenario'}
 			</button>
 
 			{modal && (

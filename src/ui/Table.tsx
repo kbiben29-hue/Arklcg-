@@ -124,6 +124,10 @@ import {
 	dagonWakesAt,
 	inBag,
 	slumbering,
+	bloodOn,
+	COBC,
+	COB_THREATS,
+	RIVER,
 } from '../engine/engine'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -137,11 +141,14 @@ import { SoundButton, useGameFx, useSoundOn } from './fx'
 import { elinaEarned, truthsApply, truthsPages } from '../engine/truths'
 import { addTrauma, deckCodes, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
+import { BloodEnd, riverHint, RiverMarker, Sealed } from './Blood'
+import { RiverScene } from './RiverScene'
 
 type Act = (it: Intent) => void
+const isJuliaCode = (code: string) => code >= '13024' && code <= '13026'
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | { kind: 'maelstrom' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onBlood?: () => void; onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
 	const [view, setView] = useState(promptInv ?? 0)
@@ -236,8 +243,9 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{isPit(g) && <SeaCave />}
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
 			{g.job && <Gangland g={g} />}
+			{g.river && <RiverScene g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river ? openZoom(RIVER.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -252,7 +260,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onSurvey, onEvening, 
 			{menu && menu !== 'log' && (
 				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
 			)}
-			{g.over && <EndScreen g={g} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} onEpilogue={onEpilogue} />}
+			{g.over && <EndScreen g={g} onBlood={onBlood} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} onEpilogue={onEpilogue} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -442,6 +450,10 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									</span>
 								)}
 							</span>
+						) : g.river ? (
+							<span style={{ fontSize: 13, whiteSpace: 'nowrap' }} title={riverHint(g).title}>
+								{riverHint(g).text}
+							</span>
 						) : g.traces ? (
 							<span style={{ fontSize: 13 }}>
 								{g.act.stage <= 2 ? (
@@ -524,6 +536,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.mael && <MaelMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.job && <JobMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.river && <RiverMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
 			</div>
 			<SoundButton style={{ right: 146, top: 12 }} />
@@ -559,6 +572,7 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 					g.invs.map((i) => (
 						<div key={i.idx} onClick={() => setView(i.idx)} style={{ cursor: 'pointer', opacity: i.idx === me.idx ? 1 : 0.55, position: 'relative' }} title={i.name}>
 							<Art code={i.code} crop={CROP.portrait} style={{ width: 34, height: 38, border: `1.5px solid ${i.idx === g.active ? '#e8cf8f' : '#555'}`, borderRadius: 3 }} />
+							{bloodOn(g, i) > 0 && <div className="sealed-count">{bloodOn(g, i)}</div>}
 							{(i.defeated || i.resigned) && <div style={{ position: 'absolute', inset: 0, background: '#000a', fontSize: 10, display: 'grid', placeItems: 'center' }}>{i.resigned ? 'out' : '✝'}</div>}
 						</div>
 					))}
@@ -566,6 +580,7 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 			<div className="frame v-portrait" style={{ left: 4, top: 64, width: 196, height: 170, padding: 4, display: 'flex', gap: 4 }}>
 				<div {...press} style={{ flex: 1, cursor: 'pointer', position: 'relative' }}>
 					<Art code={me.code} crop={CROP.portrait} style={{ width: '100%', height: '100%', borderRadius: 2 }} />
+					<Sealed g={g} i={me} />
 					{(me.doom ?? 0) > 0 && (
 						<div className="inv-doom" title={`${me.doom} doom on ${me.name}'s investigator card (it counts toward the agenda)`}>
 							◉ {me.doom}
@@ -713,7 +728,7 @@ function nightPick(g: Game): string[] | null {
  * A Light in the Fog: which tunnel to look into, what to flood or drain. */
 function gearPick(g: Game): string[] | null {
 	const p = g.prompt
-	if (!(g.gear || g.light || g.lair || g.mael) || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
+	if (!(g.gear || g.light || g.lair || g.mael || g.cob) || p?.kind !== 'choose' || !p.options.length || !p.options.every((o) => g.locs.some((l) => l.id === o.id))) return null
 	return p.options.map((o) => o.id)
 }
 
@@ -747,7 +762,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	// a big forest is drawn as compact art tiles too, so it still fits and stays tappable
 	// the Vale (its four preludes) is drawn as art tiles too, spaced wider so the residents stand beside each tile
 	const vale = isVale(g)
-	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || !!g.light || !!g.lair || !!g.mael || gear || isPit(g)
+	const tiles = rails || (!!g.hollow && rows > 3) || house || vale || !!g.night || !!g.heath || !!g.elina || !!g.deep || !!g.reef || !!g.traces || !!g.job || !!g.cob || !!g.light || !!g.lair || !!g.mael || gear || isPit(g)
 	const ratio = house ? 0.78 : tiles ? 0.82 : 1.396
 	const fitW = Math.min(house ? 150 : tiles ? 130 : 116, (area.w / cols) * (vale ? 0.62 : 0.78), (area.h / rows) / ratio * 0.86)
 	const W = vertical || gear ? Math.max(fitW, V_MIN_TILE) : fitW
@@ -781,7 +796,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 					!gear &&
 					g.locs.flatMap((l) =>
 						connected(g, l.id)
-							.filter((o) => o > l.id)
+							.filter((o) => o > l.id || (!!g.cob && !connected(g, o).includes(l.id)))
 							// a whole row is connected: draw it as one line, from neighbour to neighbour
 							.filter((o) => { const x = g.locs.find((y) => y.id === o)!; return !g.light || x.y !== l.y || Math.abs(x.x - l.x) < 1.5 })
 							.map((o) => {
@@ -790,6 +805,8 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 								const b = pos(other)
 								// Hemlock House: a secret passage (not next door) glows violet
 								const passage = house && Math.abs(other.x - l.x) + Math.abs(other.y - l.y) > 1
+								// Children of Blood: some ways only lead one way
+								if (g.cob && !connected(g, o).includes(l.id)) return <OneWay key={l.id + o} from={[a.left + W / 2, a.top + H / 2]} to={[b.left + W / 2, b.top + H / 2]} gap={H / 2} />
 								return <line key={l.id + o} x1={a.left + W / 2} y1={a.top + H / 2} x2={b.left + W / 2} y2={b.top + H / 2} stroke={passage ? '#b48cffaa' : '#c9a56055'} strokeWidth={passage ? 4 : 3} strokeDasharray={passage ? '2 7' : '6 6'} />
 							}),
 					)}
@@ -919,6 +936,19 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 				{board}
 			</div>
 		</div>
+	)
+}
+
+/** A connection that only leads one way: an arrow in the gap before the place it leads to. */
+function OneWay({ from: [x1, y1], to: [x2, y2], gap }: { from: [number, number]; to: [number, number]; gap: number }) {
+	const len = Math.hypot(x2 - x1, y2 - y1) || 1
+	const t = Math.max(0.3, 1 - (gap + 7) / len)
+	const [x, y] = [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]
+	return (
+		<g>
+			<line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#c9a56055" strokeWidth={3} strokeDasharray="6 6" />
+			<path d="M -7 -6 L 6 0 L -7 6 Z" fill="#e8cf8f" transform={`translate(${x} ${y}) rotate(${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI})`} />
+		</g>
 	)
 }
 
@@ -1102,7 +1132,7 @@ function LocTile({
 					))}
 				</div>
 			)}
-			{g.heath && beneathCount(g, l.id) > 0 && (
+			{(g.heath || g.river) && beneathCount(g, l.id) > 0 && (
 				<div className="beneath" title={`${beneathCount(g, l.id)} card${beneathCount(g, l.id) > 1 ? 's' : ''} facedown beneath this location`}>
 					<span className="back" />
 					{beneathCount(g, l.id)}
@@ -1325,7 +1355,17 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 					◉{e.doom}
 				</div>
 			)}
-			{(g.heath || g.elina || g.eve || g.job) && isAloof(g, e) && e.engaged == null && (
+			{(e.snares ?? 0) > 0 && (
+				<div className="snare-tag" title={`${e.snares} snare${e.snares === 1 ? '' : 's'}: she can be hurt`}>
+					⛓{e.snares}
+				</div>
+			)}
+			{g.cob?.attached.some((x) => x.enemy === e.uid) && (
+				<div className="strength-tag" title="Unnatural Strength: +1 fight, +1 damage, until it takes damage">
+					✊
+				</div>
+			)}
+			{(g.heath || g.elina || g.eve || g.job || g.cob) && isAloof(g, e) && e.engaged == null && (
 				<div className="aloof-tag" title="Aloof: it does not engage you; engage it first to fight it">
 					aloof
 				</div>
@@ -1986,7 +2026,9 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{e.engaged != null ? ` · engaged with ${g.invs[e.engaged].name}` : ''}
 				{e.exhausted ? ' · exhausted' : ''}
 				{e.doom ? ` · ${e.doom} doom` : ''}
-				{(g.heath || g.elina || g.eve || g.job) && isAloof(g, e) && e.engaged == null ? ' · aloof (engage it to fight it)' : ''}
+				{e.snares != null ? ` · ${e.snares || 'no'} snare${e.snares === 1 ? '' : 's'}${e.snares ? '' : ': damage does nothing'}` : g.river && isJuliaCode(e.code) ? ' · no snare: damage does nothing' : ''}
+				{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === COBC.strength) ? ' · Unnatural Strength (+1 fight, +1 damage)' : ''}
+				{(g.heath || g.elina || g.eve || g.job || g.cob) && isAloof(g, e) && e.engaged == null ? ' · aloof (engage it to fight it)' : ''}
 				{g.job && (e.clues ?? 0) > 0 ? ' · on your side' : ''}
 				{g.job && negotiationsOn(g, e.uid) ? ' · End of Negotiations: parley here and it attacks you' : ''}
 				{g.eve && e.code === EVE.rachel ? ' · defeat her: Resolution 1' : ''}
@@ -1997,7 +2039,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{g.traces?.culprit && e.code === CULPRITS[g.traces.culprit].enemy ? ' · the culprit: bring them back to Arkham (Parley)' : ''}
 			</div>
 		)
-		for (const o of g.elina || g.traces || g.eve || g.job ? parleyOptions(g, me).filter((o) => o.code === `e${e.uid}`) : [])
+		for (const o of g.elina || g.traces || g.eve || g.job || g.cob ? parleyOptions(g, me).filter((o) => o.code === `e${e.uid}`) : [])
 			buttons.push(
 				<button key="parley" className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || !o.ok} onClick={() => go({ t: 'parley', code: o.code })} title={o.why}>
 					{o.label}
@@ -2191,7 +2233,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 							? '➤ Test Agility (3) to discard it (or take 1 direct damage)'
 							: t.code === HOLLOW.spores
 								? '➤ Test Intellect (3) to discard it (or take 1 direct horror)'
-								: t.code === ELINA.look
+								: t.code === ELINA.look || COB_THREATS.includes(t.code)
 									? '➤ Test Willpower (3) to discard it'
 									: ''
 		if (label)
@@ -2346,7 +2388,7 @@ function MenuLayer({
 								{s.bullets?.map((b) => <div key={b}>• {strip(b)}</div>)}
 							</div>
 						))}
-						{!g.vale && (
+						{!g.vale && !g.cob && (
 							<>
 								<div style={{ marginTop: 8 }}>
 									<b>Flood tokens</b>
@@ -3415,7 +3457,8 @@ function LanternGlow({ g, pos, W, H }: { g: Game; pos: (l: Location) => { left: 
 	return <div className="lantern-glow" style={{ left: p.left + W / 2 - r, top: p.top + H / 2 - r, width: r * 2, height: r * 2 }} />
 }
 
-function EndScreen({ g, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+function EndScreen({ g, onBlood, onHome, onNew, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onBlood?: () => void; onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; g: Game; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+	if (g.cob) return <BloodEnd g={g} onHome={onHome} onNew={onNew} onNext={onBlood} onUpgrade={onUpgrade} />
 	if (g.traces) return <TracesEnd g={g} onHome={onHome} onNew={onNew} />
 	if (g.job) return <JobEnd g={g} onHome={onHome} onNew={onNew} onOffer={onOffer} />
 	if (g.elina) return <ElinaEnd g={g} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onDeep={onDeep} />

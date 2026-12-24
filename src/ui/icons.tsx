@@ -38,8 +38,22 @@ export function SkillIcon({ s, size = 22 }: { s: string; size?: number }) {
 
 export function ChaosToken({ t, size = 70 }: { t: string; size?: number }) {
 	const label = t.replaceAll('_', ' ')
+	if (t === 'blood') return <BloodToken size={size} />
 	const icon = CHAOS_ICONS[t]
 	return icon ? <ArkhamIcon name={icon} size={size} label={label} /> : <span>{label}</span>
+}
+
+/** The blood token of Children of Blood: a drop in a dark red ring. */
+export function BloodToken({ size = 70, style }: { size?: number; style?: CSSProperties }) {
+	return (
+		<svg viewBox="0 0 64 64" width={size} height={size} role="img" aria-label="blood" style={{ flex: 'none', verticalAlign: 'middle', filter: 'drop-shadow(0 1px 2px #000a)', ...style }}>
+			<circle cx="32" cy="32" r="31" fill="#1a0a0b" />
+			<circle cx="32" cy="32" r="28.5" fill="#8d1118" stroke="#d6a07a" strokeWidth="1.6" />
+			<circle cx="32" cy="32" r="23.5" fill="#b3141d" stroke="#5c0a10" strokeWidth="2" />
+			<path d="M32 13 C37 23 44 29.500 44 37.500 A12 12 0 0 1 20 37.500 C20 29.500 27 23 32 13 Z" fill="#fff1e6" />
+			<path d="M25.500 37 A7 7 0 0 0 31 44" fill="none" stroke="#b3141d" strokeWidth="2.600" strokeLinecap="round" />
+		</svg>
+	)
 }
 
 export function FloodToken({ full, size = 28 }: { full: boolean; size?: number }) {

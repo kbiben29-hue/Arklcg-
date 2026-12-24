@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CAMPAIGNS, CLASSES, GUIDE, INVESTIGATORS, PCARDS, type CampaignId, type Cls } from '../data/data'
 import type { Difficulty } from '../engine/types'
-import { deckById, deleteDeck, needsReinforcements, type Party, type TdcLog } from '../store'
+import { deckById, deleteDeck, needsReinforcements, type CobLog, type Party, type TdcLog } from '../store'
 import { Art, CROP, openZoom, usePress } from './Card'
 import { ClassIcon } from './icons'
 import { CampaignGuide } from './Drowned'
@@ -36,6 +36,7 @@ export function Home({
 	onBeneath,
 	onUpgrade,
 	drowned,
+	blood,
 }: {
 	canContinue: boolean
 	continueName?: string
@@ -82,11 +83,15 @@ export function Home({
 	onUpgrade?: { xp: number; open: () => void }
 	/** The Drowned City campaign in progress: carry on (Prologue, reinforcements, the log) or read the log */
 	drowned?: { log: TdcLog; onContinue: () => void; onLog: () => void }
+	/** Children of Blood, the same: carry on, read the log, spend experience */
+	blood?: { log: CobLog; onContinue: () => void; onLog: () => void; onUpgrade?: () => void }
 }) {
 	const [guide, setGuide] = useState<'tdc' | 'cob' | null>(null)
-	const [restart, setRestart] = useState(false)
+	const [restart, setRestart] = useState<'tdc' | 'cob' | null>(null)
+	const open: Partial<Record<CampaignId, { step: string; label: string; onContinue: () => void; onLog: () => void; onUpgrade?: () => void }>> = {}
+	if (blood) open.cob = { ...blood, step: blood.log.step, label: needsReinforcements(blood.log).length ? 'Reinforcements' : blood.log.step === 'cob_prologue' ? 'Read the Prologue' : blood.log.step === 'river_of_blood' ? 'River of Blood' : 'Campaign log' }
 	const tdcLog = drowned?.log
-	const tdcLabel = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : tdcLog.step === 'one_last_job' ? 'One Last Job' : tdcLog.step === 'an_offer_you_cant_refuse' ? 'Interlude I' : 'Campaign log'
+	const tdcLabel: string = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : tdcLog.step === 'one_last_job' ? 'One Last Job' : tdcLog.step === 'an_offer_you_cant_refuse' ? 'Interlude I' : 'Campaign log'
 	return (
 		<div className="v-home" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
 			<Art code="07042" crop={CROP.agenda} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', opacity: 0.35 }} />
@@ -223,22 +228,44 @@ export function Home({
 						const c = CAMPAIGNS[id]
 						const first = GUIDE[c.first]
 						return (
-							<div key={id} className="campaign-pick" onClick={() => (c.soon ? setGuide(id === 'cob' ? 'cob' : 'tdc') : id === 'tdc' && drowned ? drowned.onContinue() : onNew(id))} style={{ cursor: 'pointer', width: 214 }}>
+							<div key={id} className="campaign-pick" onClick={() => (c.soon ? setGuide(id === 'cob' ? 'cob' : 'tdc') : id === 'tdc' && drowned ? drowned.onContinue() : open[id] ? open[id].onContinue() : onNew(id))} style={{ cursor: 'pointer', width: 214 }}>
 								<Art code={c.art} crop={id === 'tic' ? CROP.agenda : CROP.location} style={{ width: 214, height: 112, borderRadius: 4, border: '2px solid var(--gold-dim)', boxShadow: '0 4px 16px #000a' }} />
 								<div className="title gold" style={{ fontSize: 18, marginTop: 6, lineHeight: 1.1, whiteSpace: 'nowrap' }}>
 									{c.name}
 								</div>
 								<div className="muted" style={{ fontSize: 14, margin: '2px 0 8px' }}>
-									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : id === 'tdc' && tdcLog ? tdcLog.step === 'campaign_ended' ? 'The campaign is lost' : `Next: ${GUIDE[tdcLog.step]?.name ?? first.name}` : first.header ? `${first.header}: ${first.name}` : first.name}
+									{c.soon ? 'Campaign guide · coming soon' : c.standalone ? 'Side story · a standalone scenario' : id === 'tdc' && tdcLog ? tdcLog.step === 'campaign_ended' ? 'The campaign is lost' : `Next: ${GUIDE[tdcLog.step]?.name ?? first.name}` : open[id] ? `Next: ${GUIDE[open[id].step]?.name ?? first.name}` : first.header ? `${first.header}: ${first.name}` : first.name}
 								</div>
-								<button className={'btn' + (id === 'tdc' && tdcLog ? ' glow' : '')} style={{ width: 206, fontSize: 17 }}>
-									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : id === 'tdc' && tdcLog ? tdcLabel : 'Begin this campaign'}
+								<button className={'btn' + ((id === 'tdc' && tdcLog) || open[id] ? ' glow' : '')} style={{ width: 206, fontSize: 17 }}>
+									{c.soon ? 'Read the guide' : c.standalone ? 'Play this side story' : id === 'tdc' && tdcLog ? tdcLabel : open[id] ? open[id].label : 'Begin this campaign'}
 								</button>
 								{id === 'tic' && onTicSummary && (
 									<div className="v-links" style={{ marginTop: 6, fontSize: 14 }} onClick={(e) => e.stopPropagation()}>
 										<span role="button" className="link" onClick={onTicSummary}>
 											Your last campaign
 										</span>
+									</div>
+								)}
+								{id === 'cob' && (
+									<div className="v-links" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px', justifyContent: 'center', marginTop: 6, fontSize: 14 }} onClick={(e) => e.stopPropagation()}>
+										<span role="button" className="link" onClick={() => setGuide('cob')}>
+											Campaign guide
+										</span>
+										{blood && open.cob!.label !== 'Campaign log' && (
+											<span role="button" className="link" onClick={blood.onLog}>
+												Log
+											</span>
+										)}
+										{blood?.onUpgrade && (
+											<span role="button" className="link" onClick={blood.onUpgrade}>
+												Upgrade decks
+											</span>
+										)}
+										{blood && (
+											<span role="button" className="link" onClick={() => (restart === 'cob' ? (setRestart(null), onNew('cob')) : setRestart('cob'))}>
+												{restart === 'cob' ? 'Tap again: a new campaign' : 'New campaign'}
+											</span>
+										)}
 									</div>
 								)}
 								{id === 'tdc' && (
@@ -252,8 +279,8 @@ export function Home({
 											</span>
 										)}
 										{tdcLog && (
-											<span role="button" className="link" onClick={() => (restart ? (setRestart(false), onNew('tdc')) : setRestart(true))}>
-												{restart ? 'Tap again: a new campaign' : 'New campaign'}
+											<span role="button" className="link" onClick={() => (restart === 'tdc' ? (setRestart(null), onNew('tdc')) : setRestart('tdc'))}>
+												{restart === 'tdc' ? 'Tap again: a new campaign' : 'New campaign'}
 											</span>
 										)}
 									</div>

@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | 'gangland' | 'lighthouse' | 'grotto' | 'order' | 'undertow' | 'dagon' | 'maelstrom' | 'yhanthlei' | 'cataclysm' | 'homeward' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | 'gangland' | 'lighthouse' | 'grotto' | 'order' | 'undertow' | 'dagon' | 'maelstrom' | 'yhanthlei' | 'cataclysm' | 'homeward' | 'waterfront' | 'bloodmoon' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {

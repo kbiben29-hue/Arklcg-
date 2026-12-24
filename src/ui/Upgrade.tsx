@@ -1,11 +1,11 @@
-// Upgrade decks (The Innsmouth Conspiracy): spend experience between scenarios. The deck on one side, what may be bought on
+// Upgrade decks (The Innsmouth Conspiracy, Children of Blood): spend experience between scenarios. The deck on one side, what may be bought on
 // the other, all of it as cards: tap a higher level to upgrade, or tap a card of yours and then the one that replaces it.
 // Nothing is spent until the last button; the result goes straight into the campaign log (`ark.tic`).
 import { useMemo, useState } from 'react'
 import { CLASSES, GUIDE, PCARDS } from '../data/data'
 import { check } from '../data/decks'
 import { changes, isLocked, offers, swap, upgradeCost, upgradeOffers, type Offer } from '../data/upgrade'
-import { loadTicLog, loadTtn, saveTicLog, ticFresh, ticUpgrade, type TicLog } from '../store'
+import { loadTicLog, loadTtn, saveTicLog, ticFresh, ticUpgrade, type DeckLog, type TicLog } from '../store'
 import { Art, CardView, CROP } from './Card'
 import { ClassIcon } from './icons'
 import { useStage } from './Stage'
@@ -18,8 +18,10 @@ function Price({ n, dear }: { n: number; dear?: boolean }) {
 	return <span className={'price' + (dear ? ' dear' : n < 0 ? ' back' : '')}>{n < 0 ? `+${-n}` : n === 0 ? 'free' : `${n} XP`}</span>
 }
 
-export function Upgrade({ onHome, onNext }: { onHome: () => void; onNext: () => void }) {
-	const [log, setLog] = useState<TicLog | null>(loadTicLog)
+const TIC_BOOK = { load: loadTicLog, save: (l: DeckLog) => saveTicLog(l as TicLog) }
+/** book: which campaign's log to read and write (The Innsmouth Conspiracy's unless told otherwise) */
+export function Upgrade({ onHome, onNext, book = TIC_BOOK }: { onHome: () => void; onNext: () => void; book?: { load: () => DeckLog | null; save: (l: DeckLog) => boolean } }) {
+	const [log, setLog] = useState<DeckLog | null>(book.load)
 	const [plan, setPlan] = useState<string[][]>(() => log?.decks ?? [])
 	const [k, setK] = useState(0)
 	/** the card about to leave: a code, 'free' = an empty place in the deck, null = nothing picked */
@@ -75,12 +77,12 @@ export function Upgrade({ onHome, onNext }: { onHome: () => void; onNext: () => 
 		setMore(1)
 	}
 	const pay = () => {
-		const now = loadTicLog()
+		const now = book.load()
 		if (!now) return
 		const next = ticUpgrade(now, plan)
-		if (next === now || !saveTicLog({ ...next, updated: Date.now() })) return setFailed(true)
+		if (next === now || !book.save({ ...next, updated: Date.now() })) return setFailed(true)
 		play('stamp')
-		const saved = loadTicLog()!
+		const saved = book.load()!
 		setLog(saved)
 		setPlan(saved.decks)
 		setOut(null)

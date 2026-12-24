@@ -3816,3 +3816,79 @@ input.search:focus {
 .upgrade.upright .inv .art {
 	flex: none;
 }
+
+/* ---------------------------------------------------------------- Children of Blood */
+/* blood tokens sealed on an investigator: over the portrait, and as a count on the small ones */
+.sealed-blood {
+	position: absolute;
+	left: 3px;
+	bottom: 3px;
+	display: flex;
+	gap: 1px;
+	pointer-events: none;
+}
+.sealed-count {
+	position: absolute;
+	right: -5px;
+	bottom: -5px;
+	min-width: 15px;
+	height: 15px;
+	line-height: 14px;
+	border-radius: 8px;
+	background: #a5141c;
+	border: 1px solid #ffd9c8;
+	color: #fff3ea;
+	font-size: 11px;
+	text-align: center;
+}
+.snare-tag,
+.strength-tag {
+	position: absolute;
+	right: 1px;
+	top: 1px;
+	padding: 0 3px;
+	font-size: 11px;
+	border-radius: 3px;
+	color: #e6f5dc;
+	background: #17311cee;
+	border: 1px solid #8fc48a;
+	pointer-events: none;
+}
+.strength-tag {
+	top: auto;
+	right: 1px;
+	bottom: 1px;
+	background: #3a0f12ee;
+	border-color: #d66;
+}
+.river-marker .face {
+	position: absolute;
+	left: 4px;
+	top: 4px;
+	width: 40px;
+	height: 40px;
+	border-radius: 4px;
+	overflow: hidden;
+	border: 1.5px solid #6b5a4a;
+}
+.river-marker .face.awake {
+	border-color: #e05a4a;
+	box-shadow: 0 0 10px #d02a2a99;
+}
+/* the moon over the Prologue and the intro */
+.cob-moon {
+	position: absolute;
+	right: 13%;
+	top: 7%;
+	width: 120px;
+	height: 120px;
+	border-radius: 50%;
+	pointer-events: none;
+	background: radial-gradient(circle at 38% 34%, #fff8ea, #e9d8bd 55%, #a98f72 100%);
+	box-shadow: 0 0 40px 10px #ffe9c455, 0 0 140px 50px #ffd9a822;
+	opacity: 0.8;
+}
+.cob-moon.red {
+	background: radial-gradient(circle at 38% 34%, #ffd6c2, #c9432f 55%, #6a1512 100%);
+	box-shadow: 0 0 40px 10px #e0442f55, 0 0 160px 60px #b01a1a33;
+}

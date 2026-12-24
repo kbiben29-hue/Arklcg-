@@ -71,12 +71,12 @@ list). One step per chat.
 
 The campaign: Prologue → I River of Blood → II New Horizons → Interlude, Friends in Low Places → III Blood Money → Epilogue.
 
-- [ ] **11a. Blood tokens, the campaign log and the Prologue.** The parts every scenario needs, with tests: the `blood` token (−1, reveal
+- [x] (2026-12-23) **11a. Blood tokens, the campaign log and the Prologue.** The parts every scenario needs, with tests: the `blood` token (−1, reveal
   another; on a failed test one is sealed on you; 3 on an investigator, 12 in all; its picture, shown on the investigator),
   sealing and releasing, the keywords Predator and Doomed, The Blood Blight (13118) in a deck. `ark.cob` (`CobLog`, like
   `ark.tic`): investigators, decks, story assets, experience, trauma, notes, `flags`, `step`, added and removed tokens. The
   Prologue as parchment pages, 5 experience each on Hard and Expert, Upgrade decks, replacement investigators. Drop `soon`.
-- [ ] **11b. River of Blood, rules.** The dawn or dusk map by difficulty, the three Julia Sterns, cards facedown beneath the Lairs, day and night
+- [x] (2026-12-23) **11b. River of Blood, rules.** The dawn or dusk map by difficulty, the three Julia Sterns, cards facedown beneath the Lairs, day and night
   agendas (she hides and heals by day, hunts civilians by night), snares, burning the warehouse and cleansing the alley, the sacrificial
   dagger, every encounter card, all resolutions (spare or kill her, experience for removing a blood token, Detective Reynolds).
 - [ ] **11c. River of Blood, look and sound.** The Waterfront turning from daylight to night and back with the agenda: river water, gulls and

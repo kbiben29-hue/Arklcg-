@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { GUIDE, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
 import { weaknessPool } from '../engine/engine'
-import { loadDecks, loadTicLog, lostIn, needsReinforcements, reinforce, reinforcementXp, saveTicLog, saveValeLog, ticReinforce, type RosterLog, type TicLog } from '../store'
+import { loadDecks, loadTicLog, lostIn, needsReinforcements, reinforce, reinforcementXp, saveTicLog, saveValeLog, ticReinforce, loadCobLog, saveCobLog, type CobLog, type RosterLog, type TicLog } from '../store'
 import { Art, CROP, strip } from './Card'
 import { Portrait, useInvestigators } from './Select'
 
@@ -177,6 +177,17 @@ export function TicReinforce({ onBack, onStart, onEdit }: { onBack: () => void; 
 	return (
 		<div className="tic-reinforce" style={{ position: 'absolute', inset: 0, zIndex: 60, background: 'radial-gradient(120% 100% at 50% 0%, #12211d, #050908)' }}>
 			<Reinforce log={log} onBack={onBack} onStart={onStart} save={saveTicLog} words={TIC_WORDS} replace={ticReinforce} xpOf={() => 0} onEdit={onEdit} />
+		</div>
+	)
+}
+
+/** Children of Blood: the same, by the standard rules (its guide says nothing about it): no trauma, experience or story cards. */
+export function CobReinforce({ onBack, onStart, onEdit }: { onBack: () => void; onStart: () => void; onEdit?: () => void }) {
+	const [log] = useState<CobLog | null>(loadCobLog)
+	if (!log) return null
+	return (
+		<div className="tic-reinforce" style={{ position: 'absolute', inset: 0, zIndex: 60, background: 'radial-gradient(120% 100% at 50% 0%, #2a1012, #080304)' }}>
+			<Reinforce log={log} onBack={onBack} onStart={onStart} save={saveCobLog} words={{ ...TIC_WORDS, story: () => 'The hunt has taken its toll. Choose a new investigator to carry on the case.' }} replace={ticReinforce} xpOf={() => 0} onEdit={onEdit} />
 		</div>
 	)
 }

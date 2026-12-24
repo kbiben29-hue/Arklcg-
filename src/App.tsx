@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Deck } from './data/decks'
 import { apply, isOtherworld, lightBelow, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
-import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTdcLog, loadTicLog, loadValeLog, needsReinforcements, newTdcLog, saveGame, saveParty, saveTdcLog, ticCanUpgrade, ticDecks, ticHasUpgrades, saveTdcPage, type Party, type TdcLog } from './store'
+import { canPlayFate, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTdcLog, loadTicLog, loadValeLog, needsReinforcements, newTdcLog, saveGame, saveParty, saveTdcLog, ticCanUpgrade, ticDecks, ticHasUpgrades, saveTdcPage, loadCobLog, newCobLog, saveCobLog, type CobLog, type DeckLog, type Party, type TdcLog } from './store'
 import { Stage } from './ui/Stage'
 import { ZoomLayer } from './ui/Card'
 import { Home, InvSelect } from './ui/Select'
@@ -13,14 +13,17 @@ import { Beneath, Truths, Syzygy, Table } from './ui/Table'
 import { Evening } from './ui/Evening'
 import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
-import { Reinforce, TicReinforce } from './ui/Reinforce'
+import { CobReinforce, Reinforce, TicReinforce } from './ui/Reinforce'
+import { BloodLog, BloodPrologue } from './ui/Blood'
 import { DrownedLog, DrownedPrologue } from './ui/Drowned'
 import { TicEpilogue } from './ui/Epilogue'
 import { DrownedOffer } from './ui/Offer'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue' | 'upgrade'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue' | 'upgrade' | 'cobPrologue' | 'cobReinforce' | 'cobUpgrade'
+
+const COB_BOOK = { load: loadCobLog, save: (l: DeckLog) => saveCobLog(l as CobLog) }
 
 export default function App() {
 	const saved = loadSaved()
@@ -32,6 +35,7 @@ export default function App() {
 	const [game, setGame] = useState<Game | null>(saved?.game ?? null)
 	const [history, setHistory] = useState<Game[]>(saved?.history ?? [])
 	const [tdcLogOpen, setTdcLogOpen] = useState(false)
+	const [cobLogOpen, setCobLogOpen] = useState(false)
 
 	useEffect(() => {
 		const tap = (e: Event) => {
@@ -69,12 +73,14 @@ export default function App() {
 	const lair = game?.scenario === 'into_the_maelstrom' ? (game.agenda.stage === 3 ? 'cataclysm' : game.act.stage === 1 ? 'maelstrom' : 'yhanthlei') : game?.scenario === 'the_lair_of_dagon' ? (game.act.stage === 1 ? 'order' : game.act.stage === 2 ? 'undertow' : 'dagon') : null
 	const traces = game?.scenario === 'traces_to_nowhere'
 	const job = game?.scenario === 'one_last_job'
+	// Children of Blood: River of Blood by day or by night
+	const blood = game?.scenario === 'river_of_blood' ? (game.agenda.stage % 2 ? 'waterfront' : 'bloodmoon') : null
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'play' || screen === 'intro' ? (traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'upgrade' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, lair, road, traces, beyond, job],
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'cobPrologue' || screen === 'cobReinforce' || screen === 'cobUpgrade' ? 'bloodmoon' : screen === 'play' || screen === 'intro' ? (blood ? blood : traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'upgrade' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
+		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, lair, road, traces, beyond, job, blood],
 	)
 
 	const setParty = (p: Party) => {
@@ -124,6 +130,12 @@ export default function App() {
 			saveTdcLog(newTdcLog(investigators.map((i) => i.code), investigators.map((i) => i.deck), party.difficulty, Date.now()))
 			saveTdcPage(null)
 			setScreen('prologue')
+			return
+		}
+		// Children of Blood: a new log too, and its Prologue
+		if (party.campaign === 'cob') {
+			saveCobLog(newCobLog(investigators.map((i) => i.code), investigators.map((i) => i.deck), party.difficulty, Date.now()))
+			setScreen('cobPrologue')
 			return
 		}
 		const g = newGame({
@@ -438,7 +450,7 @@ export default function App() {
 	const epilogueReady = tic?.step === 'tic_epilogue'
 	/** The Epilogue is closed: back to the title screen, and the finished table is put away. */
 	const endTic = () => {
-		if (game?.campaign !== 'fhv' && game?.campaign !== 'ttn' && game?.campaign !== 'tdc' && game?.over && loadTicLog()?.step === 'campaign_ended') {
+		if (game?.campaign !== 'fhv' && game?.campaign !== 'ttn' && game?.campaign !== 'tdc' && game?.campaign !== 'cob' && game?.over && loadTicLog()?.step === 'campaign_ended') {
 			clearGame()
 			setGame(null)
 			setHistory([])
@@ -507,6 +519,36 @@ export default function App() {
 		setScreen('intro')
 	}
 	const tdcNext = (l: TdcLog) => (needsReinforcements(l).length ? setScreen('tdcReinforce') : l.step === 'tdc_prologue' ? setScreen('prologue') : l.step === 'one_last_job' ? startJob() : l.step === 'an_offer_you_cant_refuse' ? setScreen('offer') : setTdcLogOpen(true))
+	/** Children of Blood: the campaign log, and what comes next. Every scenario starts from the log's own decks. */
+	const cob = loadCobLog()
+	const startBlood = (scenario: 'river_of_blood') => {
+		const l = loadCobLog()
+		if (!l) return
+		if (game?.scenario === scenario && !game.over) return setScreen('play')
+		const decks = ticDecks(l)
+		const g = newGame({
+			investigators: l.investigators.map((code, k) => ({ code, deck: decks[k] })),
+			difficulty: l.difficulty ?? party.difficulty,
+			seed: Math.floor(Math.random() * 2 ** 31),
+			scenario,
+			trauma: l.trauma,
+			removedTokens: l.removed,
+			cob: { flags: l.flags, added: l.added, blood: l.blood },
+		})
+		setGame(g)
+		setHistory([])
+		setScreen('intro')
+	}
+	const cobNext = () => {
+		const l = loadCobLog()
+		if (!l) return setScreen('home')
+		if (needsReinforcements(l).length) return setScreen('cobReinforce')
+		if (l.step === 'cob_prologue') return setScreen('cobPrologue')
+		if (l.step === 'river_of_blood') return startBlood('river_of_blood')
+		setScreen('home')
+		setCobLogOpen(true)
+	}
+	const cobUpgradeReady = ticCanUpgrade(cob, game?.over ? undefined : game?.scenario) && cob.step !== 'cob_prologue' && ticHasUpgrades(cob)
 	const act = (it: Intent) => {
 		if (!game) return
 		try {
@@ -556,6 +598,7 @@ export default function App() {
 				onTicSummary={tic?.step === 'campaign_ended' ? () => setScreen('ticEpilogue') : undefined}
 				onFinalEvening={eveReady && !(game?.scenario === 'the_final_evening' && !game.over) ? openFinalEvening : undefined}
 				onFate={canPlayFate(log) ? openFate : undefined}
+				blood={cob ? { log: cob, onContinue: cobNext, onLog: () => setCobLogOpen(true), onUpgrade: cobUpgradeReady ? () => setScreen('cobUpgrade') : undefined } : undefined}
 				drowned={tdc ? { log: tdc, onContinue: () => tdcNext(tdc), onLog: () => setTdcLogOpen(true) } : undefined}
 				onNew={(campaign) => {
 					setParty({ ...party, campaign })
@@ -591,6 +634,7 @@ export default function App() {
 	else if (screen === 'play' && game)
 		body = (
 			<Table
+				onBlood={cobNext}
 				onOffer={() => (loadTdcLog()?.step === 'an_offer_you_cant_refuse' ? setScreen('offer') : setScreen('home'))}
 				game={game}
 				act={act}
@@ -598,6 +642,7 @@ export default function App() {
 				onHome={() => setScreen('home')}
 				onNew={() => {
 					// a scenario of the Innsmouth campaign still in play: the same one again, not a new campaign
+					if (game.campaign === 'cob' && game.over && cob?.step === game.scenario) return cobNext()
 					if (tic && game.over && game.scenario !== 'the_pit_of_despair' && tic.step === game.scenario) return ticNext()
 					clearGame()
 					setGame(null)
@@ -619,9 +664,12 @@ export default function App() {
 				onLair={startLair}
 				onTruths={() => setScreen('truths')}
 				onEpilogue={() => setScreen('ticEpilogue')}
-				onUpgrade={openUpgrade}
+				onUpgrade={game.campaign === 'cob' ? () => setScreen('cobUpgrade') : openUpgrade}
 			/>
 		)
+	else if (screen === 'cobPrologue' && cob) body = <BloodPrologue log={cob} onHome={() => setScreen('home')} onNext={cobNext} onUpgrade={() => setScreen('cobUpgrade')} />
+	else if (screen === 'cobReinforce') body = <CobReinforce onBack={() => setScreen('home')} onStart={cobNext} onEdit={() => setScreen('cobUpgrade')} />
+	else if (screen === 'cobUpgrade') body = <Upgrade book={COB_BOOK} onHome={() => setScreen('home')} onNext={cobNext} />
 	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} onEdit={openUpgrade} />
 	else if (screen === 'upgrade') body = <Upgrade onHome={() => setScreen('home')} onNext={ticNext} />
 	else if (screen === 'evening') body = <Evening onHome={() => setScreen('home')} onHollow={startHollow} />
@@ -662,6 +710,7 @@ export default function App() {
 			{body}
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			{tdcLogOpen && tdc && <DrownedLog log={tdc} onClose={() => setTdcLogOpen(false)} />}
+			{cobLogOpen && cob && <BloodLog log={cob} onClose={() => setCobLogOpen(false)} />}
 			<ZoomLayer />
 			{pendingDelete && (
 				<div className="overlay" style={{ zIndex: 100 }} onClick={() => setPendingDelete(null)}>

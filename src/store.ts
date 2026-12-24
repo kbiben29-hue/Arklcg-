@@ -5,7 +5,7 @@ import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
 import type { Difficulty, Game, Investigator } from './engine/types'
-import { GUIDE, INVESTIGATORS, PCARDS, TIC_STORY, requirements } from './data/data'
+import { COB, COB_STORY, GUIDE, INVESTIGATORS, PCARDS, TIC_STORY, requirements } from './data/data'
 import { upgradeCost, upgradeErrors } from './data/upgrade'
 import { settleHideouts, settleReef } from './engine/engine'
 
@@ -250,7 +250,7 @@ export function reinforce<L extends RosterLog>(log: L, k: number, code: string, 
 /** An investigator's whole deck after a scenario, without the story assets (the log keeps those apart): the deck they came
  * with, wherever its cards ended up. A game saved before `start` existed is gathered from the table. */
 export const deckCodes = (i: Investigator) =>
-	(i.start ?? [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code)).filter((c) => !!PCARDS[c] && !TIC_STORY.includes(c))
+	(i.start ?? [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code)).filter((c) => !!PCARDS[c] && !TIC_STORY.includes(c) && !COB_STORY.includes(c))
 /** The Innsmouth Conspiracy campaign log so far, carried from scenario to scenario. */
 export interface TicLog {
 	updated: number
@@ -368,6 +368,9 @@ export function maelApply(log: TicLog, g: Game, decks: string[][]): TicLog {
 export function ticSettle(l: TicLog): TicLog {
 	// saved before The Pit's experience was free to spend at Elina Harper's setup
 	if (l.step === 'the_vanishing_of_elina_harper' && l.xp.some(Boolean)) l = { ...l, spendable: l.xp.map((x, k) => x + (l.spendable?.[k] ?? 0)), xp: l.xp.map(() => 0) }
+	return settleLost(l)
+}
+function settleLost<L extends { investigators: string[]; trauma: { physical: number; mental: number }[]; flags: string[] }>(l: L): L {
 	const lost = l.investigators.flatMap((code, k) => {
 		const t = l.trauma?.[k]
 		const c = PCARDS[code]
@@ -379,7 +382,7 @@ export function ticSettle(l: TicLog): TicLog {
 }
 /** An Innsmouth replacement, by the standard campaign rules: a new deck, no trauma, no experience, and none of the
  * story assets the old investigator had earned. Memories, tokens and the campaign's flags stay. */
-export function ticReinforce(log: TicLog, k: number, code: string, deck: string[]): TicLog {
+export function ticReinforce<L extends DeckLog>(log: L, k: number, code: string, deck: string[]): L {
 	const next = reinforce(log, k, code, deck)
 	const n = log.investigators.length
 	const zero = (a?: number[]) => Array.from({ length: n }, (_, m) => (m === k ? 0 : (a?.[m] ?? 0)))
@@ -392,26 +395,28 @@ export function ticReinforce(log: TicLog, k: number, code: string, deck: string[
 		flags: [...next.flags, `newdeck:${code}:${ticScenario(log.step)}`],
 	}
 }
+/** What upgrading decks and replacing investigators read and write: The Innsmouth Conspiracy's log, or Children of Blood's. */
+export type DeckLog = Pick<TicLog, 'updated' | 'investigators' | 'decks' | 'xp' | 'trauma' | 'notes' | 'flags' | 'step' | 'story' | 'spendable'>
 /** The scenario a step of the campaign leads to: an interlude's is the one after it. */
-export const ticScenario = (step: string) => ({ the_syzygy: 'in_too_deep', beneath_the_waves: 'horror_in_high_gear', hidden_truths: 'into_the_maelstrom' })[step] ?? step
+export const ticScenario = (step: string) => ({ friends_in_low_places: 'blood_money', cob_prologue: 'river_of_blood', the_syzygy: 'in_too_deep', beneath_the_waves: 'horror_in_high_gear', hidden_truths: 'into_the_maelstrom' })[step] ?? step
 /** A replacement who hasn't played a scenario yet: their deck may still be changed for free (level 0 cards). */
-export const ticFresh = (log: TicLog, k: number) => log.flags.includes(`newdeck:${log.investigators[k]}:${ticScenario(log.step)}`)
+export const ticFresh = (log: DeckLog, k: number) => log.flags.includes(`newdeck:${log.investigators[k]}:${ticScenario(log.step)}`)
 /** Whether decks may be upgraded now. Not while the next scenario is on the table (or its result isn't recorded yet): its
  * end screen puts the decks it was played with back into the log. */
-export const ticCanUpgrade = (log: TicLog | null, onTable?: string): log is TicLog =>
+export const ticCanUpgrade = <L extends DeckLog>(log: L | null, onTable?: string): log is L =>
 	!!log && log.step !== 'campaign_ended' && log.step !== 'tic_epilogue' && log.step !== onTable && !needsReinforcements(log).length
 /** Is there anything to do on the "Upgrade decks" screen? */
-export const ticHasUpgrades = (log: TicLog) => log.investigators.some((_, k) => (log.spendable?.[k] ?? 0) > 0 || ticFresh(log, k))
+export const ticHasUpgrades = (log: DeckLog) => log.investigators.some((_, k) => (log.spendable?.[k] ?? 0) > 0 || ticFresh(log, k))
 /** Upgraded decks, one per investigator, paid with their spendable experience. All or nothing: if one of them costs too
  * much or isn't legal, the log stays as it was. */
-export function ticUpgrade(log: TicLog, decks: string[][]): TicLog {
+export function ticUpgrade<L extends DeckLog>(log: L, decks: string[][]): L {
 	const cost = log.investigators.map((code, k) => upgradeCost(PCARDS[code], log.decks[k], decks[k], { fresh: ticFresh(log, k) }))
 	const ok = log.investigators.every((code, k) => cost[k] <= (log.spendable?.[k] ?? 0) && !upgradeErrors(PCARDS[code], log.decks[k], decks[k], { fresh: ticFresh(log, k) }).length)
 	if (!ok) return log
 	return { ...log, decks: decks.map((d) => [...d]), spendable: log.investigators.map((_, k) => (log.spendable?.[k] ?? 0) - cost[k]) }
 }
 /** The decks the next scenario is played with: the log's own, plus the story assets the campaign added. */
-export const ticDecks = (log: TicLog) =>
+export const ticDecks = (log: DeckLog) =>
 	log.investigators.map((_, k) => [...log.decks[k].filter((c) => !(log.story?.[k] ?? []).includes(c)), ...(log.story?.[k] ?? [])])
 /** Logs saved before weakness enemies stopped going missing: put back an investigator's own cards, take out someone else's
  * weakness, and find the lost basic weakness in the deck they were built with. */
@@ -626,3 +631,87 @@ export const clearTdcLog = () => write('ark.tdc', null)
 export type TdcPage = { key: number; page: number; tasks?: (TdcTask | null)[]; choice?: 'accept' | 'refuse' | null }
 export const loadTdcPage = (): TdcPage | null => read('ark.tdcpage', null)
 export const saveTdcPage = (v: TdcPage | null) => write('ark.tdcpage', v)
+
+// ---------------------------------------------------------------- Children of Blood: the campaign log
+/** The Children of Blood campaign log so far, carried from scenario to scenario (`ark.cob`). */
+export interface CobLog extends DeckLog {
+	difficulty?: Difficulty
+	/** experience free to spend (the guide offers it after every scenario but New Horizons, whose waits in `xp`) */
+	spendable: number[]
+	/** story assets and The Blood Blight, by investigator: part of every deck, kept apart from it */
+	story: string[][]
+	/** tokens added to and removed from the bag for the rest of the campaign (not the blood tokens) */
+	added: string[]
+	removed: string[]
+	/** every blood token of the campaign (12 at most) */
+	blood: number
+}
+export function newCobLog(investigators: string[], decks: string[][], difficulty: Difficulty, updated: number): CobLog {
+	const each = <T,>(v: () => T) => investigators.map(v)
+	return {
+		updated,
+		investigators,
+		difficulty,
+		decks,
+		xp: each(() => 0),
+		spendable: each(() => 0),
+		trauma: each(() => ({ physical: 0, mental: 0 })),
+		notes: [],
+		flags: [],
+		step: 'cob_prologue',
+		story: each(() => []),
+		added: [],
+		removed: [],
+		blood: COB.bags[difficulty].filter((t) => t === 'blood').length,
+	}
+}
+const hardLog = (l: { difficulty?: Difficulty }) => l.difficulty === 'hard' || l.difficulty === 'expert'
+/** The Prologue has been read: 5 experience each on Hard and Expert, and on to Scenario I. Reading it again changes nothing. */
+export function cobPrologueDone(l: CobLog, updated: number): CobLog {
+	if (l.flags.includes('cob_prologue')) return l
+	return { ...l, flags: [...l.flags, 'cob_prologue'], step: 'river_of_blood', spendable: l.spendable.map((x) => x + (hardLog(l) ? 5 : 0)), updated }
+}
+/** What the guide hands out at the end of a scenario: who may carry it, and what the investigators had to find for it. */
+export const COB_REWARDS: Record<string, { code: string; flag?: string }[]> = {
+	river_of_blood: [{ code: '13029' }, { code: '13030', flag: 'found_a_sacrificial_dagger' }],
+}
+export const cobRewards = (g: Game) => (COB_REWARDS[g.scenario] ?? []).filter((r) => !r.flag || g.over?.log?.includes('#' + r.flag)).map((r) => r.code)
+/** These resolutions let the group spend 2 experience per investigator to take a blood token out of the bag. */
+export const cobMayPay = (g: Game) => ((g.scenario === 'river_of_blood' && g.over?.resolution === 'R1')) && (g.over?.blood ?? 0) > 0
+const COB_NEXT: Record<string, string> = { river_of_blood: 'new_horizons' }
+/** A scenario is over: experience, trauma, notes, the blood tokens, who carries what. `pay`: experience each investigator
+ * gives up to remove a blood token (null: they don't). Recording the same game twice changes nothing. */
+export function cobApply(l: CobLog, g: Game, decks: string[][], o: { bearers: Record<string, number>; pay: number[] | null }, updated: number): CobLog {
+	const mark = `${g.scenario}:${g.seed}`
+	if (l.flags.includes(mark)) return l
+	const n = l.investigators.length
+	const lines = g.over?.log ?? []
+	const story = l.story.map((s) => [...s])
+	for (const [code, k] of Object.entries(o.bearers)) if (story[k] && !story.some((s) => s.includes(code))) story[k].push(code)
+	for (const a of g.over?.adds ?? []) if (!story[a.inv].includes(a.code)) story[a.inv].push(a.code)
+	const names = Object.entries(o.bearers).map(([code, k]) => `${PCARDS[l.investigators[k]]?.name} carries ${PCARDS[code]?.name}.`)
+	return cobSettle({
+		...l,
+		decks,
+		spendable: l.investigators.map((_, k) => l.spendable[k] + l.xp[k] + (g.over?.xp ?? 0) - (o.pay?.[k] ?? 0)),
+		xp: l.xp.map(() => 0),
+		trauma: addTrauma({ trauma: l.trauma } as never, n, g.over?.trauma ?? {}),
+		notes: [...l.notes, ...lines.filter((x) => !x.startsWith('#')), ...names, ...(o.pay ? ['A blood token was taken out of the chaos bag, for experience.'] : [])],
+		flags: [...new Set([...l.flags, ...lines.filter((x) => x.startsWith('#')).map((x) => x.slice(1)), g.scenario, mark])],
+		blood: Math.max(0, (g.over?.blood ?? l.blood) - (o.pay ? 1 : 0)),
+		story,
+		step: COB_NEXT[g.scenario] ?? l.step,
+		updated,
+	})
+}
+/** Fill in anything missing, and flag whoever trauma has killed or driven insane (a replacement comes first). */
+export function cobSettle(l: Partial<CobLog> & { investigators: string[] }): CobLog {
+	const d = newCobLog(l.investigators, l.investigators.map(() => []), l.difficulty ?? 'standard', l.updated ?? 0)
+	const fit = <T,>(a: T[] | undefined, b: T[]) => b.map((x, k) => a?.[k] ?? x)
+	return settleLost({ ...d, ...l, decks: fit(l.decks, d.decks), xp: fit(l.xp, d.xp), spendable: fit(l.spendable, d.spendable), trauma: fit(l.trauma, d.trauma), story: fit(l.story, d.story) } as CobLog)
+}
+export const loadCobLog = (): CobLog | null => {
+	const l = read<(Partial<CobLog> & { investigators: string[] }) | null>('ark.cob', null)
+	return l?.investigators ? cobSettle(l) : null
+}
+export const saveCobLog = (l: CobLog) => write('ark.cob', cobSettle(l))

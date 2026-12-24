@@ -184,6 +184,16 @@ for (const code of TDC_STORY) {
 	if (!e || PCARDS[code]) continue
 	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'tdcc', qty: 1, cost: null, traits: e.traits, text: e.text, permanent: 1, hidden: 1, story: 'deck' }
 }
+/** Children of Blood story assets (Detective Reynolds, the Fang of Zburamoarte, Sanguine Song, the Forged Permit, Charlie
+ * Kane) and The Blood Blight, a permanent weakness the campaign adds to decks. Never in the deckbuilding pool. */
+export const BLOOD_BLIGHT = '13118'
+export const COB_STORY = ['13029', '13030', '13066', '13067', '13105', BLOOD_BLIGHT]
+for (const code of COB_STORY) {
+	const e = CB.cards[code]
+	if (!e || PCARDS[code]) continue
+	const blight = code === BLOOD_BLIGHT
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: blight ? 'treachery' : 'asset', cls: 'neutral', pack: 'cob', qty: 1, cost: e.cost ?? null, slot: e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: e.hp ? 1 : undefined, hidden: 1, story: 'deck', ...(blight ? { permanent: 1, subtype: 'weakness' } : {}) } as PCard
+}
 export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios, ...TT.scenarios, ...TD.scenarios, ...CB.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules
@@ -406,6 +416,17 @@ export function scenarioRules(scenario: string): Story[] {
 			{ title: 'Tillinghast Esoterica', text: '➤ The investigators there spend 1 clue per investigator, as a group (once per game): the investigators discovered an alien language. It is recorded in your campaign log, and after the scenario you translate your first glyph.' },
 			{ title: 'Alert', text: (TD.rules['$alert_rule'] as Story | undefined)?.text },
 		] as Story[]).filter((x) => !!x?.text)
+	if (scenario === 'river_of_blood')
+		return ([
+			CB.rules['$blood_tokens_rule'] && { title: 'Blood Tokens', text: '−1, and reveal another token. If the test fails, 1 blood token revealed during it is sealed on you: out of the bag, on your investigator. No more than 3 on one investigator, or 12 in all. The marker next to the act counts those in the bag.' },
+			{ title: 'Julia Stern', text: 'She lies facedown beneath one of the three Lairs (Waterfront Warehouse, Back Alley, Unvisited Isle), among encounter cards. Act 1: at a Lair, ➤ spend 2 clues as a group to draw every card beneath it; Julia comes out with a snare on her. Act 2: ➤ at her location, spend 1 clue per investigator as a group for another snare. Each time she would take damage a snare comes off; without one the damage is 0. If she leaves play undefeated, act 1 begins again.' },
+			{ title: 'Day and Night', text: 'Agendas 1 and 3 are days: when the enemy phase ends Julia hides again beneath the Lair she is at (her damage is gone), or moves toward the nearest one. At dusk everything beneath the Lairs is turned up, and with 2 or more cards there a blood token goes into the bag. Agendas 2 and 4 are nights: she stays out, and hunts the nearest Civilian. At the dawn after the first night she heals and hides; half that damage comes back on the last night. The third dawn is Resolution 3.' },
+			{ title: 'Civilians', text: 'Waterfront Civilians are Aloof and Doomed: when one is defeated, 1 doom goes on the agenda, and it may advance. ➤ Parley: test Willpower (2) to send one home, set aside until the next dusk or dawn.' },
+			{ title: 'Predator', text: 'After hunters move and before enemies attack, each ready, unengaged enemy with Predator deals 1 damage to a non-Elite enemy at its location with a lower fight value (the one with the least health left).' },
+			F.rules['$elusive_rule'],
+			F.rules['$patrol_rule'],
+			{ title: 'Location Placement', text: 'Locations connect by the symbols on their cards; the lines on the map show them. Water Street, Garrison Street and the Waterfront Warehouse connect to each other, and so do River Docks, Main Street and the Back Alley; Erwin Bridge joins the four streets. An arrow is a way that leads only one way: from Unvisited Isle back to River Docks. To reach the Isle, hire a captain at River Docks — or fall off the bridge. Until the Isle is revealed, enemies pass between it and River Docks.' },
+		] as Story[]).filter((x) => !!x?.text)
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }
 
@@ -416,7 +437,7 @@ export const CAMPAIGNS: Record<CampaignId, { name: string; first: string; art: s
 	ttn: { name: 'Traces to Nowhere', first: 'traces_to_nowhere', art: '73008', standalone: true },
 	/** soon: the home screen opens the campaign guide instead of starting a game */
 	tdc: { name: 'The Drowned City', first: 'tdc_prologue', art: '11509' },
-	cob: { name: 'Children of Blood', first: 'cob_prologue', art: '13016', soon: true },
+	cob: { name: 'Children of Blood', first: 'cob_prologue', art: '13016' },
 }
 
 export const INVESTIGATORS = PLAYER.filter((c) => c.type === 'investigator' && !c.hidden)
