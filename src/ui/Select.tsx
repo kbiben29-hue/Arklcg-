@@ -89,7 +89,7 @@ export function Home({
 	const [guide, setGuide] = useState<'tdc' | 'cob' | null>(null)
 	const [restart, setRestart] = useState<'tdc' | 'cob' | null>(null)
 	const open: Partial<Record<CampaignId, { step: string; label: string; onContinue: () => void; onLog: () => void; onUpgrade?: () => void }>> = {}
-	if (blood) open.cob = { ...blood, step: blood.log.step, label: !cobEnded(blood.log) && needsReinforcements(blood.log).length ? 'Reinforcements' : blood.log.step === 'cob_prologue' ? 'Read the Prologue' : blood.log.step === 'river_of_blood' ? 'River of Blood' : blood.log.step === 'new_horizons' ? 'New Horizons' : blood.log.step === 'friends_in_low_places' ? 'Friends in Low Places' : blood.log.step === 'blood_money' ? 'Blood Money' : 'Campaign log' }
+	if (blood) open.cob = { ...blood, step: blood.log.step, label: !cobEnded(blood.log) && needsReinforcements(blood.log).length ? 'Reinforcements' : blood.log.step === 'cob_prologue' ? 'Read the Prologue' : blood.log.step === 'river_of_blood' ? 'River of Blood' : blood.log.step === 'new_horizons' ? 'New Horizons' : blood.log.step === 'friends_in_low_places' ? 'Friends in Low Places' : blood.log.step === 'blood_money' ? 'Blood Money' : blood.log.flags.includes('cob_epilogue') ? 'How it ended' : 'Read the Epilogue' }
 	const tdcLog = drowned?.log
 	const tdcLabel: string = !tdcLog ? '' : needsReinforcements(tdcLog).length ? 'Reinforcements' : tdcLog.step === 'tdc_prologue' ? 'Continue the Prologue' : tdcLog.step === 'one_last_job' ? 'One Last Job' : tdcLog.step === 'an_offer_you_cant_refuse' ? 'Interlude I' : 'Campaign log'
 	return (

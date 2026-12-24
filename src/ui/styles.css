@@ -4680,3 +4680,262 @@ input.search:focus {
 		animation-name: fxdread;
 	}
 }
+
+/* ---------------------------------------------------------------- Blood Money: the penthouse, the party, and after */
+.party-scene {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	--floor: 25%;
+}
+.party-scene > * {
+	position: absolute;
+}
+.party-scene .wall {
+	inset: 0;
+	background: linear-gradient(#0007, transparent 30%), repeating-linear-gradient(90deg, #0000 0 78px, #d8a84a1c 78px 80px, #0000 80px 84px, #d8a84a1c 84px 86px), linear-gradient(#4a2028, #3a1a20 60%, #241014);
+}
+.party-scene.over .wall {
+	background: linear-gradient(#000a, transparent 40%), repeating-linear-gradient(90deg, #0000 0 78px, #c0302a14 78px 80px), linear-gradient(#22090d, #180608);
+}
+.party-scene .windows {
+	left: 8%;
+	right: 8%;
+	top: 10%;
+	bottom: calc(var(--floor) + 8%);
+	overflow: hidden;
+	border: 5px solid #7a5a2c;
+	border-radius: 90px 90px 0 0;
+	background: linear-gradient(#0c1630, #243050 80%, #4a4454);
+}
+.party-scene.over .windows {
+	border-color: #3c2a18;
+	background: linear-gradient(#1c0408, #4c0c12 80%, #7a1c18);
+}
+.party-scene .windows > * {
+	position: absolute;
+}
+.party-scene .moon {
+	right: 17%;
+	top: 12%;
+	width: 92px;
+	height: 92px;
+	border-radius: 50%;
+	background: radial-gradient(circle at 38% 34%, #fff8ea, #e9d8bd 55%, #a98f72);
+	box-shadow: 0 0 50px 12px #ffe9c444;
+}
+.party-scene.over .moon {
+	background: radial-gradient(circle at 38% 34%, #ffcab4, #cf3a28 55%, #6a1512);
+	box-shadow: 0 0 70px 26px #e0302a77;
+	transform: scale(1.35);
+	animation: moonrise 5s ease-out;
+}
+@keyframes moonrise {
+	from { transform: scale(1); opacity: 0.2; }
+}
+.party-scene .windows svg {
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.party-scene .city {
+	fill: #0a0e1a;
+}
+.party-scene .lit {
+	fill: #ffd890;
+}
+.party-scene.over .city {
+	fill: #140205;
+}
+.party-scene.over .lit {
+	fill: #8a2018;
+}
+.party-scene .mullions {
+	inset: 0;
+	background: repeating-linear-gradient(90deg, #0000 0 calc(20% - 6px), #5c4220 calc(20% - 6px) 20%), linear-gradient(#0000 38%, #5c4220 38% 39.5%, #0000 39.5%);
+}
+.party-scene.over .mullions {
+	filter: brightness(0.4);
+}
+.party-scene .ground {
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: calc(var(--floor) + 4%);
+	background: linear-gradient(#0000, #0009), repeating-linear-gradient(90deg, #7a4a24 0 58px, #6a3e1e 58px 116px);
+	border-top: 6px solid #8a642c;
+}
+.party-scene.over .ground {
+	border-top-color: #3a2414;
+	background: linear-gradient(#0003, #000b), repeating-linear-gradient(90deg, #3c1a14 0 58px, #32140f 58px 116px);
+}
+.party-scene .pool-light {
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 60%;
+	background: radial-gradient(50% 60% at 50% 74%, #ffd07a3a, transparent);
+	animation: glow-breathe 7s ease-in-out infinite;
+}
+@keyframes glow-breathe {
+	50% { opacity: 0.7; }
+}
+.party-scene .chandelier {
+	top: -10px;
+	width: 180px;
+	transform-origin: 50% 0;
+	animation: chandelier 9s ease-in-out infinite;
+}
+.party-scene .c0 { left: 14%; }
+.party-scene .c1 { left: calc(50% - 90px); }
+.party-scene .c2 { right: 14%; }
+@keyframes chandelier {
+	0%, 100% { transform: rotate(-0.8deg); }
+	50% { transform: rotate(0.8deg); }
+}
+.party-scene .brass {
+	fill: #b08a3e;
+}
+.party-scene .crystal {
+	fill: none;
+	stroke: #ffeec0;
+	stroke-width: 4;
+	stroke-dasharray: 2 7;
+	stroke-linecap: round;
+}
+.party-scene .flame {
+	fill: #fff0c0;
+	stroke: #ffc85a66;
+	stroke-width: 9;
+}
+.party-scene.over .chandelier {
+	animation-duration: 5s;
+}
+.party-scene.over .c0 {
+	rotate: 13deg;
+}
+.party-scene.over .brass {
+	fill: #2e1c12;
+}
+.party-scene.over .crystal {
+	stroke: #a03a30;
+	opacity: 0.6;
+}
+.party-scene.over .flame {
+	fill: #3a1410;
+	stroke: none;
+}
+.party-scene .band {
+	left: 1.5%;
+	bottom: 20%;
+	height: 34%;
+	fill: #160a0c;
+}
+.party-scene .plays {
+	transform-box: fill-box;
+	transform-origin: 50% 100%;
+	animation: swing 1.04s ease-in-out infinite alternate;
+}
+.party-scene .p2 {
+	animation-delay: -0.5s;
+}
+@keyframes swing {
+	from { transform: rotate(-2deg); }
+	to { transform: rotate(2.4deg); }
+}
+.party-scene .guest {
+	bottom: 18%;
+	height: calc(32% * var(--h));
+	fill: #1a0c10;
+	transform-origin: 50% 100%;
+	animation: mingle 5.4s ease-in-out infinite;
+}
+.party-scene .gown {
+	fill: #2c0f18;
+}
+.party-scene .guest .glass {
+	fill: #ffdf9a;
+	opacity: 0.8;
+}
+@keyframes mingle {
+	0%, 100% { transform: translateX(-5px) rotate(-0.8deg); }
+	50% { transform: translateX(6px) rotate(1deg); }
+}
+.party-scene .thing {
+	bottom: 17%;
+	height: calc(25% * var(--h));
+	fill: #0a0203;
+	scale: var(--f) 1;
+	transform-origin: 50% 100%;
+	animation: lurch 6.6s ease-in-out infinite;
+}
+@keyframes lurch {
+	0%, 100% { transform: translateX(0); }
+	38% { transform: translateX(16px) rotate(2deg); }
+	46% { transform: translateX(22px) rotate(-3deg) scaleY(0.94); }
+	54% { transform: translateX(18px) rotate(1deg); }
+}
+.party-scene .eye {
+	fill: #ff4030;
+	stroke: #ff302066;
+	stroke-width: 6;
+}
+.party-scene .blood-pool {
+	left: 22%;
+	width: 56%;
+	bottom: 3%;
+	height: 17%;
+	background: radial-gradient(50% 50% at 42% 50%, #8a0c14cc, #6a080e99 60%, transparent 72%), radial-gradient(30% 34% at 82% 60%, #8a0c14aa, transparent 90%);
+}
+.party-scene .curtain {
+	top: 8%;
+	bottom: 27%;
+	width: 11%;
+	background: repeating-linear-gradient(90deg, #4a0c14 0 14px, #2c060c 14px 30px);
+	opacity: 0.85;
+	transform-origin: 50% 0;
+	animation: curtain 6s ease-in-out infinite;
+}
+.party-scene .curtain.l { left: 5%; }
+.party-scene .curtain.r {
+	right: 5%;
+	animation-delay: -3s;
+}
+@keyframes curtain {
+	0%, 100% { transform: skewX(-1deg); }
+	50% { transform: skewX(6deg) scaleX(1.1); }
+}
+.party-scene .hush {
+	inset: 0;
+	background: radial-gradient(64% 54% at 54% 42%, #080406b8, #0804066e 60%, transparent 100%), linear-gradient(#0406088c, transparent 14%, transparent 66%, #0406088c);
+}
+.party-scene.intro .hush,
+.party-scene.intro .wall,
+.party-scene.intro .windows,
+.party-scene.intro .ground {
+	display: none;
+}
+/* the scenario's name hangs there */
+.party-scene.intro .c1 {
+	display: none;
+}
+.fx.bloodrise {
+	background: radial-gradient(ellipse at 50% 30%, #d0202a90, transparent 55%, #30040880 100%);
+	animation-name: fxdread;
+}
+.cob-epilogue.dawn .cob-moon {
+	opacity: 0.12;
+}
+.cob-sunrise {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: radial-gradient(60% 55% at 78% 58%, #ffd08a88, #ff9a5a44 45%, transparent 75%), linear-gradient(transparent 20%, #ffb07a33 62%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+	.party-scene *,
+	.party-scene {
+		animation: none !important;
+	}
+}

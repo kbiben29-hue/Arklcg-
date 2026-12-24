@@ -704,3 +704,43 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 	bottom: 27%;
 	height: 10%;
 }
+
+/* ---------- Blood Money: the windows stand behind the map, the guests between the map and your cards ---------- */
+.vertical .party-scene {
+	--floor: 40%;
+}
+.vertical .party-scene .windows {
+	top: 15%;
+	bottom: 44%;
+	border-radius: 60px 60px 0 0;
+}
+.vertical .party-scene .chandelier {
+	width: 130px;
+	top: 12%;
+}
+.vertical .party-scene .c0 { left: 4%; }
+.vertical .party-scene .c1 { left: calc(50% - 65px); }
+.vertical .party-scene .c2 { right: 4%; }
+.vertical .party-scene .band {
+	left: -8%;
+	bottom: 34%;
+	height: 13%;
+}
+.vertical .party-scene .guest {
+	bottom: 33%;
+	height: calc(14% * var(--h));
+}
+.vertical .party-scene .thing {
+	bottom: 32%;
+	height: calc(12% * var(--h));
+}
+.vertical .party-scene .blood-pool {
+	bottom: 28%;
+	height: 8%;
+}
+.vertical .party-scene .curtain {
+	bottom: 42%;
+}
+.vertical .party-scene.intro .chandelier {
+	top: -6px;
+}

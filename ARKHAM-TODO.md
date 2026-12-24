@@ -88,7 +88,7 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
 - [x] (2026-12-23) **11f. Friends in Low Places and Blood Money, rules.** The interlude as story pages (Charlie Kane's choice; what 12 blood tokens
   do). The party: talking to the guests (Codex A by chaos token, tokens sealed on enemies) and Priscilla Thomas (Codex B), Howard Wilkes
   and Julia Stern by difficulty and by the log, civilians and cultists turning, the balcony, every encounter card, all resolutions.
-- [ ] **11g. Blood Money, look and sound, and the Epilogue.** The penthouse: a jazz band, glasses, laughter; then the blood moon, and the music
+- [x] (2026-12-23) **11g. Blood Money, look and sound, and the Epilogue.** The penthouse: a jazz band, glasses, laughter; then the blood moon, and the music
   stops. The Epilogue as parchment pages with a summary of the campaign, then the title screen.
 - [ ] **11h. The reward, and playing it through.** Chosen of Zburamoarte as a reward for decks in the other campaigns (its blood tokens
   work there too). Then the whole campaign start to finish, in both modes, by day and by night. Fix what is small, add a step here for anything big.

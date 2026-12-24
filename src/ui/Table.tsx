@@ -150,6 +150,7 @@ import { TicReinforce } from './Reinforce'
 import { BloodEnd, HorizonMarker, horizonHint, MoneyMarker, moneyHint, riverHint, RiverMarker, Sealed } from './Blood'
 import { RiverScene } from './RiverScene'
 import { PlantScene } from './PlantScene'
+import { PartyScene, partyOver } from './PartyScene'
 
 type Act = (it: Intent) => void
 const isJuliaCode = (code: string) => code >= '13024' && code <= '13026'
@@ -252,6 +253,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 			{g.job && <Gangland g={g} />}
 			{g.river && <RiverScene g={g} />}
 			{g.horizon && <PlantScene g={g} />}
+			{g.money && <PartyScene g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river || g.horizon || g.money ? openZoom(g.money ? MONEY.scenario : g.river ? RIVER.scenario : PLANT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
@@ -1058,7 +1060,7 @@ function LocTile({
 	const vessel = g.reef?.vessel === l.id
 	return (
 		<div
-			className={'loc ' + (g.reef ? 'drifts ' : '') + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '') + (g.river && riverNight(g) ? ' moonlit' : '') + (g.horizon?.night && hasTrait(l.code, 'night') ? ' torchlit' : '')}
+			className={'loc ' + (g.reef ? 'drifts ' : '') + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '') + ((g.river && riverNight(g)) || (g.money && partyOver(g)) ? ' moonlit' : '') + (g.horizon?.night && hasTrait(l.code, 'night') ? ' torchlit' : '')}
 			style={{ left: at.left, top: at.top, width: W, height: H, borderRadius: 6 }}
 		>
 			<div {...press}>
@@ -1071,6 +1073,7 @@ function LocTile({
 				)}
 			</div>
 			{g.river && riverJulia(g)?.loc === l.id && <div className="hunt-glow" aria-hidden />}
+			{g.money && g.enemies.some((e) => e.code === g.money!.howard && e.loc === l.id) && <div className="hunt-glow" aria-hidden />}
 			{g.cob?.attached.some((x) => x.loc === l.id && x.code === MONEY.lock) && <div className="lock-tag" title="Arcane Lock: 1 more action to enter or leave; test Willpower or Intellect (4) to break it">⚿</div>}
 			{g.horizon && g.enemies.some((e) => e.code === PLANT.watchman && e.loc === l.id) && <div className="watch-glow" aria-hidden />}
 			{g.horizon && g.enemies.some((e) => isBeast(e) && e.loc === l.id) && <div className="brood-breath" aria-hidden />}

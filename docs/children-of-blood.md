@@ -81,11 +81,18 @@ What to do next: `ARKHAM-TODO.md`, Part 3.
   Blood sealed on an enemy counts in `bloodTotal`. `moneyDefeated` = where a defeated enemy goes (Victory 0 under agendas 1–2; `moneyRise` when a predator kills under agenda 3); defeated Ally
   assets go to the victory display in `discardInPlay`. `moneyOpen` / `moneyEnter` = the Master Bedroom's price; Arcane Locks are `cob.attached` with a `loc`, paid in `leaveCost`. `officeAsk` sits in
   `discover` and `clueFrom`. `moneyWrath` = Howard's Forced, `moneyEnemyEnds` = Julia and Howard. `moneyEnding`: defeated investigators are killed (`#killed:`), flags `won_the_campaign` /
-  `lost_the_campaign`, `earned_chosen_of_zburamoarte`; step → `cob_epilogue` (`cobEnded`: no replacements or upgrades any more; the Epilogue is step 11g, so the way on opens the log).
+  `lost_the_campaign`, `earned_chosen_of_zburamoarte`; step → `cob_epilogue` (`cobEnded`: no replacements or upgrades any more).
   Our readings, no ruling known: "spend clues: Parley" without "as a group" = your own clues; act 3's parley sends every Civilian to the same place; the lead picks where Elusive enemies go and which
   Civilian agenda 1 kills (Priscilla too); if everybody left is defeated in act 3 but somebody resigned, it is Resolution 2; a guest discarded by Codex A isn't defeated (no doom, no Victory).
-  Table so far: `MoneyMarker`, `moneyHint`, `.enemy-sealed`, `.lock-tag`; borrowed ambiences `feast` (until the blood starts) and `bloodmoon`; no scene behind the table yet (11g). Tests: `money.test.ts`
+  Table: `MoneyMarker`, `moneyHint`, `.enemy-sealed`, `.lock-tag`; `PartyScene` (ui/PartyScene.tsx, `.party-scene`, `on` / `over`). `partyOver(g)` (agenda 2 or act 3, whichever comes first) is
+  when the music stops: it switches the scene, the tiles (`.moonlit`) and the ambience (`penthouse` → `bloodmoon`). Sounds `swing` (the band), `bandstops`; flash `bloodrise`; `.hunt-glow` where Howard is. Tests: `money.test.ts`
   (the bot alone never wins; R1 and R2 are tested by hand).
+
+## The Epilogue
+
+  `engine/cobepilogue.ts` (`cobEpiloguePages`, `cobOutcome`, `cobChapters`, test beside it) and `ui/BloodEpilogue.tsx` (screen 'cobEpilogue'). The step stays `cob_epilogue`; the flag `cob_epilogue` =
+  read, and the home screen then opens the summary ("How it ended"). Pages: failed → intro_1; stopped → intro_2 if Zburamoarte is dead, else intro_3. **A guess:** the data leaves out when intro_4 (Julia
+  on Water Street) is read; we show it after intro_2 if she was spared. Check it against the printed guide.
 
 ## Campaign log, screens, tables and sound
 

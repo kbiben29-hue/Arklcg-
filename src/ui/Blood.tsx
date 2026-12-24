@@ -234,7 +234,7 @@ export function RiverMarker({ g, left, onTap }: { g: Game; left: number; onTap: 
 }
 
 /** The steps of the campaign that can be played so far. */
-const NEXT_BUILT = ['river_of_blood', 'new_horizons', 'friends_in_low_places', 'blood_money']
+const NEXT_BUILT = ['river_of_blood', 'new_horizons', 'friends_in_low_places', 'blood_money', 'cob_epilogue']
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 /** A scenario of Children of Blood is over: the resolutions, who takes the story cards, the experience, and (when the guide
  * offers it) experience spent to take a blood token out of the bag. Saved once, with the last button. */

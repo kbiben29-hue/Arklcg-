@@ -1,7 +1,7 @@
 // Atmosphere: every sound is synthesized live with Web Audio (no audio files to load).
 // Ambience beds (sea caves, windy night), creature cries, stings, bells, water, heartbeat.
 
-type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | 'gangland' | 'lighthouse' | 'grotto' | 'order' | 'undertow' | 'dagon' | 'maelstrom' | 'yhanthlei' | 'cataclysm' | 'homeward' | 'waterfront' | 'bloodmoon' | 'packing' | 'afterhours' | 'closing' | 'burrow' | 'brood' | null
+type Ambience = 'menu' | 'caves' | 'vale' | 'mine' | 'feast' | 'forest' | 'rain' | 'house' | 'commons' | 'dance' | 'farm' | 'morning' | 'heath' | 'innsmouth' | 'arkham' | 'otherworld' | 'reef' | 'road' | 'gangland' | 'lighthouse' | 'grotto' | 'order' | 'undertow' | 'dagon' | 'maelstrom' | 'yhanthlei' | 'cataclysm' | 'homeward' | 'waterfront' | 'bloodmoon' | 'packing' | 'afterhours' | 'closing' | 'burrow' | 'brood' | 'penthouse' | null
 
 const KEY = 'ark.sound'
 let enabled = (() => {
@@ -910,6 +910,37 @@ const SFX = {
 			if (Math.random() < 0.55) tone(c, o, { f: scale[Math.floor(Math.random() * scale.length)], t: s, a: 0.03, hold: beat * 0.6, rel: 0.12, peak: 0.22, type: 'sawtooth', lp: 750, vib: 4, vibRate: 5.5 })
 		}
 	},
+	/** the band in the penthouse: a walking bass, brushes on two and four, piano off the beat, a muted cornet over it */
+	swing(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.13 * vol, 0.45, rnd(-0.35, 0.1))
+		const beat = rnd(0.34, 0.4)
+		const bars: [number[], number[]][] = [
+			[[87.3, 110, 130.8, 146.8], [220, 261.6, 311.1, 392]],
+			[[116.5, 146.8, 174.6, 164.8], [233.1, 293.7, 349.2, 415.3]],
+			[[98, 116.5, 146.8, 138.6], [233.1, 293.7, 349.2, 440]],
+			[[130.8, 110, 98, 82.4], [233.1, 261.6, 329.6, 440]],
+		]
+		bars.forEach(([walk, chord], b) => {
+			const s = t + b * beat * 4
+			walk.forEach((f, k) => {
+				tone(c, o, { f, t: s + k * beat, a: 0.008, rel: beat * 0.95, peak: 0.6, type: 'triangle', lp: 700 })
+				if (k % 2) noise(c, o, { t: s + k * beat, a: 0.015, rel: 0.12, peak: 0.14, type: 'highpass', f: 5000, q: 0.5 })
+			})
+			for (const at of [0.67, 2.67]) if (Math.random() < 0.8) for (const f of chord.slice(0, 3)) tone(c, o, { f, t: s + at * beat, a: 0.004, rel: 0.22, peak: 0.13, type: 'triangle' })
+			for (const at of [0, 0.67, 1.67, 2, 2.67, 3.67]) {
+				if (Math.random() < 0.45) continue
+				tone(c, o, { f: chord[Math.floor(Math.random() * 4)] * 2, t: s + at * beat, a: 0.025, hold: beat * 0.35, rel: 0.12, peak: 0.16, type: 'sawtooth', lp: 1500, vib: 5, vibRate: 5.5 })
+			}
+		})
+	},
+	/** the band stops: the cornet falls off its note, a glass breaks, and nobody says anything */
+	bandstops(c: AudioContext, t: number, vol = 1) {
+		const o = out(c, 0.3 * vol, 0.5)
+		tone(c, o, { f: 523.3, to: 196, t, a: 0.02, hold: 0.25, rel: 0.5, peak: 0.3, type: 'sawtooth', lp: 1500, glide: 0.7 })
+		tone(c, o, { f: 87.3, to: 58, t: t + 0.1, a: 0.01, rel: 1, peak: 0.6, type: 'triangle', glide: 0.8 })
+		noise(c, o, { t: t + 0.9, a: 0.001, rel: 0.2, peak: 0.6, type: 'highpass', f: 3500 })
+		for (let i = 0; i < 7; i++) bellAt(c, o, rnd(2600, 6000), t + 0.9 + i * rnd(0.02, 0.09), 0.5, 0.12)
+	},
 	/** wet clicks in the dark: something with too many mouths, close */
 	clicks(c: AudioContext, t: number, vol = 1) {
 		const pan = rnd(-0.9, 0.9)
@@ -1372,7 +1403,7 @@ function startBed(a: Ambience) {
 	}
 
 	// low drone, two voices beating against each other (in the Vale: a soft summer chord with one note slightly wrong)
-	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : a === 'waterfront' ? [[73.4, 0.022], [110, 0.014], [146.8, 0.008], [155.6, 0.003]] : a === 'bloodmoon' ? [[41.2, 0.075], [41.7, 0.075], [61.7, 0.02], [58.3, 0.012], [87.3, 0.005]] : a === 'packing' ? [[58.3, 0.05], [58.9, 0.05], [116.5, 0.018], [174.6, 0.006]] : a === 'afterhours' || a === 'closing' ? [[49, 0.06], [49.3, 0.06], [98, 0.018], [103.8, 0.006]] : a === 'burrow' ? [[36.7, 0.085], [37.1, 0.085], [55, 0.022], [51.9, 0.012]] : a === 'brood' ? [[32.7, 0.1], [33.2, 0.1], [46.2, 0.03], [49, 0.018], [69.3, 0.008]] : a === 'arkham' || a === 'gangland' ? [[55, 0.04], [55.4, 0.04], [82.4, 0.015], [110, 0.006]] : a === 'otherworld' ? [[36.7, 0.09], [37.3, 0.09], [51.9, 0.03], [1244, 0.002], [1251, 0.002]] : a === 'road' ? [[48, 0.085], [48.7, 0.08], [96.5, 0.022], [73, 0.012]] : a === 'lighthouse' ? [[43.7, 0.06], [44, 0.06], [65.4, 0.022], [69.3, 0.006]] : a === 'grotto' ? [[36.7, 0.09], [37.1, 0.09], [55, 0.025], [58.3, 0.012]] : a === 'order' ? [[49, 0.06], [49.4, 0.06], [73.4, 0.026], [77.8, 0.01]] : a === 'undertow' ? [[36.7, 0.09], [37.2, 0.09], [55, 0.022], [77.8, 0.007]] : a === 'dagon' ? [[32.7, 0.1], [33.1, 0.1], [46.2, 0.035], [65.4, 0.016], [69.3, 0.008]] : a === 'maelstrom' ? [[36.7, 0.09], [37.4, 0.09], [51.9, 0.03], [73.4, 0.012]] : a === 'yhanthlei' ? [[41.2, 0.075], [41.6, 0.075], [61.7, 0.022], [87.3, 0.012], [233.1, 0.0035], [234.4, 0.0035]] : a === 'cataclysm' ? [[30.9, 0.11], [31.4, 0.11], [43.7, 0.04], [46.2, 0.03], [92.5, 0.01]] : a === 'homeward' ? [[55, 0.05], [55.6, 0.05], [110.4, 0.012], [82.4, 0.006]] : a === 'reef' ? [[41.2, 0.07], [41.7, 0.07], [61.7, 0.02], [82.4, 0.006]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
+	const drone: (readonly [number, number])[] = a === 'commons' ? [[65.4, 0.012], [66, 0.01], [98, 0.008]] : a === 'farm' ? [[43.7, 0.06], [44.1, 0.06], [65.4, 0.02], [87.3, 0.008]] : a === 'house' ? [[46.2, 0.07], [46.7, 0.07], [69.3, 0.025], [92.5, 0.012], [97.9, 0.006]] : a === 'rain' ? [[98, 0.02], [123.5, 0.014], [146.8, 0.012], [103.8, 0.005]] : a === 'forest' ? [[41.2, 0.07], [41.6, 0.07], [61.7, 0.025], [2093, 0.0015], [2099, 0.0015]] : a === 'penthouse' ? [[87.3, 0.014], [130.8, 0.009], [92.5, 0.003]] : a === 'feast' ? [[98, 0.025], [146.8, 0.018], [196, 0.012], [103.8, 0.006]] : a === 'dance' ? [[65.4, 0.02], [98, 0.014], [69.3, 0.008], [130.8, 0.006]] : a === 'mine' ? [[49, 0.08], [49.4, 0.08], [73.4, 0.03], [1567, 0.0025], [1574, 0.0025]] : a === 'vale' ? [[110, 0.03], [138.6, 0.02], [164.8, 0.02], [116.5, 0.008]] : a === 'morning' ? [[110, 0.022], [164.8, 0.016], [220, 0.01], [233.1, 0.004]] : a === 'heath' ? [[41.2, 0.06], [41.5, 0.06], [61.7, 0.015], [1975, 0.0012], [1983, 0.0012]] : a === 'innsmouth' ? [[48.9, 0.06], [49.3, 0.06], [73.4, 0.02], [77.8, 0.008]] : a === 'waterfront' ? [[73.4, 0.022], [110, 0.014], [146.8, 0.008], [155.6, 0.003]] : a === 'bloodmoon' ? [[41.2, 0.075], [41.7, 0.075], [61.7, 0.02], [58.3, 0.012], [87.3, 0.005]] : a === 'packing' ? [[58.3, 0.05], [58.9, 0.05], [116.5, 0.018], [174.6, 0.006]] : a === 'afterhours' || a === 'closing' ? [[49, 0.06], [49.3, 0.06], [98, 0.018], [103.8, 0.006]] : a === 'burrow' ? [[36.7, 0.085], [37.1, 0.085], [55, 0.022], [51.9, 0.012]] : a === 'brood' ? [[32.7, 0.1], [33.2, 0.1], [46.2, 0.03], [49, 0.018], [69.3, 0.008]] : a === 'arkham' || a === 'gangland' ? [[55, 0.04], [55.4, 0.04], [82.4, 0.015], [110, 0.006]] : a === 'otherworld' ? [[36.7, 0.09], [37.3, 0.09], [51.9, 0.03], [1244, 0.002], [1251, 0.002]] : a === 'road' ? [[48, 0.085], [48.7, 0.08], [96.5, 0.022], [73, 0.012]] : a === 'lighthouse' ? [[43.7, 0.06], [44, 0.06], [65.4, 0.022], [69.3, 0.006]] : a === 'grotto' ? [[36.7, 0.09], [37.1, 0.09], [55, 0.025], [58.3, 0.012]] : a === 'order' ? [[49, 0.06], [49.4, 0.06], [73.4, 0.026], [77.8, 0.01]] : a === 'undertow' ? [[36.7, 0.09], [37.2, 0.09], [55, 0.022], [77.8, 0.007]] : a === 'dagon' ? [[32.7, 0.1], [33.1, 0.1], [46.2, 0.035], [65.4, 0.016], [69.3, 0.008]] : a === 'maelstrom' ? [[36.7, 0.09], [37.4, 0.09], [51.9, 0.03], [73.4, 0.012]] : a === 'yhanthlei' ? [[41.2, 0.075], [41.6, 0.075], [61.7, 0.022], [87.3, 0.012], [233.1, 0.0035], [234.4, 0.0035]] : a === 'cataclysm' ? [[30.9, 0.11], [31.4, 0.11], [43.7, 0.04], [46.2, 0.03], [92.5, 0.01]] : a === 'homeward' ? [[55, 0.05], [55.6, 0.05], [110.4, 0.012], [82.4, 0.006]] : a === 'reef' ? [[41.2, 0.07], [41.7, 0.07], [61.7, 0.02], [82.4, 0.006]] : [[55, 0.09], [55.6, 0.09], [82.6, 0.04]]
 	for (const [f, v] of drone) {
 		const o = c.createOscillator()
 		o.type = 'triangle'
@@ -1470,7 +1501,7 @@ function startBed(a: Ambience) {
 		s.connect(bp).connect(sg).connect(g)
 		s.start(t)
 		nodes.push(s)
-	} else if (a === 'feast' || a === 'commons') {
+	} else if (a === 'feast' || a === 'commons' || a === 'penthouse') {
 		// the Commons at dinner: a murmur of fifty voices, rising and falling
 		const s = c.createBufferSource()
 		s.buffer = brown
@@ -2074,6 +2105,16 @@ function startBed(a: Ambience) {
 				else if (r < 0.9) SFX.bell(ctx, t, 146.8, 3, 0.14)
 				else if (r < 0.95) quiet(ctx, () => SFX.streetcar(ctx!, t, 0.8), 0.35)
 				// else: only the river
+			} else if (a === 'penthouse') {
+				// the band, glasses, laughter, somebody crossing the parquet; now and then what is under it
+				const r = Math.random()
+				if (r < 0.5) {
+					SFX.swing(ctx, t, 0.9)
+					if (Math.random() < 0.5) SFX.clink(ctx, t + rnd(0.5, 4), 0.7)
+				} else if (r < 0.66) SFX.clink(ctx, t, 0.9)
+				else if (r < 0.84) SFX.laugh(ctx, t, 0.8)
+				else if (r < 0.93) quiet(ctx, () => SFX.steps(ctx!, t), 0.3)
+				else SFX.whispers(ctx, t, 0.18, 2.2)
 			} else if (a === 'bloodmoon') {
 				// footsteps that stop when you do, a scream streets away, dogs, the river, a clock counting, something on the roof
 				const r = Math.random()
@@ -2304,7 +2345,7 @@ function startBed(a: Ambience) {
 				else SFX.whispers(ctx, t, 0.3, 2)
 			}
 			next()
-		}, a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'packing' || a === 'brood' ? rnd(1800, 5000) : a === 'afterhours' || a === 'closing' || a === 'burrow' ? rnd(3000, 9000) : a === 'waterfront' || a === 'bloodmoon' || a === 'innsmouth' || a === 'arkham' || a === 'gangland' || a === 'reef' || a === 'road' || a === 'lighthouse' || a === 'grotto' || a === 'undertow' ? rnd(2500, 8000) : a === 'order' || a === 'dagon' || a === 'yhanthlei' ? rnd(4000, 9000) : a === 'maelstrom' ? rnd(3000, 7500) : a === 'cataclysm' ? rnd(2500, 6000) : a === 'homeward' ? rnd(5000, 12000) : a === 'otherworld' ? rnd(2000, 6000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
+		}, a === 'penthouse' ? rnd(3500, 7000) : a === 'dance' ? rnd(1800, 4500) : a === 'vale' || a === 'feast' || a === 'rain' || a === 'house' || a === 'farm' ? rnd(2500, 8000) : a === 'morning' ? rnd(3000, 10000) : a === 'heath' ? rnd(4000, 12000) : a === 'packing' || a === 'brood' ? rnd(1800, 5000) : a === 'afterhours' || a === 'closing' || a === 'burrow' ? rnd(3000, 9000) : a === 'waterfront' || a === 'bloodmoon' || a === 'innsmouth' || a === 'arkham' || a === 'gangland' || a === 'reef' || a === 'road' || a === 'lighthouse' || a === 'grotto' || a === 'undertow' ? rnd(2500, 8000) : a === 'order' || a === 'dagon' || a === 'yhanthlei' ? rnd(4000, 9000) : a === 'maelstrom' ? rnd(3000, 7500) : a === 'cataclysm' ? rnd(2500, 6000) : a === 'homeward' ? rnd(5000, 12000) : a === 'otherworld' ? rnd(2000, 6000) : a === 'forest' ? rnd(3000, 9000) : rnd(7000, 18000))
 	}
 	next()
 }

@@ -2,7 +2,8 @@
 // (shake and red flash on damage, ink flicker on horror, rising water on floods, darkening on monsters).
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { card } from '../data/data'
-import { bloodOn, bloodTotal, COBC, inBag, isBeast, isJulia, PLANT, plantKey, lampLit, riverJulia, riverNight, LAIR, LIGHT, MAEL, maxSan, SANCTUMS, slumbering, totalDoom, type Game } from '../engine/engine'
+import { bloodOn, bloodTotal, COBC, inBag, isBeast, isJulia, PLANT, plantKey, lampLit, riverJulia, riverNight, isHoward, isJuliaBack, MONEY, LAIR, LIGHT, MAEL, maxSan, SANCTUMS, slumbering, totalDoom, type Game } from '../engine/engine'
+import { partyOver } from './PartyScene'
 import { onSoundChange, play, setHeartbeat, setSoundOn, soundOn, type Sfx } from './sound'
 
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -24,6 +25,12 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		if (code === PLANT.watchman) return ['cleaver', 0.2, 1.4, 1]
 		if (code === PLANT.worker) return ['steps']
 		if (code === PLANT.blighted) return ['wheeze', 0, 1.4]
+		// Blood Money: the host, Julia again, Priscilla Thomas, the guests, what they turn into
+		if (isHoward({ code })) return ['zburamoarte', 0, 0.6]
+		if (isJuliaBack({ code })) return ['hiss', 0, 1.2]
+		if (code === MONEY.priscilla) return ['steps']
+		if (code === MONEY.guest) return ['clink', 0, 1.6]
+		if (MONEY.children.includes(code)) return ['hiss']
 		if (code === COBC.vermin) return ['rats']
 		if (code === COBC.mongrel) return ['howl', 0, 1.4]
 		if (code === COBC.bat) return ['wings']
@@ -714,6 +721,41 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				play('zburamoarte', 0.1, 0.9)
 				play('collapse', 1.6)
 				shake(20)
+				flash('gorge', 2600)
+			}
+		}
+
+		// Blood Money: the music stops; the guests' talk, Priscilla's doubts, the host arriving, being hurt and dying, guests got out
+		if (g.money && a.money) {
+			const howard = (x: Game) => x.enemies.find((e) => e.code === x.money!.howard)
+			if (partyOver(g) && !partyOver(a)) {
+				play('bandstops', 0, 1.3)
+				play('scream', 1.7, 1.8)
+				shake(10)
+				flash('lightsout', 2600)
+			} else if (g.agenda.stage === 3 && a.agenda.stage < 3) {
+				play('scream', 0.2, 1.6)
+				play('zburamoarte', 1.2, 0.4)
+				flash('bloodrise', 2600)
+			}
+			const sealed = (x: Game) => Object.values(x.money!.sealed).flat().length
+			if (sealed(g) > sealed(a)) play(partyOver(g) ? 'seal' : 'clink', 0.1, 1.2)
+			if (g.money.horror > a.money.horror) play('whispers', 0.2, 0.6, 2)
+			if (g.money.beneath.length > a.money.beneath.length) {
+				play('steps', 0.1)
+				play('chime', 0.4)
+			}
+			const [now, was] = [howard(g), howard(a)]
+			if (now && !was) {
+				shake(12)
+				if (partyOver(a)) flash('bloodrise', 2200)
+			} else if (now && was && now.damage > was.damage) {
+				play('zburamoarte', 0.1, 0.3)
+				shake(8)
+			} else if (was && !now) {
+				play('zburamoarte', 0.1, 0.7)
+				play('collapse', 1.4)
+				shake(16)
 				flash('gorge', 2600)
 			}
 		}

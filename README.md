@@ -219,7 +219,8 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   behind the table, by night there is only your flashlight and the watchman's lantern; then the tunnels, and what beats at the bottom of them,
   each with its own sounds. Then the interlude, **Friends in Low Places** (thank Charlie Kane, or ask him along), and **Scenario III: Blood Money**: talk to the
   guests at Howard Wilkes's party, talk Priscilla Thomas out of her deal, find the host in his bedroom, and kill him or get the guests out by the Foyer.
-  Its own look and sounds, and the Epilogue, come next (`ARKHAM-TODO.md`, Part 3).
+  A jazz band, glasses and laughter behind the table, until the blood moon rises and the music stops. Then the **Epilogue**, which follows your log, with the
+  whole campaign on one page.
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final
