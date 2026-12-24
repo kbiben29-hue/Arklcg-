@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { bloodOn, isBeast, isHoward, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { bloodOn, isBeast, isHoward, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, committable, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -65,7 +65,7 @@ export function botMove(g: Game, r: () => number): Intent {
 			const t = g.test!
 			const i = g.invs[t.inv]
 			if (testTotal(g) < t.diff + 1) {
-				const c = i.hand.find((c) => iconsFor(c.code, t.skill) > 0)
+				const c = [...i.hand, ...committable(i)].find((c) => iconsFor(c.code, t.skill) > 0)
 				if (c && r() < 0.8) return { t: 'commit', uid: c.uid }
 			}
 			return { t: 'reveal' }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxSan, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxHand, maxSan, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -1086,4 +1086,71 @@ test('whole games with the investigators of 12d', () => {
 			}
 			assert.ok(g.over, `${code} in ${scenario} is stuck on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
 		}
+})
+
+// ---------------------------------------------------------------- 12e, first part
+test('George: cards from the opening hand beneath him set his hand size', () => {
+	let g = settle(kept('11017'))
+	if (g.prompt?.kind === 'mulligan') g = settle(apply(g, { t: 'mulligan', uids: [] }))
+	const n = g.invs[0].hand.length
+	assert.equal(g.prompt?.kind, 'choose')
+	g = pickOf(g, opts(g)[0].id)
+	g = pickOf(g, opts(g)[0].id)
+	g = pickOf(g, 'skip')
+	assert.ok(g.invs[0].beneath!.length === 2 && g.invs[0].hand.length === n - 2 && maxHand(g.invs[0]) === 2)
+	// a game saved before: 8 as ever, and he chooses at his next turn
+	const old = edit(g, (x) => void delete x.invs[0].beneath)
+	assert.equal(maxHand(old.invs[0]), 8)
+	const later = step(toTurn(old), { k: 'heroGeorge', inv: 0 })
+	assert.equal(later.prompt?.kind, 'choose')
+})
+
+const george = (beneath: string[], ...cards: string[]) =>
+	edit(hand(start('11017'), ...cards), (x) => (x.invs[0].beneath = beneath.map((code) => ({ uid: x.uid++, code }))))
+
+test('George: one of the discarded cards goes beneath him for a card, once per phase, 5 at most', () => {
+	const g = george([], ASSET, SLOW, BOOK)
+	const all = { k: 'discardPicked', inv: 0, uids: g.invs[0].hand.map((c) => c.uid) }
+	const a = step(g, all)
+	assert.deepEqual(opts(a).map((o) => o.code).sort(), [ASSET, SLOW, BOOK].sort())
+	const b = pickOf(a, String(handUid(g, BOOK)))
+	quiet(b)
+	assert.deepEqual(b.invs[0].beneath!.map((c) => c.code), [BOOK])
+	assert.ok(b.invs[0].hand.length === 1 && b.invs[0].discard.length === g.invs[0].discard.length + 2 && maxHand(b.invs[0]) === 1)
+	quiet(step(b, { k: 'discardPicked', inv: 0, uids: b.invs[0].hand.map((c) => c.uid) }))
+	const no = pickOf(a, 'skip')
+	assert.ok(!no.invs[0].beneath!.length && !no.invs[0].hand.length)
+	const full = george([ASSET, ASSET, ASSET, ASSET, ASSET], BOOK)
+	quiet(step(full, { ...all, uids: full.invs[0].hand.map((c) => c.uid) }))
+})
+
+test('George: a card beneath him is committed, taken back, and discarded after the test', () => {
+	const g = at(george([ALLY]), 0, ['elder_sign'])
+	const uid = g.invs[0].beneath![0].uid
+	let c = commit(g, uid)
+	assert.ok(c.test!.committed.length === 1 && !c.invs[0].beneath!.length)
+	const back = commit(c, uid)
+	assert.ok(back.invs[0].beneath!.length === 1 && !back.invs[0].hand.length && !back.test!.committed.length)
+	// discarding in the middle of a test: the choice comes up and the test goes on
+	const mid = edit(g, (x) => x.invs[0].hand.push({ uid: x.uid++, code: BOOK }))
+	const asked = apply(mid, { t: 'toolCard', what: 'discard', uid: mid.invs[0].hand[0].uid })
+	assert.equal(asked.prompt?.kind, 'choose')
+	assert.equal(pickOf(asked, opts(asked)[0].id).prompt?.kind, 'commit')
+	assert.equal(pickOf(asked, 'skip').prompt?.kind, 'commit')
+	c = settle(apply(c, { t: 'reveal' }))
+	quiet(c)
+	assert.ok(c.invs[0].discard.some((x) => x.uid === uid) && c.invs[0].hand.length === 1, 'the elder sign draws a card')
+})
+
+test('whole games with George', () => {
+	for (const [k, scenario] of (['the_pit_of_despair', 'the_vanishing_of_elina_harper', 'river_of_blood'] as Game['scenario'][]).entries()) {
+		const r = rand(k + 71)
+		let g = start2('11017', '01501', scenario, 40 + k)
+		for (let m = 0; m < 8000 && !g.over; m++) {
+			const x = apply(g, botMove(g, r))
+			g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
+			assert.ok((g.invs[0].beneath?.length ?? 0) <= 5)
+		}
+		assert.ok(g.over, `stuck in ${scenario} on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
+	}
 })

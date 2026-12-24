@@ -119,7 +119,10 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     games: then Sefina is done by hand as before and Lola chooses a role at her next turn. Healing done by hand: tap Vincent's portrait to hand out On the Mend.
     Guesses: Vincent has one On the Mend for each investigator, and a copy committed to a test is not set aside until the test is over; Daisy may stop reading before every Tome is done.
     By hand still: The Painted World, the bonus of Leading Lady and the like. Sefina with a hand kept from a Hemlock Vale prelude has nothing beneath her (by hand).
-  - Left, 12e (the rest): Tony (bounties), Bob (assets from other hands), Mandy, Kate, Gloria, George, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
+  - Done 2026-12-24 (12e, George Barnaby), 65 in all: his setup (opening hand cards beneath him), hand size, a discarded card beneath him for a card, committing from beneath (the cards join
+    the hand in the skill test window), his elder sign. An older saved game keeps a hand size of 8 until he chooses at his next turn. Guesses: 5 cards beneath him at most, and none discarded
+    goes there when full; cards discarded together are one choice; with a hand kept from a prelude he sets up at his first turn.
+  - Left, 12f (the rest, one or two per chat): Tony (bounties), Bob (assets from other hands), Mandy, Kate, Gloria, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.

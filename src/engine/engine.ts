@@ -662,6 +662,7 @@ function handle(g: Game, it: Intent): boolean | void {
 			if (back.length) say(g, `${i.name} redraws ${back.length} card${back.length > 1 ? 's' : ''}.`)
 			g.prompt = null
 			if (i.code === HERO.lola) now(g, { k: 'heroRole', inv: i.idx })
+			if (i.code === HERO.george) now(g, { k: 'heroGeorge', inv: i.idx })
 			return
 		}
 		case 'pickInv':
@@ -935,6 +936,8 @@ function turnStart(g: Game, i: Investigator) {
 	hero(g, i, 'turn')
 	// Lola: the other Lola switches her role now; this one chooses it if she never has (a kept hand, an older saved game)
 	if (i.code === HERO.lolaDeck || (i.code === HERO.lola && !i.role)) now(g, { k: 'heroRole', inv: i.idx })
+	// an older saved game, or a hand kept from a prelude
+	if (i.code === HERO.george && !i.beneath) now(g, { k: 'heroGeorge', inv: i.idx })
 	if (g.hollow) g.hollow.extra[i.idx] = []
 	if (g.final) g.final.extra[i.idx] = []
 	if (g.eve) g.eve.extra[i.idx] = []
@@ -1824,7 +1827,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 // ---------------------------------------------------------------- investigator abilities
 // The reactions and ⚡ abilities printed on the investigators' own cards. A reaction is asked with its card (or the
 // cards it can target) as the choice; one that is all gain and has no limit to save it for just happens.
-type HeroWhen = 'defeat' | 'horror' | 'hurt' | 'soaked' | 'attacked' | 'engaged' | 'test' | 'evaded' | 'turn' | 'moved' | 'clue' | 'draw' | 'played' | 'assetGone' | 'healed' | 'struck' | 'turnEnd' | 'event' | 'attackedNear'
+type HeroWhen = 'defeat' | 'horror' | 'hurt' | 'soaked' | 'attacked' | 'engaged' | 'test' | 'evaded' | 'turn' | 'moved' | 'clue' | 'draw' | 'played' | 'assetGone' | 'healed' | 'struck' | 'turnEnd' | 'event' | 'attackedNear' | 'discarded'
 const HERO = {
 	roland: '01501', skids: '01503', agnes: '01504', joe: '12004', dexter: '12010', dexterOld: '07004', daniela: '08001', zoey: '02001', rex: '02002', pete: '02005',
 	mark: '03001', yorick: '03005', leo: '04001', ursula: '04002', carolyn: '05001', carolynDeck: '60251', rita: '05005', tommy: '06001', trish: '07003', kymani: '09008',
@@ -1834,7 +1837,10 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
+	george: '11017',
 } as const
+/** George Barnaby: cards beneath him (and in his hand) at most. */
+const GEORGE_MAX = 5
 const AGATHAS: string[] = [HERO.agatha, HERO.agathaMystic]
 const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> = {
 	[HERO.roland]: { on: ['defeat'], limit: 'round' },
@@ -1877,6 +1883,7 @@ const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> =
 	[HERO.michael]: { on: [] },
 	[HERO.agatha]: { on: ['turnEnd'] },
 	[HERO.agathaMystic]: { on: ['turnEnd'] },
+	[HERO.george]: { on: ['discarded'], limit: 'phase' },
 }
 /** Abilities used in the skill test window itself: before the token (`heroTests`), or on it. */
 const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, HERO.minh, HERO.jacqueline]
@@ -2115,6 +2122,18 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 			i.discard.push(...gone)
 			return
 		}
+		// George Barnaby's setup: any number of cards from his opening hand beneath him (5 at most)
+		case 'heroGeorge': {
+			if (i.beneath && s.data == null) return
+			const under = (i.beneath ??= [])
+			const c = i.hand.find((x) => x.uid === Number(ch))
+			if (c) {
+				i.hand = i.hand.filter((x) => x !== c)
+				under.push(c)
+			}
+			if (ch !== 'skip' && under.length < GEORGE_MAX) choose(`Place a card beneath George? His maximum hand size is the number of cards there (${under.length} of up to 5)`, heroCards(i.hand.filter((x) => !PCARDS[x.code]?.subtype)), 'heroGeorge', true, 1)
+			return
+		}
 		case 'heroBeneathAsk':
 			return choose('Elder sign: draw an event from beneath Sefina?', heroCards(i.beneath ?? []), 'heroBeneath', true)
 		case 'heroBeneath': {
@@ -2334,6 +2353,9 @@ function heroTry(g: Game, i: Investigator, s: Step) {
 			if (at && !at.clues && at.id === i.loc && x > 0 && i.deck.length) ask(`You discovered the last clue: search the top ${Math.min(x, i.deck.length)} cards of your deck for a Charm or Relic to play for ${x} less?`, [{ id: 'yes', label: 'Search your deck', code: at.code }], { n: x })
 			return
 		}
+		case HERO.george:
+			if ((i.beneath?.length ?? 0) < GEORGE_MAX) ask('You discarded from your hand: place the card beneath George and draw 1 card?', heroCards(i.discard.filter((x) => (s.uids as number[]).includes(x.uid))))
+			return
 		case HERO.marion:
 			return ask('You played an event: draw 1 card, then you may play a different event?', self('Draw 1 card'), { code: s.code })
 		case HERO.marie:
@@ -2349,6 +2371,14 @@ function heroDo(g: Game, i: Investigator, s: Step) {
 	heroUse(i)
 	say(g, `${i.name} reacts.`)
 	switch (i.code) {
+		case HERO.george: {
+			const x = i.discard.find((y) => y.uid === Number(c))
+			if (!x) return
+			i.discard = i.discard.filter((y) => y !== x)
+			;(i.beneath ??= []).push(x)
+			say(g, `${nameOf(x.code)} goes beneath ${i.name}'s card.`)
+			return now(g, { k: 'draw', inv: i.idx, n: 1 })
+		}
 		case HERO.roland:
 		case HERO.lucius:
 		case HERO.carolynDeck:
@@ -2747,6 +2777,7 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (first) return i.code === HERO.wendyDeck ? [{ k: 'heroSearch', inv: i.idx }] : []
 	const curses = seen.filter((x) => x === 'curse').length
 	if (i.code === HERO.mary && t.success) return [{ k: 'heroTokens', inv: i.idx, bless: 1 }]
+	if (i.code === HERO.george) return [{ k: 'draw', inv: i.idx, n: 1 }]
 	if (i.code === HERO.kohaku) return [{ k: 'heroTokens', inv: i.idx, bless: 1, curse: 1 }]
 	if (i.code === HERO.mateoDeck) return [{ k: 'heroSealAsk', inv: i.idx }]
 	if (i.code === HERO.rexDeck && curses) return [{ k: 'draw', inv: i.idx, n: curses }]
@@ -3853,6 +3884,19 @@ function discover(g: Game, i: Investigator, n: number, investigating = false) {
 function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 	i.hand = i.hand.filter((x) => x.uid !== c.uid)
 	if (c.code !== MEND) i.discard.push({ uid: c.uid, code: c.code })
+	if (i.code === HERO.george) {
+		// several cards discarded at once are one choice
+		const asked = g.steps.find((x) => x.k === 'heroTry' && x.inv === i.idx && x.when === 'discarded')
+		if (asked) asked.uids.push(c.uid)
+		else if (!heroSpent(i) && (i.beneath?.length ?? 0) < GEORGE_MAX) {
+			// paid for an ability in the skill test window: the choice first, then back to the test
+			if (g.prompt?.kind === 'commit') {
+				g.prompt = null
+				now(g, { k: 'heroCommit', inv: i.idx })
+			}
+			hero(g, i, 'discarded', { uids: [c.uid] })
+		}
+	}
 	if (g.house || g.final || g.heath) shadowWakes(g, i)
 }
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
@@ -4117,6 +4161,8 @@ export function testTotal(g: Game): number {
 	return Math.max(0, t.base + icons + t.bonus + (t.tokenValue ?? 0))
 }
 
+/** George Barnaby commits the cards beneath him as if they were in his hand. */
+export const committable = (i: Investigator): PlayerCard[] => (i.code === HERO.george ? (i.beneath ?? []) : [])
 export function canCommit(g: Game, i: Investigator, c: PlayerCard): boolean {
 	const t = g.test
 	if (!t || isOut(i) || !iconsFor(c.code, t.skill) || offRole(i, c.code)) return false
@@ -4135,7 +4181,16 @@ function commitIntent(g: Game, it: Intent): boolean | void {
 			if (already.bound) return false
 			if (already.wild) for (const x of g.invs) x.used = x.used.filter((u) => u !== minhKey(already.owner ?? t.inv))
 			t.committed = t.committed.filter((c) => c !== already)
-			g.invs[already.owner ?? t.inv].hand.push({ uid: already.uid, code: already.code })
+			const o = g.invs[already.owner ?? t.inv]
+			;(already.under ? (o.beneath ??= []) : o.hand).push({ uid: already.uid, code: already.code })
+			return
+		}
+		const george = g.invs.find((x) => committable(x).some((c) => c.uid === it.uid))
+		const under = george && committable(george).find((c) => c.uid === it.uid)
+		if (george && under) {
+			if (!canCommit(g, george, under)) return false
+			george.beneath = george.beneath!.filter((c) => c !== under)
+			t.committed.push({ ...under, owner: george.idx, under: true })
 			return
 		}
 		const owner = g.invs.find((x) => x.hand.some((c) => c.uid === it.uid))
@@ -18496,7 +18551,9 @@ export function costOf(g: Game, i: Investigator, code: string) {
 }
 /** Drawn to Darkness: your maximum hand size is 3 less (to a minimum of 1). */
 export function maxHand(i: Investigator) {
-	return i.threat.some((t) => t.code === JOB.drawn) ? Math.max(1, 8 - 3 * i.threat.filter((t) => t.code === JOB.drawn).length) : 8
+	// George Barnaby: as many as lie beneath him
+	const n = i.code === HERO.george && i.beneath ? Math.min(GEORGE_MAX, i.beneath.length) : 8
+	return i.threat.some((t) => t.code === JOB.drawn) ? Math.min(n, Math.max(1, n - 3 * i.threat.filter((t) => t.code === JOB.drawn).length)) : n
 }
 
 function jobSpawnAt(g: Game, code: string, at: string): Enemy {

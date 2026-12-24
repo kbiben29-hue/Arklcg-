@@ -61,7 +61,7 @@ export interface Investigator {
 	mulligan: boolean
 	/** doom on the investigator card (The Silent Heath: Dawn of the Final Day ended without a resolution) */
 	doom?: number
-	/** the events beneath Sefina Rousseau; missing in games saved before December 24, 2026 */
+	/** the events beneath Sefina Rousseau, the cards beneath George Barnaby; missing in games saved before December 24, 2026 */
 	beneath?: PlayerCard[]
 	/** Lola Hayes' role (a class, or neutral); missing until she has chosen one */
 	role?: string
@@ -141,8 +141,8 @@ export interface SkillTest {
 	source: string
 	target?: number | string
 	label: string
-	/** `wild`: an icon given by Minh; `bound`: committed from the discard pile by Isabelle, goes into the deck afterwards */
-	committed: (PlayerCard & { owner?: number; wild?: number; bound?: boolean })[]
+	/** `wild`: an icon given by Minh; `bound`: committed from the discard pile by Isabelle, goes into the deck afterwards; `under`: from beneath George */
+	committed: (PlayerCard & { owner?: number; wild?: number; bound?: boolean; under?: boolean })[]
 	bonus: number
 	bonusNotes: string[]
 	extraDamage: number

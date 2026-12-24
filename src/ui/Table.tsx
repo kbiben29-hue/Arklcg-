@@ -5,6 +5,7 @@ import {
 	lightBelow,
 	canCancel,
 	abilityOptions,
+	committable,
 	committedIcons,
 	heroTests,
 	actCard,
@@ -1510,7 +1511,8 @@ function Hand({
 }) {
 	const { width: stageWidth, vertical } = useStage()
 	const center = stageWidth / 2
-	const cards = me.hand
+	const under = committing ? committable(me) : []
+	const cards = [...me.hand, ...under]
 	const committed = committing ? g.test!.committed.filter((c) => (c.owner ?? g.test!.inv) === me.idx) : []
 	const all = [...cards.map((c) => ({ ...c, com: false })), ...committed.map((c) => ({ ...c, com: true }))]
 	const W = vertical ? 112 : 100
@@ -1539,6 +1541,7 @@ function Hand({
 								abducted — rescue it first
 							</div>
 						)}
+						{!c.com && under.some((x) => x.uid === c.uid) && <div className="locked-note">beneath {me.name.split(' ')[0]}</div>}
 						{marked.includes(c.uid) && (
 							<div style={{ position: 'absolute', top: -22, width: '100%', textAlign: 'center', fontSize: 13 }} className="gold">
 								✔ chosen
