@@ -54,6 +54,8 @@ import {
 	lanternCode,
 	lanternLoc,
 	bonusAction,
+	EXTRA_LABEL,
+	heroExtra,
 	engagedWith,
 	maxHp,
 	enemyDmg,
@@ -566,6 +568,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 
 // ---------------------------------------------------------------- left
 function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setView: (i: number) => void; setPop: (p: Pop) => void }) {
+	const extra = heroExtra(g, me)
 	const c = PCARDS[me.code]
 	const slots = ['hand', 'hand', 'arcane', 'accessory', 'body', 'ally']
 	const used: Record<string, InPlay[]> = {}
@@ -685,8 +688,9 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 					</div>
 				))}
 				{me.actions > 3 && g.active === me.idx && <div className="gold">+{me.actions - 3}</div>}
-				<div className="muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 6 }}>
-					{me.defeated ? 'Defeated' : me.resigned ? 'Escaped' : g.active === me.idx ? (g.outOfTurn ? 'Idol: 1 act' : 'Your turn') : me.turnDone && g.phase === 'investigation' ? 'Done' : ''}
+				{extra && <div className="gold" style={{ fontSize: 11, lineHeight: 1.1, textAlign: 'center' }}>+1 {EXTRA_LABEL[extra]}</div>}
+				<div className="muted" style={{ fontSize: 11, textAlign: 'center', marginTop: extra ? -4 : 6 }}>
+					{me.defeated ? 'Defeated' : me.resigned ? 'Escaped' : g.active === me.idx ? (g.outOfTurn ? '1 action' : extra ? '' : 'Your turn') : me.turnDone && g.phase === 'investigation' ? 'Done' : ''}
 				</div>
 			</div>
 		</>
@@ -1997,6 +2001,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 	const buttons: ReactNode[] = []
 	let info: ReactNode = null
 	const can = myTurn && me.actions > 0
+	const canEvade = can || (myTurn && heroExtra(g, me) === 'evade')
 	if (pop.kind === 'loc') {
 		const l = g.locs.find((x) => x.id === pop.id)!
 		code = l.code
@@ -2029,7 +2034,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				<button key="sf" className="btn" disabled={!canFight} onClick={() => go({ t: 'fight', enemy: site.uid })}>
 					Fight the room ({skillValue(g, me, 'c', 'fight')} vs {enemyStat(g, site, 'fight')})
 				</button>,
-				<button key="se" className="btn" disabled={!can || !engagedWith(g, site, me)} onClick={() => go({ t: 'evade', enemy: site.uid })}>
+				<button key="se" className="btn" disabled={!canEvade || !engagedWith(g, site, me)} onClick={() => go({ t: 'evade', enemy: site.uid })}>
 					Evade the room ({skillValue(g, me, 'a', 'evade')} vs {enemyStat(g, site, 'evade')})
 				</button>,
 			)
@@ -2042,7 +2047,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		}
 		for (const ab of locAbilities(g, me))
 			buttons.push(
-				<button key={ab.what} className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || (ab.action && me.actions < 1)} onClick={() => go({ t: 'loc', loc: l.id, what: ab.what })}>
+				<button key={ab.what} className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || (ab.action && me.actions < 1 && !(heroExtra(g, me) === 'parley' && /^Parley\b/.test(ab.label)))} onClick={() => go({ t: 'loc', loc: l.id, what: ab.what })}>
 					{ab.action ? '➤ ' : '⚡ '}
 					{ab.label}
 				</button>,
@@ -2118,7 +2123,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 			<button key="f" className="btn" disabled={!canFight || !fightable} onClick={() => go({ t: 'fight', enemy: e.uid })}>
 				Fight ({skillValue(g, me, 'c', 'fight')} vs {enemyStat(g, e, 'fight')})
 			</button>,
-			<button key="e" className="btn" disabled={!can || !engagedWith(g, e, me)} onClick={() => go({ t: 'evade', enemy: e.uid })}>
+			<button key="e" className="btn" disabled={!canEvade || !engagedWith(g, e, me)} onClick={() => go({ t: 'evade', enemy: e.uid })}>
 				Evade ({skillValue(g, me, 'a', 'evade')} vs {enemyStat(g, e, 'evade')})
 			</button>,
 		)
@@ -2256,7 +2261,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		const mine = carOf(g, me) === c
 		for (const ab of locAbilities(g, me).filter((x) => (['drive', 'stop', 'start', 'leave'].includes(x.what) ? mine : x.what.endsWith(':' + c.code))))
 			buttons.push(
-				<button key={ab.what} className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || (ab.action && me.actions < 1)} onClick={() => go({ t: 'loc', loc: me.loc!, what: ab.what })}>
+				<button key={ab.what} className="btn glow" style={{ whiteSpace: 'normal', fontSize: 15 }} disabled={!myTurn || (ab.action && me.actions < 1 && !(heroExtra(g, me) === 'parley' && /^Parley\b/.test(ab.label)))} onClick={() => go({ t: 'loc', loc: me.loc!, what: ab.what })}>
 					{ab.action ? '➤ ' : '⚡ '}
 					{ab.label}
 				</button>,

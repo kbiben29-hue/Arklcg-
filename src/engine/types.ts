@@ -41,6 +41,8 @@ export interface Investigator {
 	play: InPlay[]
 	threat: InPlay[]
 	loc: string | null
+	/** where this round began (Monterey Jack); missing until the next round in games saved before December 24, 2026 */
+	from?: string | null
 	actions: number
 	turnDone: boolean
 	defeated: boolean

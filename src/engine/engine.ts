@@ -851,6 +851,7 @@ function phase(g: Game, p: Game['phase']) {
 	if (g.mael) g.mael.held = []
 	if (p === 'mythos') {
 		g.round++
+		for (const i of g.invs) i.from = i.loc
 		say(g, `— Round ${g.round}: Mythos phase —`)
 		g.agenda.doom++
 		say(g, `1 doom is placed on the agenda (${g.agenda.doom}).`)
@@ -870,6 +871,8 @@ function phase(g: Game, p: Game['phase']) {
 	} else if (p === 'investigation') {
 		say(g, `— Round ${g.round}: Investigation phase —`)
 		for (const i of g.invs) (i.turnDone = false), (i.actions = 3)
+		// the first round has no mythos phase
+		if (g.round === 1) for (const i of g.invs) i.from = i.loc
 		later(g, { k: 'nextTurn' })
 	} else if (p === 'enemy') {
 		say(g, '— Enemy phase —')
@@ -981,6 +984,10 @@ function endTurn(g: Game, i: Investigator) {
 	if (i.turnDone) return
 	// Agatha Crane, when her turn ends: whatever the event does comes before the end
 	if (AGATHAS.includes(i.code) && !isOut(i) && i.used.includes('tokens@round') && !i.used.includes('heroEnd@round')) {
+		i.used.push('heroEnd@round')
+		return now(g, { k: 'heroTry', inv: i.idx, when: 'turnEnd' }, { k: 'heroEndTurn', inv: i.idx })
+	}
+	if (i.code === HERO.monterey && !isOut(i) && !i.used.includes('heroEnd@round')) {
 		i.used.push('heroEnd@round')
 		return now(g, { k: 'heroTry', inv: i.idx, when: 'turnEnd' }, { k: 'heroEndTurn', inv: i.idx })
 	}
@@ -1422,14 +1429,14 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
 	// Dissonant Voices: you cannot play assets or events
 	if (i.threat.some((t) => t.code === NIGHT.voices)) return { ok: false, why: 'Dissonant Voices', fast }
-	if (costOf(g, i, c.code) > i.resources) return { ok: false, why: 'Not enough resources', fast }
-	if (!fast && i.actions < 1) return { ok: false, why: 'No actions left', fast }
+	if (costOf(g, i, c.code) - (aminaCan(i, c.code) ? 3 : 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
+	if (!fast && i.actions < 1 && !heroExtraPlays(g, i, c.code)) return { ok: false, why: 'No actions left', fast }
 	if (pc.type === 'asset') {
 		const slots = slotsOf(c.code)
 		const fixed = i.play.filter((x) => PCARDS[x.code]?.permanent).flatMap((x) => slotsOf(x.code))
 		// The Twisted Hollow: the Vale Lantern takes up a hand slot (unless you play alone)
 		if (g.hollow?.lantern.owner === i.idx && players(g) > 1) fixed.push('hand')
-		if (slots.some((slot) => [...fixed, ...slots].filter((s) => s === slot).length > (SLOT_LIMIT[slot] ?? 1))) {
+		if (slots.some((slot) => [...fixed, ...slots].filter((s) => s === slot).length > slotLimit(i, slot))) {
 			return { ok: false, why: 'No available slot', fast }
 		}
 	}
@@ -1457,7 +1464,20 @@ export function engagedWith(g: Game, e: Enemy, i: Investigator) {
 	return e.engaged === i.idx || (massive(g, e) && !!e.loc && e.loc === i.loc)
 }
 
+/** An investigator's own additional action goes first when the action is one it can be used for: the other three stay free. */
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
+	if (!heroExtraFits(g, i, it)) return turnDo(g, i, it)
+	const had = i.actions++
+	i.used.push('heroExtra@round')
+	const ok = turnDo(g, i, it)
+	// refused, or it cost no action after all
+	if (ok === false || i.actions > had) {
+		i.actions--
+		i.used = i.used.filter((u) => u !== 'heroExtra@round')
+	}
+	return ok
+}
+function turnDo(g: Game, i: Investigator, it: Intent): boolean | void {
 	const l = loc(g, i.loc)!
 	// The Twisted Hollow: Judith's extra action can only fight, Theo's can only move
 	const sh = g.hollow ?? g.house ?? g.night ?? g.final ?? g.eve
@@ -1556,13 +1576,19 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			const pl = playable(g, i, c)
 			if (!pl.ok) return false
 			g.prompt = null
-			i.resources -= costOf(g, i, c.code)
-			// Desiccation: as an additional cost to play a card, take 1 damage (each copy)
-			const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
-			if (desic) later(g, { k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' })
-			const combat = PCARDS[c.code].type === 'event' && eventEffects(c.code).effects.some((e) => e.k === 'fight' || e.k === 'evade')
-			if (!pl.fast) spendAction(g, i, 1, !combat)
-			later(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true })
+			if (aminaCan(i, c.code)) {
+				const cost = costOf(g, i, c.code)
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: `Play ${nameOf(c.code)}: 3 resources less, with 1 doom on it?`,
+					options: [
+						{ id: 'cut', label: `Pay ${Math.max(0, cost - 3)}: 1 doom on it`, code: c.code },
+...(cost <= i.resources ? [{ id: 'full', label: `Pay ${cost}: no doom`, code: c.code }] : []),
+					],
+					then: 'heroAmina', data: c.uid,
+				}
+				return
+			}
+			payAndPlay(g, i, c)
 			return
 		}
 		case 'ability':
@@ -1711,6 +1737,17 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 	return false
 }
 
+/** Pay for a card with resources (and an action, unless it is fast) and play it. */
+function payAndPlay(g: Game, i: Investigator, c: PlayerCard, off = 0) {
+	i.resources -= Math.max(0, costOf(g, i, c.code) - off)
+	// Desiccation: as an additional cost to play a card, take 1 damage (each copy)
+	const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
+	if (desic) later(g, { k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' })
+	const combat = PCARDS[c.code].type === 'event' && eventEffects(c.code).effects.some((e) => e.k === 'fight' || e.k === 'evade')
+	if (!isFast(c.code)) spendAction(g, i, 1, !combat)
+	later(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true })
+}
+
 function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, duringTest: boolean): boolean | void {
 	const c = uid === 'inv' ? { code: i.code, uid: -1, exhausted: false } : i.play.find((x) => x.uid === uid)
 	if (!c) return false
@@ -1722,6 +1759,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	}
 	if (duringTest && ab.timing === 'action') return false
 	if (ab.timing === 'action' && i.actions < Math.max(1, ab.actions)) return false
+	if (uid === 'inv' && i.code === HERO.carson && !carsonOthers(g, i).length) return false
 	if (ab.exhaust && c.exhausted) return false
 	const ip = c as InPlay
 	if (ab.spend && (ip.uses ?? 0) < ab.spend.n) return false
@@ -1737,6 +1775,11 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	if (ab.resources) i.resources -= ab.resources
 	const name = card(c.code).name
 	say(g, `${i.name} uses ${name}.`)
+	// Michael McGlen: after you spend ammo from a Firearm, 1 resource, once per Firearm per round
+	if (i.code === HERO.michael && ab.spend && ip.useKind === 'ammo' && hasTrait(c.code, 'firearm') && !i.used.includes(`heroAmmo${ip.uid}@round`)) {
+		i.used.push(`heroAmmo${ip.uid}@round`)
+		now(g, { k: 'heroGain', inv: i.idx, n: 1 })
+	}
 	if (duringTest && g.test) {
 		for (const e of ab.effects)
 			if (e.k === 'boost' && (e.skill === g.test.skill || e.skill === 'any')) {
@@ -1750,6 +1793,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 		const fightLike = ab.effects.some((e) => e.k === 'fight' || e.k === 'evade')
 		spendAction(g, i, Math.max(1, ab.actions), !fightLike)
 	}
+	if (uid === 'inv' && i.code === HERO.carson) return void later(g, { k: 'heroCarson', inv: i.idx })
 	if (ab.discardSelf && uid !== 'inv') discardInPlay(g, i, ip)
 	for (const e of ab.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
 	if (!ab.effects.length || !ab.auto) later(g, { k: 'manual', inv: i.idx, code: c.code, text: ab.text })
@@ -1759,13 +1803,15 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 // ---------------------------------------------------------------- investigator abilities
 // The reactions and ⚡ abilities printed on the investigators' own cards. A reaction is asked with its card (or the
 // cards it can target) as the choice; one that is all gain and has no limit to save it for just happens.
-type HeroWhen = 'defeat' | 'horror' | 'hurt' | 'soaked' | 'attacked' | 'engaged' | 'test' | 'evaded' | 'turn' | 'moved' | 'clue' | 'draw' | 'played' | 'assetGone' | 'healed' | 'struck' | 'turnEnd'
+type HeroWhen = 'defeat' | 'horror' | 'hurt' | 'soaked' | 'attacked' | 'engaged' | 'test' | 'evaded' | 'turn' | 'moved' | 'clue' | 'draw' | 'played' | 'assetGone' | 'healed' | 'struck' | 'turnEnd' | 'event' | 'attackedNear'
 const HERO = {
 	roland: '01501', skids: '01503', agnes: '01504', joe: '12004', dexter: '12010', dexterOld: '07004', daniela: '08001', zoey: '02001', rex: '02002', pete: '02005',
 	mark: '03001', yorick: '03005', leo: '04001', ursula: '04002', carolyn: '05001', carolynDeck: '60251', rita: '05005', tommy: '06001', trish: '07003', kymani: '09008',
 	charlie: '09018', lucius: '11004', harvey: '60201', winifred: '60301', andre: '60351', marie: '60451', stella: '60501', jenny: '90084',
 	wendy: '01505', mateo: '04004', silas: '07005', isabelle: '12013', minh: '03002', jim: '90049', skidsOld: '90008',
 	mary: '07001', kohaku: '10012', mateoDeck: '90081', zoeyDeck: '90059', wendyDeck: '90037', rexDeck: '90078', jacqueline: '60401', agatha: '11007', agathaMystic: '11008',
+	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
+	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 } as const
 const AGATHAS: string[] = [HERO.agatha, HERO.agathaMystic]
 const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> = {
@@ -1798,6 +1844,15 @@ const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> =
 	[HERO.kohaku]: { on: ['turn'] },
 	[HERO.zoeyDeck]: { on: ['struck'], limit: 'phase' },
 	[HERO.wendyDeck]: { on: ['evaded'] },
+	[HERO.danielaNew]: { on: ['attackedNear'], limit: 'round' },
+	[HERO.monterey]: { on: ['turnEnd'] },
+	[HERO.montereyDeck]: { on: ['clue'], limit: 'round' },
+	[HERO.marion]: { on: ['event'], limit: 'round' },
+	// (run where they happen: the evasion, playing the asset, the damage, the shot)
+	[HERO.kymani]: { on: [] },
+	[HERO.amina]: { on: [], limit: 'round' },
+	[HERO.nathaniel]: { on: [], limit: 'phase' },
+	[HERO.michael]: { on: [] },
 	[HERO.agatha]: { on: ['turnEnd'] },
 	[HERO.agathaMystic]: { on: ['turnEnd'] },
 }
@@ -1820,6 +1875,80 @@ function heroUse(i: Investigator) {
 /** Something happened that the investigator's reaction may answer. It is weighed when its step comes up. */
 function hero(g: Game, i: Investigator, when: HeroWhen, data: Record<string, unknown> = {}) {
 	if (HERO_WHEN[i.code]?.on.includes(when) && !heroSpent(i)) now(g, { k: 'heroTry', inv: i.idx, when, ...data })
+}
+
+// "You may take an additional action during your turn, which can only be used …": one a round, on top of the three.
+type ExtraKind = 'evade' | 'parley' | 'tome' | 'event' | 'spell' | 'carson'
+const HERO_EXTRA: Record<string, ExtraKind> = {
+	[HERO.daisy]: 'tome', [HERO.finn]: 'evade', [HERO.trishDeck]: 'evade', [HERO.alessandra]: 'parley', [HERO.miguel]: 'event', [HERO.marieLambeau]: 'spell', [HERO.carson]: 'carson',
+}
+export const EXTRA_LABEL: Record<ExtraKind, string> = { evade: 'evade', parley: 'parley', tome: 'Tome', event: 'event', spell: 'Spell', carson: 'ability' }
+/** What this investigator's own additional action can still be used for this turn. */
+export function heroExtra(g: Game, i: Investigator): ExtraKind | null {
+	const kind = HERO_EXTRA[i.code]
+	if (!kind || g.active !== i.idx || g.outOfTurn || i.used.includes('heroExtra@round')) return null
+	// Marie Lambeau: only while there is doom among the cards you control
+	if (kind === 'spell' && !(i.doom || i.play.some((c) => c.doom > 0))) return null
+	return kind
+}
+/** … to play this card (an event with "Evade." on it is an evade action too)? */
+function heroExtraPlays(g: Game, i: Investigator, code: string) {
+	const kind = heroExtra(g, i)
+	if (!kind || isFast(code)) return false
+	const event = PCARDS[code]?.type === 'event'
+	return (kind === 'event' && event) || (kind === 'spell' && hasTrait(code, 'spell')) || (kind === 'evade' && event && /<b>Evade/.test(PCARDS[code].text ?? '')) || (kind === 'parley' && event && /<b>Parley/.test(PCARDS[code].text ?? ''))
+}
+/** … on this ➤ ability? */
+function heroExtraUses(g: Game, i: Investigator, uid: number | 'inv', code: string, ab: { timing: string; text: string } | undefined) {
+	const kind = heroExtra(g, i)
+	if (!kind || ab?.timing !== 'action') return false
+	if (uid === 'inv') return kind === 'carson'
+	return (kind === 'tome' && hasTrait(code, 'tome')) || (kind === 'spell' && hasTrait(code, 'spell')) || (kind === 'evade' && /\bEvade(\.| \()/.test(ab.text)) || (kind === 'parley' && /\bParley(\.| \()/.test(ab.text))
+}
+function heroExtraFits(g: Game, i: Investigator, it: Intent): boolean {
+	const kind = heroExtra(g, i)
+	if (!kind) return false
+	if (it.t === 'evade') return kind === 'evade'
+	if (it.t === 'parley') return kind === 'parley' && /Parley/.test(parleyOptions(g, i).find((o) => o.code === it.code)?.label ?? '')
+	if (it.t === 'loc') return kind === 'parley' && locAbilities(g, i).some((x) => x.what === it.what && x.action && /^Parley\b/.test(x.label))
+	if (it.t === 'play') {
+		const c = i.hand.find((x) => x.uid === it.uid)
+		return !!c && heroExtraPlays(g, i, c.code)
+	}
+	if (it.t === 'ability') {
+		const code = it.uid === 'inv' ? i.code : i.play.find((x) => x.uid === it.uid)?.code
+		return !!code && heroExtraUses(g, i, it.uid, code, abilities(code)[it.ab])
+	}
+	return false
+}
+/** Carson Sinclair: who at his location can still be given an action this round? */
+const carsonOthers = (g: Game, i: Investigator) => g.invs.filter((x) => x !== i && !isOut(x) && !!x.loc && x.loc === i.loc && !x.used.includes('heroCarson@round'))
+/** Amina Zidane: 3 resources less for an asset that enters play with 1 doom on it, once per round. */
+const aminaCan = (i: Investigator, code: string) => i.code === HERO.amina && PCARDS[code]?.type === 'asset' && !heroSpent(i)
+/** Monterey Jack: how many locations away the round began. */
+function heroAway(g: Game, i: Investigator): number {
+	if (!i.from || !i.loc || !loc(g, i.from)) return 0
+	const seen = new Set([i.from])
+	let edge = [i.from]
+	for (let n = 0; edge.length; n++) {
+		if (edge.includes(i.loc)) return n
+		edge = [...new Set(edge.flatMap((id) => connected(g, id)))].filter((id) => !seen.has(id))
+		for (const id of edge) seen.add(id)
+	}
+	return 0
+}
+/** A card discards an enemy: it is not defeated, and what it holds stays at its location. */
+function heroDiscardEnemy(g: Game, i: Investigator, e: Enemy) {
+	if (g.job) return jobDiscardEnemy(g, e)
+	g.enemies = g.enemies.filter((x) => x !== e)
+	const l = loc(g, e.loc)
+	if (l) {
+		l.clues += e.clues ?? 0
+		for (const k of e.keys) (l.keys.push(k), l.hiddenKeys.push(k))
+	}
+	if (PCARDS[e.code]) g.invs[e.owner ?? i.idx].discard.push({ uid: e.uid, code: e.code })
+	else if (g.night && NIGHT.deck.includes(e.code)) g.night.enemyDiscard.push(e.code)
+	else g.encDiscard.push(e.code)
 }
 
 /** You may take an additional action during your turn this round: now, or when your turn comes. */
@@ -1963,6 +2092,23 @@ function heroTry(g: Game, i: Investigator, s: Step) {
 		case HERO.agatha:
 		case HERO.agathaMystic:
 			return ask('Your turn ends: play a Spell or Insight event from your discard pile? (then it leaves the game)', heroCards(i.discard.filter((c) => PCARDS[c.code]?.type === 'event' && (hasTrait(c.code, 'spell') || hasTrait(c.code, 'insight')) && heroPlayable(g, i, c)), (c) => `Play ${nameOf(c.code)} (${costOf(g, i, c.code)})`))
+		case HERO.danielaNew:
+			if (e && fightTargets(g, i).includes(e) && !slumbering(e)) ask(`${nameOf(e.code)} attacked: fight it now?`, [{ id: 'yes', label: `Fight ${nameOf(e.code)}`, code: e.code }], { enemy: e.uid })
+			return
+		case HERO.monterey: {
+			const n = heroAway(g, i)
+			if (n >= 2) return now(g, { k: 'heroGain', inv: i.idx, n: 1 }, { k: 'draw', inv: i.idx, n: 1 })
+			if (n) ask('Your turn ends away from where the round began: gain 1 resource or draw 1 card?', [{ id: 'res', label: 'Gain 1 resource', code: i.code }, { id: 'card', label: 'Draw 1 card', code: i.code }])
+			return
+		}
+		case HERO.montereyDeck: {
+			const at = loc(g, s.loc)
+			const x = at ? ((ENC[at.code] as { shroud?: number })?.shroud ?? 0) : 0
+			if (at && !at.clues && at.id === i.loc && x > 0 && i.deck.length) ask(`You discovered the last clue: search the top ${Math.min(x, i.deck.length)} cards of your deck for a Charm or Relic to play for ${x} less?`, [{ id: 'yes', label: 'Search your deck', code: at.code }], { n: x })
+			return
+		}
+		case HERO.marion:
+			return ask('You played an event: draw 1 card, then you may play a different event?', self('Draw 1 card'), { code: s.code })
 		case HERO.marie:
 			return ask('Damage was placed on you: draw 2 cards, then discard 1 of them?', self('Draw 2, discard 1'))
 	}
@@ -1972,7 +2118,7 @@ function heroTry(g: Game, i: Investigator, s: Step) {
 function heroDo(g: Game, i: Investigator, s: Step) {
 	const c = s.choice as string
 	if (c === 'skip' || isOut(i)) return
-	const d = (s.data ?? {}) as { enemy?: number; uid?: number; n?: number; who?: number }
+	const d = (s.data ?? {}) as { enemy?: number; uid?: number; n?: number; who?: number; code?: string }
 	heroUse(i)
 	say(g, `${i.name} reacts.`)
 	switch (i.code) {
@@ -2037,6 +2183,29 @@ function heroDo(g: Game, i: Investigator, s: Step) {
 		case HERO.agathaMystic:
 			now(g, { k: 'heroExile', inv: i.idx, uid: Number(c) })
 			return heroPlay(g, i, Number(c))
+		case HERO.danielaNew: {
+			const e = enemy(g, d.enemy!)
+			if (!e) return
+			const f = fightStep(g, i, e, 0, 0, 'c', 'Fight')
+			// an attack in the middle of a skill test (Retaliate): her own test waits until that one is over
+			const at = g.test ? g.steps.findIndex((x) => x.k === 'clearTest') : -1
+			if (at >= 0) return void g.steps.splice(at + 1, 0, f)
+			return now(g, f)
+		}
+		case HERO.monterey:
+			return now(g, c === 'card' ? { k: 'draw', inv: i.idx, n: 1 } : { k: 'heroGain', inv: i.idx, n: 1 })
+		case HERO.montereyDeck: {
+			const top = i.deck.slice(0, d.n)
+			const found = top.filter((x) => PCARDS[x.code]?.type === 'asset' && (hasTrait(x.code, 'charm') || hasTrait(x.code, 'relic')) && heroPlayable(g, i, x, d.n))
+			if (!found.length) {
+				say(g, 'No Charm or Relic to play among them.')
+				return now(g, { k: 'heroFound', inv: i.idx, choice: 'skip', data: d.n })
+			}
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Play which?', options: heroCards(found, (x) => `Play ${nameOf(x.code)} (${Math.max(0, costOf(g, i, x.code) - d.n!)})`), then: 'heroFound', data: d.n, optional: true }
+			return
+		}
+		case HERO.marion:
+			return now(g, { k: 'draw', inv: i.idx, n: 1 }, { k: 'heroMarion', inv: i.idx, code: d.code })
 		case HERO.marie:
 			return now(g, { k: 'draw', inv: i.idx, n: 2 }, { k: 'heroMarie', inv: i.idx, had: i.hand.map((x) => x.uid) })
 	}
@@ -2069,6 +2238,61 @@ function heroStep(g: Game, s: Step) {
 			const c = i.hand.find((x) => x.uid === Number(s.choice))
 			if (c) discardFromHand(g, i, c)
 			return
+		}
+		// Monterey Jack: the card found is played for less, the rest is shuffled
+		case 'heroFound': {
+			const c = i.deck.find((x) => x.uid === Number(s.choice))
+			i.deck = shuffle(i.deck.filter((x) => x !== c), rng(g))
+			if (!c) return
+			i.hand.push(c)
+			return heroPlay(g, i, c.uid, s.data as number)
+		}
+		case 'heroMarion': {
+			const more = isOut(i) ? [] : i.hand.filter((c) => PCARDS[c.code]?.type === 'event' && nameOf(c.code) !== nameOf(s.code) && heroPlayable(g, i, c))
+			if (more.length) g.prompt = { kind: 'choose', inv: i.idx, title: 'Play a different event?', options: heroCards(more, (c) => `Play ${nameOf(c.code)} (${costOf(g, i, c.code)})`), then: 'heroMarionDo', optional: true }
+			return
+		}
+		case 'heroMarionDo':
+			return s.choice === 'skip' ? undefined : heroPlay(g, i, Number(s.choice))
+		case 'heroAmina': {
+			const c = i.hand.find((x) => x.uid === s.data)
+			if (!c) return
+			payAndPlay(g, i, c, s.choice === 'cut' ? 3 : 0)
+			if (s.choice !== 'cut') return
+			heroUse(i)
+			return later(g, { k: 'heroDoom', inv: i.idx, uid: c.uid })
+		}
+		case 'heroDoom': {
+			const c = i.play.find((x) => x.uid === s.uid)
+			if (!c) return
+			c.doom++
+			return say(g, `${nameOf(c.code)} enters play with 1 doom on it.`)
+		}
+		case 'heroCarson': {
+			const near = carsonOthers(g, i)
+			if (near.length && !isOut(i)) g.prompt = { kind: 'choose', inv: i.idx, title: 'Who takes an action now?', options: near.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'heroCarsonDo' }
+			return
+		}
+		case 'heroCarsonDo': {
+			const x = g.invs[Number(s.choice)]
+			if (!x || isOut(x)) return
+			x.used.push('heroCarson@round')
+			say(g, `${x.name} takes an action as if it were their turn.`)
+			return actOutOfTurn(g, x)
+		}
+		// Kymani Jones evaded an exhausted enemy by at least its remaining health
+		case 'heroKymaniOff': {
+			const e = enemy(g, s.enemy)
+			if (!e || isOut(i) || (g.test?.by ?? 0) < enemyHp(g, e) - e.damage) return
+			g.undoAction = null
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Discard ${nameOf(e.code)}?`, options: [{ id: 'yes', label: 'Discard it', code: e.code }], then: 'heroKymaniDo', data: e.uid, optional: true }
+			return
+		}
+		case 'heroKymaniDo': {
+			const e = s.choice === 'yes' ? enemy(g, s.data as number) : undefined
+			if (!e) return
+			say(g, `${i.name} is rid of ${nameOf(e.code)}: it is discarded.`)
+			return heroDiscardEnemy(g, i, e)
 		}
 		// bless and curse tokens for the bag
 		case 'heroTokens':
@@ -3157,6 +3381,7 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	say(g, `${nameOf(e.code)} attacks ${i.name}: ${dmg} damage, ${c.hor ?? 0} horror.`)
 	// (not an attack of opportunity you provoked)
 	if (!aoo) hero(g, i, 'attacked', { enemy: uid })
+	for (const x of g.invs) if (x.code === HERO.danielaNew && !isOut(x) && x.loc && x.loc === i.loc) hero(g, x, 'attackedNear', { enemy: uid })
 	if (salt) saltOff(g)
 	if (g.light && e.code === LIGHT.oceiros && g.phase === 'enemy') now(g, { k: 'lightSeized', enemy: uid, inv: idx })
 	if (g.hollow) now(g, { k: 'hollowAfterAttack', enemy: uid, inv: idx })
@@ -3404,8 +3629,8 @@ export function assetSlots(g: Game, code: string): string[] {
 	if (code === ELINA.dawson) return g.elina || (g.lair && !g.lair.dawsonAlly) ? [] : ['ally']
 	return slotsOf(code)
 }
-/** Charlie Kane: 2 additional ally slots. */
-const slotLimit = (i: Investigator, slot: string) => (SLOT_LIMIT[slot] ?? 1) + (slot === 'ally' && i.play.some((x) => x.code === COBC.charlie) ? 2 : 0)
+/** Charlie Kane: 2 additional ally slots (3 as an investigator). Marion Tavares: 1 fewer hand slot. */
+const slotLimit = (i: Investigator, slot: string) => (SLOT_LIMIT[slot] ?? 1) + (slot === 'ally' && i.play.some((x) => x.code === COBC.charlie) ? 2 : 0) + (slot === 'ally' && i.code === HERO.charlie ? 3 : 0) - (slot === 'hand' && i.code === HERO.marion ? 1 : 0)
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
 	const slots = (code: string) => assetSlots(g, code)
 	for (const slot of new Set(slots(played.code))) {
@@ -3449,6 +3674,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean) {
 	const ev = eventEffects(c.code)
 	for (const e of ev.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
 	if (!ev.effects.length) later(g, { k: 'manual', inv: i.idx, code: c.code, text: pc.text ?? '' })
+	if (i.code === HERO.marion && g.active === i.idx && !g.outOfTurn && !heroSpent(i)) later(g, { k: 'heroTry', inv: i.idx, when: 'event', code: c.code })
 }
 
 /** Where a card's move can take you. */
@@ -3582,11 +3808,14 @@ function fightStep(g: Game, i: Investigator, e: Enemy, bonus: number, dmg: numbe
 	})
 }
 function evadeStep(g: Game, i: Investigator, e: Enemy, bonus: number, skill: Skill): Step {
+	// Kymani Jones, an exhausted non-Elite enemy: add your intellect, and discard it if you succeed by its remaining health
+	const kymani = i.code === HERO.kymani && e.exhausted && !e.site && !hasTrait(e.code, 'elite')
+	if (kymani) bonus += skillValue(g, i, 'i')
 	return testStep(g, i, skill, enemyStat(g, e, 'evade'), 'evade', `Evade ${nameOf(e.code)}`, {
 		target: e.uid,
 		bonus,
 		bonusNote: bonus ? `+${bonus}` : '',
-		onWin: [{ k: 'evaded', inv: i.idx, enemy: e.uid }],
+		onWin: [{ k: 'evaded', inv: i.idx, enemy: e.uid }, ...(kymani ? [{ k: 'heroKymaniOff', inv: i.idx, enemy: e.uid }] : [])],
 	})
 }
 
@@ -3953,6 +4182,11 @@ function strike(g: Game, i: Investigator, uid: number, n: number, src?: string) 
 	// Caught in the Crossfire: the damage waits for its test
 	if (g.job && src !== 'xf' && jobCrossfire(g, i, e, n, src)) return
 	if (slumbering(e)) return say(g, `${nameOf(e.code)} slumbers: nothing you do can harm ${/Hydra/.test(nameOf(e.code)) ? 'her' : 'him'}.`)
+	// Nathaniel Cho: 1 more damage by an event, once per phase
+	if (i.code === HERO.nathaniel && n > 0 && src && PCARDS[src]?.type === 'event' && !heroSpent(i) && !(g.night && NIGHT.reduced.includes(e.code))) {
+		heroUse(i)
+		n++
+	}
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (n > 0 && src !== 'enc') hero(g, i, 'struck')
@@ -4094,7 +4328,8 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 				!(ab.spend && c.uses < ab.spend.n) &&
 				!(ab.resources && i.resources < ab.resources) &&
 				!(ab.limit && i.used.includes(limitKey)) &&
-				!(ab.timing === 'action' && i.actions < Math.max(1, ab.actions)) &&
+				!(ab.timing === 'action' && i.actions + (heroExtraUses(g, i, c.uid, c.code, ab) ? 1 : 0) < Math.max(1, ab.actions)) &&
+				!(c.uid === 'inv' && i.code === HERO.carson && !carsonOthers(g, i).length) &&
 				!(COB_STORY.includes(c.code) && !cobAbilityOk(g, i, c.code)) &&
 				!(c.code === CHOSEN_FED && !chosenOk(g, i))
 			out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok })
@@ -4236,6 +4471,8 @@ export const residentsAt = residentAt
 
 /** Parley abilities of the residents at your location (for the UI and the bot). */
 export function parleyOptions(g: Game, i: Investigator): { code: string; label: string; ok: boolean; why?: string }[] {
+	// Alessandra Zorzi's additional action
+	if (heroExtra(g, i) === 'parley') i = { ...i, actions: i.actions + 1 }
 	if (g.elina) return elinaParleyOptions(g, i)
 	if (g.traces) return tracesParleyOptions(g, i)
 	if (g.job) return jobParleyOptions(g, i)
@@ -6069,7 +6306,7 @@ function lanternHand(g: Game, i: Investigator) {
 	if (players(g) < 2) return
 	const hands = i.play.filter((c) => slotsOf(c.code).includes('hand'))
 	const used = hands.reduce((n, c) => n + slotsOf(c.code).filter((s) => s === 'hand').length, 0)
-	if (used + 1 <= (SLOT_LIMIT.hand ?? 2)) return
+	if (used + 1 <= slotLimit(i, 'hand')) return
 	g.prompt = {
 		kind: 'choose', inv: i.idx, title: 'The Vale Lantern takes a hand slot: discard a hand asset',
 		options: hands.filter((c) => !PCARDS[c.code]?.permanent).map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })),

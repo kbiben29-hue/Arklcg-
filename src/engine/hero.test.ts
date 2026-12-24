@@ -1,9 +1,9 @@
 // The investigators' own reactions and ⚡ abilities, run by the engine.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { INVESTIGATORS, PCARDS } from '../data/data'
+import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, heroTests, inBag, newGame, sealsOn, testTotal, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, heroExtra, heroTests, inBag, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -286,8 +286,9 @@ test('whole games with these investigators play to the end', () => {
 	const all = ['01501', '01503', '01504', '12004', '12010', '07004', '08001', '02001', '02002', '02005', '03001', '03005', '04001', '04002', '05001', '60251', '05005', '06001', '07003', '09008', '09018', '11004', '60201', '60301', '60351', '60451', '60501', '90084']
 	const scenes = ['the_pit_of_despair', 'devil_reef', 'the_twisted_hollow', 'river_of_blood'] as const
 	const met = new Set<string>()
-	all.forEach((c, k) => {
-		let g = start2(c, all[(k + 5) % all.length], scenes[k % 4], k)
+	// (twice round, so that enough of the reactions come up)
+	;[...all, ...all].forEach((c, k) => {
+		let g = start2(c, all[(k + 5) % all.length], scenes[(k + (k >= all.length ? 1 : 0)) % 4], k)
 		const r = rand(k * 17 + 3)
 		for (let n = 0; !g.over && n < 6000; n++) {
 			if (g.prompt?.kind === 'choose' && g.prompt.then.startsWith('hero')) met.add(g.invs[g.prompt.inv].code)
@@ -665,6 +666,250 @@ test('whole games with the bless and curse investigators, everywhere their abili
 				const x = apply(g, it)
 				g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
 				for (const tok of ['bless', 'curse']) assert.ok(inBag(g, tok) + (g.seals ?? []).filter((s) => s.tok === tok).length <= 10)
+			}
+			assert.ok(g.over, `${code} in ${scenario} is stuck on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
+		}
+})
+
+// ---- 12c: additional actions for one thing only, and more reactions
+const spent = (g: Game) => ((g = structuredClone(g)), (g.invs[0].actions = 0), g)
+const handUid = (g: Game, code: string) => g.invs[0].hand.find((c) => c.code === code)!.uid
+const SPELL = '01560'
+const BOOK = '01531'
+const SLOW = '01535' // (ASSET is fast)
+
+test('Finn and Trish (12007): one evade a round on top of the three actions', () => {
+	for (const code of ['04003', '12007']) {
+		let g = foe(start(code))
+		assert.equal(heroExtra(g, g.invs[0]), 'evade')
+		assert.equal(apply(spent(g), { t: 'fight', enemy: last(g).uid }).prompt?.kind, 'turn', 'not to fight')
+		g = apply(g, { t: 'evade', enemy: last(g).uid })
+		assert.equal(g.prompt?.kind, 'commit')
+		assert.equal(g.invs[0].actions, 3, 'the additional action goes first')
+		g = foe(settle(g, false))
+		quiet(g)
+		assert.equal(heroExtra(g, g.invs[0]), null)
+		g = apply(g, { t: 'evade', enemy: last(g).uid })
+		assert.equal(g.invs[0].actions, 2)
+		// with nothing left but it
+		assert.equal(apply(spent(foe(start(code))), { t: 'evade', enemy: last(foe(start(code))).uid }).prompt?.kind, 'commit')
+	}
+	// an event that evades is an evade action too
+	const g = spent(hand(foe(start('04003')), '12079', SLOW))
+	assert.ok(playable(g, g.invs[0], g.invs[0].hand[0]).ok)
+	assert.ok(!playable(g, g.invs[0], g.invs[0].hand[1]).ok)
+})
+
+test('Daisy: a Tome ability with no action left, once; no other card', () => {
+	let g = spent(put(put(start('01502'), BOOK), SPELL, 0, 4))
+	const [book, spell] = g.invs[0].play.slice(-2)
+	const can = (x: Game, uid: number) => abilityOptions(x, x.invs[0], 'turn').find((a) => a.uid === uid)!.ok
+	assert.ok(can(g, book.uid) && !can(g, spell.uid))
+	g = settle(apply(g, { t: 'ability', uid: book.uid, ab: 0 }))
+	assert.equal(g.invs[0].actions, 0)
+	assert.ok(g.invs[0].play.find((c) => c.uid === book.uid)!.exhausted)
+	g = structuredClone(g)
+	g.invs[0].play.find((c) => c.uid === book.uid)!.exhausted = false
+	assert.ok(!can(g, book.uid))
+})
+
+test('Miguel plays an event, Marie (05006) a Spell while she has doom', () => {
+	let g = spent(hand(start('60551'), '12089', SLOW))
+	assert.ok(!playable(g, g.invs[0], g.invs[0].hand[1]).ok)
+	const res = g.invs[0].resources
+	g = settle(apply(g, { t: 'play', uid: handUid(g, '12089') }))
+	assert.equal(g.invs[0].resources, res + 3)
+	g = hand(g, '12089')
+	assert.ok(!playable(g, g.invs[0], g.invs[0].hand[0]).ok, 'once a round')
+	let m = spent(hand(start('05006'), SPELL, SLOW))
+	assert.ok(!playable(m, m.invs[0], m.invs[0].hand[0]).ok, 'no doom')
+	m = put(m, ASSET2)
+	m.invs[0].play.at(-1)!.doom = 1
+	assert.ok(playable(m, m.invs[0], m.invs[0].hand[0]).ok && !playable(m, m.invs[0], m.invs[0].hand[1]).ok)
+	m = settle(apply(m, { t: 'play', uid: handUid(m, SPELL) }))
+	assert.ok(m.invs[0].play.some((c) => c.code === SPELL) && m.invs[0].actions === 0)
+})
+
+test('Alessandra parleys with no action left, once', () => {
+	const x = newGame({ investigators: [{ code: '10009', deck: starterDeck(INVESTIGATORS.find((c) => c.code === '10009')!, weaknessPool()[0], 1) }], difficulty: 'standard', seed: 4, scenario: 'the_vanishing_of_elina_harper' })
+	let g = toTurn(x)
+	for (let n = 0; n < 40 && g.prompt?.kind !== 'turn'; n++) g = apply(g, botMove(g, rand(n + 1)))
+	g = bring(spent(g), '07076', g.invs[0].loc!, { clues: 1 })
+	const zadok = Object.values(ENC).find((c) => c.name === 'Zadok Allen')!.code
+	last(g).code = zadok
+	const o = () => parleyOptions(g, g.invs[0]).find((p) => p.code === `e${last(g).uid}`)!
+	assert.ok(o().ok, o().why)
+	g = apply(g, { t: 'parley', code: o().code })
+	assert.equal(g.prompt?.kind, 'commit')
+	assert.equal(g.invs[0].actions, 0)
+	g = settle(g, false)
+	assert.ok(!o().ok)
+})
+
+test('Carson gives an action to somebody beside him, each once a round', () => {
+	let g = start('09001', ['01501'])
+	g = structuredClone(g)
+	if (g.active !== 0) return assert.fail('Carson acts first')
+	assert.equal(heroExtra(g, g.invs[0]), 'carson')
+	g = use(g)
+	assert.deepEqual(opts(g).map((o) => o.code), ['01501'])
+	g = pickOf(g, '1')
+	assert.ok(g.prompt?.kind === 'turn' && g.prompt.inv === 1 && g.active === 1)
+	const r = g.invs[1].resources
+	g = settle(apply(g, { t: 'resource' }))
+	assert.equal(g.invs[1].resources, r + 1)
+	assert.ok(g.prompt?.kind === 'turn' && g.prompt.inv === 0 && g.active === 0)
+	assert.equal(g.invs[0].actions, 3)
+	assert.ok(!abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok, 'nobody left to give one to')
+	assert.ok(!g.invs[1].turnDone)
+	// alone there is nobody
+	const solo = start('09001')
+	assert.ok(!abilityOptions(solo, solo.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok)
+})
+
+test('Daniela (12001) fights back, also in the middle of a skill test', () => {
+	let g = foe(start('12001'))
+	const uid = last(g).uid
+	g = settle(step(g, { k: 'attack', enemy: uid, inv: 0, exhaust: false }))
+	assert.deepEqual(opts(g).map((o) => o.code), ['01170'])
+	const f = pickOf(g, 'yes')
+	assert.equal(f.prompt?.kind, 'commit')
+	assert.equal(f.test?.kind, 'fight')
+	assert.equal(f.invs[0].actions, 3)
+	quiet(settle(f, false))
+	quiet(settle(step(settle(f, false), { k: 'attack', enemy: uid, inv: 0, exhaust: false })))
+	// a failed test that lets the enemy attack: that test ends first
+	let t = settle(step(foe(start('12001')), { k: 'test', inv: 0, skill: 'w', diff: 9, kind: 'other', label: 'Test', onWin: [], onFail: [{ k: 'attack', enemy: uid, inv: 0, exhaust: false }] } as never), false)
+	t = pickOf(t, 'yes')
+	assert.ok(t.prompt?.kind === 'commit' && t.test?.kind === 'fight')
+	t = settle(t, false)
+	quiet(t)
+	assert.equal(t.test, null)
+})
+
+test('Monterey (08007): a resource or a card one location away, both from two', () => {
+	const base = start('08007')
+	assert.equal(base.invs[0].from, base.invs[0].loc)
+	const near = connected(base, base.invs[0].loc!)[0]
+	let g = structuredClone(base)
+	g.invs[0].from = near
+	g = apply(g, { t: 'endTurn' })
+	assert.deepEqual(opts(g).map((o) => o.id), ['res', 'card'])
+	const r = g.invs[0].resources
+	assert.equal(pickOf(g, 'res').invs[0].resources, r + 1 + (pickOf(g, 'res').round > g.round ? 1 : 0))
+	assert.ok(pickOf(g, 'skip').invs[0].turnDone || pickOf(g, 'skip').round > g.round)
+	// two away
+	const far = base.locs.find((l) => l.id !== base.invs[0].loc && !connected(base, base.invs[0].loc!).includes(l.id) && connected(base, l.id).some((n) => connected(base, base.invs[0].loc!).includes(n)))
+	if (far) {
+		g = structuredClone(base)
+		g.invs[0].from = far.id
+		g = apply(g, { t: 'endTurn' })
+		assert.ok(g.log.some((x) => JSON.stringify(x).includes('Monterey Jack gains 1 resource')))
+	}
+	// staying put, and a game saved before this was kept
+	for (const from of [base.invs[0].loc, undefined]) {
+		g = structuredClone(base)
+		g.invs[0].from = from
+		assert.notEqual(apply(g, { t: 'endTurn' }).prompt?.kind, 'choose')
+	}
+})
+
+test('Monterey (90062) searches for a Charm or Relic after the last clue', () => {
+	let g = clues(start('90062'), 1)
+	g.invs[0].deck.unshift({ uid: 9001, code: '01559' })
+	const size = g.invs[0].deck.length
+	g = step(g, { k: 'eff', inv: 0, eff: { k: 'discover', n: 1 }, src: ASSET })
+	assert.deepEqual(opts(g).map((o) => o.id), ['yes'])
+	assert.equal(pickOf(g, 'skip').invs[0].deck.length, size)
+	g = pickOf(g, 'yes')
+	assert.deepEqual(opts(g).map((o) => o.id), ['9001'])
+	const r = g.invs[0].resources
+	const x = ENC[g.locs.find((l) => l.id === g.invs[0].loc)!.code].shroud!
+	g = settle(pickOf(g, '9001'))
+	assert.ok(g.invs[0].play.some((c) => c.uid === 9001))
+	assert.equal(g.invs[0].resources, r - Math.max(0, 2 - x))
+	assert.equal(g.invs[0].deck.length, size - 1)
+	// clues left: nothing
+	quiet(step(clues(start('90062'), 2), { k: 'eff', inv: 0, eff: { k: 'discover', n: 1 }, src: ASSET }))
+})
+
+test('Kymani: intellect on an exhausted enemy, and out of the game', () => {
+	let g = foe(start('09008'), { exhausted: true })
+	const uid = last(g).uid
+	const plain = apply(foe(start('09008')), { t: 'evade', enemy: uid })
+	g = apply(g, { t: 'evade', enemy: uid })
+	assert.equal(testTotal(g), testTotal(plain) + skillValue(g, g.invs[0], 'i'))
+	g = settle(g)
+	assert.deepEqual(opts(g).map((o) => o.code), ['01170'])
+	assert.ok(pickOf(g, 'skip').enemies.some((e) => e.uid === uid))
+	const v = g.victory.length
+	g = pickOf(g, 'yes')
+	assert.ok(!g.enemies.some((e) => e.uid === uid) && g.victory.length === v)
+	quiet(settle(plain))
+})
+
+test('Amina: 3 less for 1 doom, once a round', () => {
+	let g = hand(start('09011'), ASSET2, ASSET)
+	g.invs[0].resources = 1
+	assert.ok(playable(g, g.invs[0], g.invs[0].hand[0]).ok)
+	g = apply(g, { t: 'play', uid: handUid(g, ASSET2) })
+	assert.deepEqual(opts(g).map((o) => o.id), ['cut'], 'she cannot pay 3')
+	assert.ok(canCancel(g))
+	const rich = hand(start('09011'), ASSET2)
+	const full = settle(pickOf(apply(rich, { t: 'play', uid: handUid(rich, ASSET2) }), 'full'))
+	assert.ok(full.invs[0].play.find((x) => x.code === ASSET2)!.doom === 0 && full.invs[0].resources === 6)
+	g = settle(pickOf(g, 'cut'))
+	const c = g.invs[0].play.find((x) => x.code === ASSET2)!
+	assert.ok(c.doom === 1 && g.invs[0].resources === 1 && g.invs[0].actions === 2)
+	assert.ok(!playable(g, g.invs[0], g.invs[0].hand[0]).ok, 'the next one costs what it says')
+})
+
+test('Nathaniel: 1 more damage by an event, once a phase', () => {
+	const g = foe(start('60101'), { damage: -10 })
+	const hit = (x: Game, src?: string) => settle(step(x, { k: 'hitEnemy', inv: 0, enemy: last(x).uid, n: 1, src }))
+	assert.equal(last(hit(g)).damage, -9)
+	const a = hit(g, '01551')
+	assert.equal(last(a).damage, -8)
+	assert.equal(last(hit(a, '01551')).damage, -7)
+})
+
+test('Michael: a resource for the first shot of each Firearm', () => {
+	let g = put(foe(start('11011'), { damage: -10 }), '01516', 0, 4)
+	g.invs[0].play.at(-1)!.useKind = 'ammo'
+	const gun = g.invs[0].play.at(-1)!.uid
+	const r = g.invs[0].resources
+	for (const n of [1, 1]) {
+		g = settle(apply(g, { t: 'ability', uid: gun, ab: 0 }), false)
+		assert.equal(g.invs[0].resources, r + n)
+	}
+	assert.equal(g.invs[0].play.find((c) => c.uid === gun)!.uses, 2)
+})
+
+test('Marion: a card after an event, then a different event; one hand slot', () => {
+	let g = hand(start('11001'), '12089', '12089', '01557')
+	g = settle(apply(g, { t: 'play', uid: handUid(g, '12089') }))
+	assert.deepEqual(opts(g).map((o) => o.code), ['11001'])
+	g = settle(pickOf(g, 'yes'))
+	assert.deepEqual(opts(g).map((o) => o.code), ['01557'])
+	g = settle(pickOf(g, opts(g)[0].id))
+	quiet(g)
+	assert.equal(g.invs[0].actions, 2)
+	let h = hand(start('11001'), ASSET, ASSET2)
+	h = settle(apply(h, { t: 'play', uid: handUid(h, ASSET) }))
+	h = settle(apply(h, { t: 'play', uid: handUid(h, ASSET2) }))
+	assert.equal(h.prompt?.kind, 'choose', 'the second hand asset pushes the first out')
+})
+
+test('whole games with the investigators of 12c', () => {
+	for (const [n, code] of ['01502', '04003', '12007', '10009', '60551', '05006', '09001', '12001', '08007', '90062', '09008', '09011', '60101', '11011', '11001'].entries())
+		for (const [k, scenario] of (['the_pit_of_despair', 'the_vanishing_of_elina_harper', 'river_of_blood'] as Game['scenario'][]).entries()) {
+			const r = rand(n * 30 + k + 1)
+			let g = start2(code, '01501', scenario, n * 10 + k)
+			for (let m = 0; m < 8000 && !g.over; m++) {
+				const own = g.prompt?.kind === 'turn' && g.prompt.inv === 0 ? abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv' && a.ok) : undefined
+				const x = apply(g, own && r() < 0.4 ? { t: 'ability', uid: 'inv', ab: own.ab } : botMove(g, r))
+				g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
+				for (const i of g.invs) assert.ok(i.actions >= 0 && i.resources >= 0, `${code}: ${i.actions} actions, ${i.resources} resources`)
 			}
 			assert.ok(g.over, `${code} in ${scenario} is stuck on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
 		}

@@ -109,9 +109,13 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     sign and of cards done by hand whose text seals, cancels or ignores a token.
   - Left from 12b, for later steps: Rex (90078)'s own reaction (his clue or 2 curse tokens, the other instead) is an "instead" effect: do it with step 14. Darrell needs evidence on his
     Kodak, and the Kodak in play from the start: do him with step 13.
-  - Left, 12c (the rest): Daniela (12001), additional actions that may only be used for one thing (Daisy, Finn, Trish 12007, Alessandra, Miguel, Bob, Tony…), Sefina, Lola, Diana, Mandy, Monterey (both),
-    Vincent, Kymani's reaction, Amina, Kate, Hank and his two Resolute sides, Marion, Michael, Gloria, George, Subject 5U-21, Nathaniel, Tommy (60151),
-    Daisy (90001), Roland (90024), Pete (90046), Jenny's ⚡ (90084), Carson. Also: Ursula and Daniela offer only the basic action, not an Investigate or Fight ability on a card;
-    the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
+  - Done 2026-12-24 (12c, first half; `HERO_EXTRA` in engine.ts), 15 more, 58 in all. An additional action for one thing only: Daisy (01502, Tomes), Finn and Trish (12007, evade),
+    Alessandra (parley), Miguel (events), Marie (05006, Spells while she has doom), Carson (gives an action to somebody at his location). Reactions: Daniela (12001), both Montereys, Kymani,
+    Amina, Nathaniel, Michael, Marion (and her 1 hand slot fewer). Charlie Kane (09018) has his 3 more ally slots.
+    Guesses (ArkhamDB's rulings could not be opened): an event with "Evade." or "Parley." can be played with that additional action; the additional action is used before the other three;
+    Kymani always adds their intellect, and may then discard the enemy or not.
+  - Left, 12d (the rest): Vincent (his On the Mend skills), Tony (bounties), Bob (assets from other hands), Sefina, Lola, Diana, Mandy, Hank and his two Resolute sides, Kate, Gloria,
+    George, Subject 5U-21, Tommy (60151), Daisy (90001), Roland (90024), Pete (90046), Jenny's ⚡ (90084). Also: Ursula and Daniela (12001) offer only the basic action, not an
+    Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).
