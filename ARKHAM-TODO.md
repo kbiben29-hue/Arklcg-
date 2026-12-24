@@ -103,9 +103,12 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-24 (12b, first half; `heroTests` in engine.ts), 7 more, 35 in all: Wendy (01505), Father Mateo (04004, with his own elder sign), Silas, Isabelle, Minh, Jim (90049),
     "Skids" (90008). Their card shows in the skill test window when it can be used ("Skids": tap the portrait). When several tokens came up, Wendy cancels the last one. Isabelle
     cannot pay with her last sanity. Wendy and Mateo answer skill tests only, not tokens revealed outside a test.
-  - Left, 12b second half: the bless and curse investigators, Sister Mary, Kōhaku, Mateo (90081), Zoey (90059), Wendy (90037), Rex (90078) (first make bless/curse tokens work in every scenario:
-    `tokenValue` and `cobReveal` only know them in some, and `strict` in `revealToken` must be on whenever they are in the bag); Jacqueline (before the reveal: 2 more tokens, then cancel);
-    both Agathas (needs a note of tokens cancelled this round; `heroWendy` is one place). Darrell needs evidence on his Kodak, and the Kodak in play from the start: do him with step 13.
+  - Done 2026-12-24 (12b, second half), 8 more, 43 in all: Sister Mary, Kōhaku, Father Mateo (90081), Zoey (90059), Wendy (90037), Jacqueline, both Agathas; and the elder sign of
+    Rex (90078). Bless and curse tokens work in every scenario (in the bag, sealed on an enemy or investigator: `Game.seals`); for cards done by hand, "Bless / Curse in bag" in the tools.
+    Guesses: a sealed bless token Mateo resolves goes back into the bag, not out of it; a cancelled token goes back into the bag after the test. Agatha knows only of her own elder
+    sign and of cards done by hand whose text seals, cancels or ignores a token.
+  - Left from 12b, for later steps: Rex (90078)'s own reaction (his clue or 2 curse tokens, the other instead) is an "instead" effect: do it with step 14. Darrell needs evidence on his
+    Kodak, and the Kodak in play from the start: do him with step 13.
   - Left, 12c (the rest): Daniela (12001), additional actions that may only be used for one thing (Daisy, Finn, Trish 12007, Alessandra, Miguel, Bob, Tony…), Sefina, Lola, Diana, Mandy, Monterey (both),
     Vincent, Kymani's reaction, Amina, Kate, Hank and his two Resolute sides, Marion, Michael, Gloria, George, Subject 5U-21, Nathaniel, Tommy (60151),
     Daisy (90001), Roland (90024), Pete (90046), Jenny's ⚡ (90084), Carson. Also: Ursula and Daniela offer only the basic action, not an Investigate or Fight ability on a card;

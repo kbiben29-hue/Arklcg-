@@ -126,6 +126,7 @@ import {
 	inBag,
 	slumbering,
 	bloodOn,
+	sealsOn,
 	COBC,
 	COB_THREATS,
 	RIVER,
@@ -1387,6 +1388,11 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 					{e.code === MONEY.priscilla && g.money.horror > 0 && <b title="Horror on Priscilla Thomas: with 4 she leaves">☹{g.money.horror}/4</b>}
 				</div>
 			)}
+			{sealsOn(g, { enemy: e.uid }).length > 0 && (
+				<div className="enemy-sealed" title="Chaos tokens sealed here (they go back into the bag when it leaves play)">
+					{sealsOn(g, { enemy: e.uid }).map((t, k) => <ChaosToken key={k} t={t} size={16} />)}
+				</div>
+			)}
 			{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === MONEY.rebirth) && (
 				<div className="strength-tag" style={{ top: 'auto', bottom: 2 }} title="Sanguine Rebirth: when it is defeated, a Spawn of Zburamoarte rises here">
 					♻
@@ -1559,6 +1565,12 @@ function Piles({ g, me, committing, act }: { g: Game; me: Investigator; committi
 			<div className="v-bag" style={{ position: 'absolute', right: 108, top: 500 }}>
 				<Bag glow={committing} onClick={committing ? () => act({ t: 'reveal' }) : () => alert('Chaos bag: ' + g.bag.map((t) => t.replace('_', ' ')).join(', '))} />
 			</div>
+			{(inBag(g, 'bless') > 0 || inBag(g, 'curse') > 0 || sealsOn(g, { inv: me.idx }).length > 0) && (
+				<div className="v-blessed" title="Bless and curse tokens in the chaos bag; tokens sealed on this investigator">
+					{(['bless', 'curse'] as const).filter((t) => inBag(g, t)).map((t) => <span key={t}><ChaosToken t={t} size={20} />{inBag(g, t)}</span>)}
+					{sealsOn(g, { inv: me.idx }).map((t, k) => <span key={k} className="on-me"><ChaosToken t={t} size={20} /></span>)}
+				</div>
+			)}
 			<div className="v-piles" style={{ position: 'absolute', right: 8, top: 590, display: 'flex', gap: 6 }}>
 				<P label="Deck" n={me.deck.length}>
 					<div style={{ width: '100%', height: '100%', borderRadius: 4, background: 'radial-gradient(circle, #24343a, #0b1416)', display: 'grid', placeItems: 'center', fontSize: 24, color: '#6aa' }}>✪</div>
@@ -1879,7 +1891,12 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 						{p.text && <div style={{ fontSize: 15, marginBottom: 10 }}>{p.text}</div>}
 						<div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center' }}>
 							{p.options.map((o) =>
-								o.code && !o.disabled ? (
+								o.tokens ? (
+									<div key={o.id} className="token-choice" onClick={() => act({ t: 'choose', id: o.id })}>
+										<div>{o.tokens.map((x, k) => <ChaosToken key={k} t={x} size={56} />)}</div>
+										<div style={{ fontSize: 14, marginTop: 4 }}>{o.label}</div>
+									</div>
+								) : o.code && !o.disabled ? (
 									<div key={o.id} style={{ textAlign: 'center', width: 130 }}>
 										<CardView code={o.code} back={o.back} w={130} onClick={() => act({ t: 'choose', id: o.id })} />
 										<div style={{ fontSize: 14, marginTop: 4 }}>{o.label}</div>
@@ -2330,7 +2347,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 
 // ---------------------------------------------------------------- menu, tools, log, end
 function Tools({ g, inv, act, light }: { g: Game; inv: Investigator; act: Act; light?: boolean }) {
-	const Row = ({ label, what, value }: { label: string; what: 'res' | 'clue' | 'dmg' | 'hor' | 'action'; value: number }) => (
+	const Row = ({ label, what, value }: { label: string; what: 'res' | 'clue' | 'dmg' | 'hor' | 'action' | 'bless' | 'curse'; value: number }) => (
 		<div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
 			<span style={{ width: 90, textAlign: 'left' }}>{label}</span>
 			<button className="btn small" onClick={() => act({ t: 'tool', inv: inv.idx, what, delta: -1 })}>
@@ -2349,6 +2366,8 @@ function Tools({ g, inv, act, light }: { g: Game; inv: Investigator; act: Act; l
 			<Row label="Damage" what="dmg" value={inv.damage} />
 			<Row label="Horror" what="hor" value={inv.horror} />
 			<Row label="Actions" what="action" value={inv.actions} />
+			<Row label="Bless in bag" what="bless" value={inBag(g, 'bless')} />
+			<Row label="Curse in bag" what="curse" value={inBag(g, 'curse')} />
 			<div style={{ display: 'flex', gap: 6 }}>
 				<button className="btn small" onClick={() => act({ t: 'tool', inv: inv.idx, what: 'draw', delta: 1 })}>
 					Draw 1
@@ -2367,7 +2386,6 @@ function Tools({ g, inv, act, light }: { g: Game; inv: Investigator; act: Act; l
 					))}
 				</div>
 			)}
-			{void g}
 		</div>
 	)
 }

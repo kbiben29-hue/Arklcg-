@@ -744,3 +744,11 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 .vertical .party-scene.intro .chandelier {
 	top: -6px;
 }
+
+/* bless and curse tokens sit above the chaos bag */
+.vertical .v-blessed {
+	top: auto;
+	right: auto;
+	left: calc(50% + 134px);
+	bottom: 358px;
+}

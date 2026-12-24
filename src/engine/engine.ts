@@ -73,7 +73,7 @@ export type Intent =
 	| { t: 'choose'; id: string }
 	| { t: 'pickHand'; uids: number[] }
 	| { t: 'assign'; target: 'inv' | number; kind: 'damage' | 'horror' }
-	| { t: 'tool'; inv: number; what: 'res' | 'clue' | 'dmg' | 'hor' | 'draw' | 'discover' | 'action'; delta: number }
+	| { t: 'tool'; inv: number; what: 'res' | 'clue' | 'dmg' | 'hor' | 'draw' | 'discover' | 'action' | 'bless' | 'curse'; delta: number }
 	| { t: 'toolCard'; uid: number; what: 'discard' | 'exhaust' | 'uses' | 'hand'; delta?: number }
 	| { t: 'toolEnemy'; uid: number; what: 'damage' | 'exhaust' | 'defeat'; delta?: number }
 
@@ -292,7 +292,7 @@ function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 
 // ---------------------------------------------------------------- set up
 export function newGame(s: Setup): Game {
-	return chosenBegins(setUp(s))
+	return heroBegins(chosenBegins(setUp(s)))
 }
 function setUp(s: Setup): Game {
 	const g: Game = {
@@ -598,6 +598,7 @@ function run(g: Game) {
 		}
 		if ((g.rock || g.heath) && gleamCheck(g)) continue
 		if (g.mael && maelWatch(g)) continue
+		if (g.seals) sealsFall(g)
 		const s = g.steps.shift()
 		if (!s) {
 			// the Waveworn Idol's action outside your turn: back to where the game was once it is spent
@@ -772,6 +773,7 @@ function exec(g: Game, s: Step) {
 		case 'eff':
 			return runEff(g, g.invs[s.inv], s.eff as Eff, s.src)
 		case 'manual':
+			noteTokens(g, s.inv, s.text ?? '')
 			g.prompt = { kind: 'manual', inv: s.inv, code: s.code, text: s.text }
 			return
 		case 'weakness':
@@ -977,6 +979,11 @@ function loseAction(g: Game, i: Investigator, ahead: number[]) {
 function endTurn(g: Game, i: Investigator) {
 	if (g.outOfTurn) return void (i.actions = 0)
 	if (i.turnDone) return
+	// Agatha Crane, when her turn ends: whatever the event does comes before the end
+	if (AGATHAS.includes(i.code) && !isOut(i) && i.used.includes('tokens@round') && !i.used.includes('heroEnd@round')) {
+		i.used.push('heroEnd@round')
+		return now(g, { k: 'heroTry', inv: i.idx, when: 'turnEnd' }, { k: 'heroEndTurn', inv: i.idx })
+	}
 	i.turnDone = true
 	g.active = null
 	g.turnFlags = {}
@@ -1069,6 +1076,8 @@ function upkeep(g: Game) {
 		...(g.cob ? [{ k: 'cobRoundEnds' }] : []),
 		...(g.horizon ? [{ k: 'horizonRoundEnds' }] : []),
 		...(g.money ? [{ k: 'moneyRoundEnds' }] : []),
+		// Sister Mary: when the round ends
+		...order.filter((i) => i.code === HERO.mary).map((i) => ({ k: 'heroTokens', inv: i.idx, bless: 1 })),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -1750,13 +1759,15 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 // ---------------------------------------------------------------- investigator abilities
 // The reactions and ⚡ abilities printed on the investigators' own cards. A reaction is asked with its card (or the
 // cards it can target) as the choice; one that is all gain and has no limit to save it for just happens.
-type HeroWhen = 'defeat' | 'horror' | 'hurt' | 'soaked' | 'attacked' | 'engaged' | 'test' | 'evaded' | 'turn' | 'moved' | 'clue' | 'draw' | 'played' | 'assetGone' | 'healed'
+type HeroWhen = 'defeat' | 'horror' | 'hurt' | 'soaked' | 'attacked' | 'engaged' | 'test' | 'evaded' | 'turn' | 'moved' | 'clue' | 'draw' | 'played' | 'assetGone' | 'healed' | 'struck' | 'turnEnd'
 const HERO = {
 	roland: '01501', skids: '01503', agnes: '01504', joe: '12004', dexter: '12010', dexterOld: '07004', daniela: '08001', zoey: '02001', rex: '02002', pete: '02005',
 	mark: '03001', yorick: '03005', leo: '04001', ursula: '04002', carolyn: '05001', carolynDeck: '60251', rita: '05005', tommy: '06001', trish: '07003', kymani: '09008',
 	charlie: '09018', lucius: '11004', harvey: '60201', winifred: '60301', andre: '60351', marie: '60451', stella: '60501', jenny: '90084',
 	wendy: '01505', mateo: '04004', silas: '07005', isabelle: '12013', minh: '03002', jim: '90049', skidsOld: '90008',
+	mary: '07001', kohaku: '10012', mateoDeck: '90081', zoeyDeck: '90059', wendyDeck: '90037', rexDeck: '90078', jacqueline: '60401', agatha: '11007', agathaMystic: '11008',
 } as const
+const AGATHAS: string[] = [HERO.agatha, HERO.agathaMystic]
 const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> = {
 	[HERO.roland]: { on: ['defeat'], limit: 'round' },
 	[HERO.agnes]: { on: ['horror'], limit: 'phase' },
@@ -1781,12 +1792,21 @@ const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> =
 	[HERO.marie]: { on: ['hurt'], limit: 'phase' },
 	[HERO.stella]: { on: ['test'], limit: 'round' },
 	[HERO.jim]: { on: ['test'], limit: 'round' },
+	// (no `on`: run where it happens, at the end of the round and on the skill test)
+	[HERO.mary]: { on: [] },
+	[HERO.mateoDeck]: { on: [] },
+	[HERO.kohaku]: { on: ['turn'] },
+	[HERO.zoeyDeck]: { on: ['struck'], limit: 'phase' },
+	[HERO.wendyDeck]: { on: ['evaded'] },
+	[HERO.agatha]: { on: ['turnEnd'] },
+	[HERO.agathaMystic]: { on: ['turnEnd'] },
 }
 /** Abilities used in the skill test window itself: before the token (`heroTests`), or on it. */
-const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, HERO.minh]
+const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, HERO.minh, HERO.jacqueline]
 /** ⚡ abilities the engine runs: in your turn, or during your skill test. */
 const HERO_FAST: Record<string, 'turn' | 'test'> = {
 	[HERO.skids]: 'turn', [HERO.pete]: 'turn', [HERO.dexterOld]: 'turn', [HERO.kymani]: 'turn', [HERO.skidsOld]: 'turn', [HERO.charlie]: 'test', [HERO.winifred]: 'test',
+	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test',
 }
 /** Does this reaction on an investigator card come up by itself? (then it is not offered as a button) */
 const heroReacts = (code: string, timing: string) => timing === 'reaction' && !!HERO_WHEN[code]
@@ -1917,6 +1937,32 @@ function heroTry(g: Game, i: Investigator, s: Step) {
 			const low = i.play.filter((c) => c.useKind === 'charge' && c.uses < (usesOf(c.code)?.n ?? 0))
 			return ask('You revealed a skull or curse token: replenish 1 charge?', heroCards(low, (c) => `1 charge on ${nameOf(c.code)}`))
 		}
+		case HERO.kohaku: {
+			const [b, c] = [inBag(g, 'bless'), inBag(g, 'curse')]
+			return ask('Your turn begins: add a token to the chaos bag, or trade 2 of each for an action?', [
+				...(b <= c && tokenRoom(g, 'bless') ? [{ id: 'bless', label: 'Add 1 bless token', tokens: ['bless'] }] : []),
+				...(c <= b && tokenRoom(g, 'curse') ? [{ id: 'curse', label: 'Add 1 curse token', tokens: ['curse'] }] : []),
+				...(b >= 2 && c >= 2 ? [{ id: 'action', label: 'Remove these: an additional action', tokens: ['bless', 'bless', 'curse', 'curse'] }] : []),
+			])
+		}
+		case HERO.zoeyDeck:
+			if (!tokenRoom(g, 'bless')) return
+			heroUse(i)
+			return void addTokens(g, 'bless', 1)
+		case HERO.wendyDeck: {
+			if (!e || hasTrait(e.code, 'elite')) return
+			const t = s.auto ? null : g.test
+			const seen = [...(t?.seen ?? []), ...(t?.shown ?? [])]
+			const [b, c] = ['bless', 'curse'].map((x) => seen.filter((y) => y === x))
+			const sets = [b, c, ...(b.length && c.length ? [[...b, ...c]] : [])].filter((x) => x.length)
+			return ask(`You evaded ${nameOf(e.code)}: seal which tokens on it?`, [
+				...sets.map((x) => ({ id: `seen:${x.join()}`, label: 'Revealed in this test', tokens: x })),
+				...['bless', 'curse'].filter((x) => g.bag.includes(x)).map((x) => ({ id: `bag:${x}`, label: 'From the chaos bag', tokens: [x] })),
+			], { enemy: e.uid })
+		}
+		case HERO.agatha:
+		case HERO.agathaMystic:
+			return ask('Your turn ends: play a Spell or Insight event from your discard pile? (then it leaves the game)', heroCards(i.discard.filter((c) => PCARDS[c.code]?.type === 'event' && (hasTrait(c.code, 'spell') || hasTrait(c.code, 'insight')) && heroPlayable(g, i, c)), (c) => `Play ${nameOf(c.code)} (${costOf(g, i, c.code)})`))
 		case HERO.marie:
 			return ask('Damage was placed on you: draw 2 cards, then discard 1 of them?', self('Draw 2, discard 1'))
 	}
@@ -1978,6 +2024,19 @@ function heroDo(g: Game, i: Investigator, s: Step) {
 		}
 		case HERO.harvey:
 			return drawPlayer(g, g.invs[d.who!], 1)
+		case HERO.kohaku:
+			if (c !== 'action') return void addTokens(g, c as 'bless' | 'curse', 1)
+			dropTokens(g, 'bless', 2)
+			dropTokens(g, 'curse', 2)
+			return heroAction(g, i)
+		case HERO.wendyDeck: {
+			const [from, list] = c.split(':')
+			return sealTokens(g, list.split(','), { enemy: d.enemy! }, from === 'bag')
+		}
+		case HERO.agatha:
+		case HERO.agathaMystic:
+			now(g, { k: 'heroExile', inv: i.idx, uid: Number(c) })
+			return heroPlay(g, i, Number(c))
 		case HERO.marie:
 			return now(g, { k: 'draw', inv: i.idx, n: 2 }, { k: 'heroMarie', inv: i.idx, had: i.hand.map((x) => x.uid) })
 	}
@@ -2011,6 +2070,47 @@ function heroStep(g: Game, s: Step) {
 			if (c) discardFromHand(g, i, c)
 			return
 		}
+		// bless and curse tokens for the bag
+		case 'heroTokens':
+			if (isOut(i)) return
+			if (s.bless) addTokens(g, 'bless', s.bless)
+			if (s.curse) addTokens(g, 'curse', s.curse)
+			return
+		// Agatha: the event played from the discard pile is out of the game; then her turn ends, behind what it does
+		case 'heroExile':
+			i.discard = i.discard.filter((c) => c.uid !== s.uid)
+			return
+		case 'heroEndTurn':
+			return later(g, { k: 'endTurn', inv: i.idx })
+		// Father Mateo (the bless deck) seals a bless token on somebody beside him
+		case 'heroSeal': {
+			const x = g.invs[Number(s.choice)]
+			if (s.choice === 'skip' || !x) return
+			if (!s.data) i.used.push('heroFast@round')
+			return sealTokens(g, ['bless'], { inv: x.idx }, true)
+		}
+		case 'heroSealAsk': {
+			const at = sealable(g, i)
+			if (at.length && !isOut(i)) g.prompt = { kind: 'choose', inv: i.idx, title: 'Elder sign: seal a bless token on whom?', options: at.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'heroSeal', data: 'sign', optional: true }
+			return
+		}
+		// Wendy (the bless and curse deck), elder sign: up to 2 tokens out of the bag, revealed without effect
+		case 'heroSearch': {
+			const [b, c] = [Math.min(2, inBag(g, 'bless')), Math.min(2, inBag(g, 'curse'))]
+			const sets = [['bless'], ['curse'], ['bless', 'bless'], ['bless', 'curse'], ['curse', 'curse']].filter((x) => x.filter((y) => y === 'bless').length <= b && x.filter((y) => y === 'curse').length <= c)
+			if (sets.length && g.test) g.prompt = { kind: 'choose', inv: i.idx, title: 'Elder sign: reveal which tokens from the bag, without their effects?', options: sets.map((x) => ({ id: x.join(), label: 'Take out of the bag', tokens: x })), then: 'heroSearched', optional: true }
+			return
+		}
+		case 'heroSearched': {
+			if (s.choice === 'skip' || !g.test) return
+			const toks = (s.choice as string).split(',')
+			for (const x of toks) take(g.bag, x)
+			g.test.shown = toks
+			return say(g, `${i.name} reveals ${toks.join(' and ')} from the chaos bag, ignoring ${toks.length > 1 ? 'their effects' : 'its effect'}.`)
+		}
+		// Jacqueline: `data` came up; the ones chosen are cancelled, the rest count
+		case 'heroJac':
+			return jacResolve(g, i, s.data as string[], (s.choice as string).split(',').map(Number))
 		// back to the skill test a ⚡ ability was used in
 		case 'heroCommit':
 			if (g.test) g.prompt = { kind: 'commit', inv: g.test.inv }
@@ -2124,7 +2224,7 @@ function heroBack(g: Game) {
 const minhKey = (owner: number) => `heroMinh${owner}@round`
 /** Tokens are revealed, and the test as it stood is kept for whoever may answer them. */
 function revealFor(g: Game, forced: string[] = []) {
-	const answers = g.invs.some((i) => !isOut(i) && [HERO.wendy, HERO.mateo, HERO.silas].some((c) => c === i.code))
+	const answers = g.invs.some((i) => !isOut(i) && ([HERO.wendy, HERO.mateo, HERO.silas] as string[]).concat(AGATHAS).includes(i.code))
 	const before = answers ? { test: structuredClone(g.test!), bag: [...g.bag] } : undefined
 	revealToken(g, forced)
 	if (before) g.test!.before = before
@@ -2136,6 +2236,104 @@ function heroReplay(g: Game, draws: string[]) {
 	g.bag = [...b.bag]
 	g.test = { ...structuredClone(b.test), again: (g.test!.again ?? 0) + 1 }
 	revealFor(g, draws)
+}
+// ---- bless and curse tokens, in every scenario
+const sealedOf = (g: Game, tok: string) => (g.seals ?? []).filter((x) => x.tok === tok).length
+/** There are 10 of each: those in the bag and those sealed on something count. */
+const tokenRoom = (g: Game, tok: string) => Math.max(0, MAX_CURSE - inBag(g, tok) - sealedOf(g, tok))
+/** Tokens sealed on an enemy or an investigator, out of the bag (`Game.seals`). */
+export const sealsOn = (g: Game, who: { enemy?: number; inv?: number }) => (g.seals ?? []).filter((x) => (who.enemy != null ? x.enemy === who.enemy : x.inv === who.inv)).map((x) => x.tok)
+function sealTokens(g: Game, toks: string[], on: { enemy?: number; inv?: number }, fromBag: boolean) {
+	for (const tok of toks) {
+		if (fromBag) {
+			if (!g.bag.includes(tok)) continue
+			take(g.bag, tok)
+		}
+		;(g.seals ??= []).push({ tok, ...on })
+	}
+	const e = on.enemy != null ? enemy(g, on.enemy) : undefined
+	say(g, `Sealed on ${e ? nameOf(e.code) : g.invs[on.inv!].name}: ${toks.join(', ')}.`)
+}
+/** What they were sealed on is gone: back into the bag. */
+function sealsFall(g: Game) {
+	const loose = g.seals!.filter((x) => (x.enemy != null ? !enemy(g, x.enemy) : isOut(g.invs[x.inv!])))
+	if (!loose.length) return
+	g.seals = g.seals!.filter((x) => !loose.includes(x))
+	g.bag.push(...loose.map((x) => x.tok))
+	say(g, `Released into the chaos bag: ${loose.map((x) => x.tok).join(', ')}.`)
+}
+/** Revealed bless and curse tokens leave the bag. */
+function tokensSpent(g: Game, seen: string[], keepBless = false) {
+	for (const x of seen) {
+		if (x === 'bless' && keepBless) keepBless = false
+		else if (x === 'curse' || x === 'bless') take(g.bag, x)
+	}
+}
+/** Sister Mary begins with 2 bless tokens in the bag. */
+function heroBegins(g: Game): Game {
+	for (const i of g.invs) if (i.code === HERO.mary) addTokens(g, 'bless', 2)
+	return g
+}
+/** A card done by hand that seals, cancels or ignores a token: Agatha's reaction waits for that. */
+function noteTokens(g: Game, idx: number, text: string) {
+	const i = g.invs[idx]
+	if (i && AGATHAS.includes(i.code) && /\b(seal|cancel|ignor)[^.\n]*token/i.test(text)) i.used.push('tokens@round')
+}
+/** Elder signs worth more or less than the number printed first. */
+function signExtra(g: Game, i: Investigator, seen: string[]): number {
+	if (!seen.includes('elder_sign')) return 0
+	const n = (tok: string) => seen.filter((x) => x === tok).length
+	if (i.code === HERO.zoeyDeck) return inBag(g, 'bless') - n('bless') - elderSign(i.code).n
+	if (i.code === HERO.rexDeck) return 2 * n('curse') - elderSign(i.code).n
+	return 0
+}
+/** What an elder sign does once the test is over (`first`: before its results). */
+function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
+	const seen = t.draws ?? []
+	if (!seen.includes('elder_sign')) return []
+	if (first) return i.code === HERO.wendyDeck ? [{ k: 'heroSearch', inv: i.idx }] : []
+	const curses = seen.filter((x) => x === 'curse').length
+	if (i.code === HERO.mary && t.success) return [{ k: 'heroTokens', inv: i.idx, bless: 1 }]
+	if (i.code === HERO.kohaku) return [{ k: 'heroTokens', inv: i.idx, bless: 1, curse: 1 }]
+	if (i.code === HERO.mateoDeck) return [{ k: 'heroSealAsk', inv: i.idx }]
+	if (i.code === HERO.rexDeck && curses) return [{ k: 'draw', inv: i.idx, n: curses }]
+	return []
+}
+/** Father Mateo (the bless deck): whom he can seal a bless token on. */
+const sealable = (g: Game, i: Investigator) => (g.bag.includes('bless') ? g.invs.filter((x) => !isOut(x) && x.loc === i.loc && !sealsOn(g, { inv: x.idx }).includes('bless')) : [])
+/** Jacqueline: 2 more tokens than the test asks for, then she cancels 2 of them (or 1 auto-fail). */
+function jacReveal(g: Game, i: Investigator) {
+	const t = g.test!
+	i.used.push('heroJac@round')
+	g.undoAction = null
+	const left = [...g.bag]
+	for (const x of t.aside ?? []) take(left, x)
+	const draws: string[] = []
+	for (let n = (t.twice ? 2 : 1) + (t.extra ?? 0) + 2; n > 0 && left.length; n--) draws.push(left.splice(pick(left.length, rng(g)), 1)[0])
+	say(g, `${i.name} looks ahead: ${draws.map((x) => x.replace('_', ' ')).join(', ')}.`)
+	const sets = new Map<string, number[]>()
+	const add = (at: number[]) => void sets.set(at.map((k) => draws[k]).sort().join(), at)
+	draws.forEach((x, a) => {
+		if (x === 'auto_fail') add([a])
+		else draws.forEach((y, b) => b > a && y !== 'auto_fail' && add([a, b]))
+	})
+	if (!sets.size) return jacResolve(g, i, draws, [])
+	g.prompt = {
+		kind: 'choose', inv: i.idx, title: `Revealed: ${draws.map((x) => x.replace('_', ' ')).join(', ')}. Cancel which?`,
+		options: [...sets.values()].map((at) => ({ id: at.join(), label: `Cancel: ${draws.filter((_, k) => !at.includes(k)).map((x) => x.replace('_', ' ')).join(', ')} left`, tokens: at.map((k) => draws[k]) })),
+		then: 'heroJac', data: draws,
+	}
+}
+function jacResolve(g: Game, i: Investigator, draws: string[], off: number[]) {
+	const t = g.test
+	if (!t) return
+	const gone = draws.filter((_, k) => off.includes(k))
+	const kept = draws.filter((_, k) => !off.includes(k))
+	t.aside = [...(t.aside ?? []), ...gone]
+	t.extra = kept.length - (t.twice ? 2 : 1)
+	if (gone.length) say(g, `${i.name} cancels ${gone.map((x) => x.replace('_', ' ')).join(' and ')}.`)
+	if (gone.includes('elder_sign') && t.inv === i.idx) t.after.push({ k: 'draw', inv: i.idx, n: 1 })
+	revealFor(g, kept)
 }
 const isabelleSkills = (g: Game, i: Investigator) => i.discard.filter((c) => PCARDS[c.code]?.type === 'skill' && !PCARDS[c.code].subtype && iconsFor(c.code, g.test!.skill) > 0)
 const minhCards = (g: Game, i: Investigator) => g.test!.committed.filter((c) => {
@@ -2157,11 +2355,14 @@ export function heroTests(g: Game): { inv: number; code: string; label: string }
 		if (token) {
 			if (i.code === HERO.wendy && mine && heroSpare(i).length && !i.used.includes('heroWendy@test')) add('Discard a card: new token')
 			if (i.code === HERO.mateo && t.draws!.includes('auto_fail') && !i.used.includes('heroMateo@game')) add('Make it an elder sign')
+			if (AGATHAS.includes(i.code) && mine && t.draws!.includes('elder_sign')) add('Cancel it: new token, 1 card')
 			if (i.code === HERO.silas && mine && silasSkills(g, i).length && !i.used.includes('heroSilas@round')) add('Take back a skill')
 		} else {
 			// (she cannot pay with the last of her sanity)
 			if (i.code === HERO.isabelle && mine && maxSan(g, i) - i.horror > 1 && isabelleSkills(g, i).length && !i.used.includes('heroIsabelle@round')) add('1 horror: skill from discard')
 			if (i.code === HERO.minh && minhCards(g, i).length) add('Give a card a wild icon')
+			if (i.code === HERO.jacqueline && i.loc === g.invs[t.inv].loc && !i.used.includes('heroJac@round')) add('2 more tokens, cancel 2')
+			if (i.code === HERO.mateoDeck && sealsOn(g, { inv: t.inv }).includes('bless')) add('Resolve the sealed bless')
 		}
 	}
 	return out
@@ -2182,6 +2383,27 @@ function heroTestUse(g: Game, idx: number): boolean | void {
 			return choose('Take 1 direct horror: commit which skill?', heroCards(isabelleSkills(g, i)), 'heroIsabelle')
 		case HERO.minh:
 			return choose('Give which committed card a wild icon?', heroCards(minhCards(g, i)), 'heroMinh')
+		case HERO.jacqueline:
+			g.prompt = null
+			return jacReveal(g, i)
+		// the bless token sealed on whoever takes the test counts as the one revealed, and goes back into the bag
+		case HERO.mateoDeck:
+			g.seals!.splice(g.seals!.findIndex((x) => x.inv === t.inv && x.tok === 'bless'), 1)
+			g.bag.push('bless')
+			t.keepBless = true
+			say(g, `${i.name} calls on the blessing sealed on ${g.invs[t.inv].name}.`)
+			return revealFor(g, ['bless'])
+		case HERO.agatha:
+		case HERO.agathaMystic: {
+			const b = t.before!.test
+			b.aside = [...(b.aside ?? []), 'elder_sign']
+			b.after.push({ k: 'draw', inv: i.idx, n: 1 })
+			i.used.push('tokens@round')
+			say(g, `${i.name} cancels the elder sign token and draws another in its place.`)
+			const keep = [...t.draws!]
+			take(keep, 'elder_sign')
+			return heroReplay(g, keep)
+		}
 		case HERO.mateo:
 			i.used.push('heroMateo@game')
 			say(g, `${i.name} turns the auto-fail token into an elder sign.`)
@@ -2213,6 +2435,10 @@ function heroFastOk(g: Game, i: Investigator, during: 'turn' | 'test'): boolean 
 			return heroNear(g, i).length > 0
 		case HERO.charlie:
 			return g.test?.inv === i.idx && i.play.some((c) => !c.exhausted && hasTrait(c.code, 'ally'))
+		case HERO.mateoDeck:
+			return sealable(g, i).length > 0
+		case HERO.zoeyDeck:
+			return g.test?.inv === i.idx && g.test.kind === 'fight' && inBag(g, 'bless') >= 3
 		case HERO.winifred:
 			return g.test?.inv === i.idx && new Set(g.test.committed.filter((c) => (c.owner ?? i.idx) === i.idx && !PCARDS[c.code]?.subtype).map((c) => nameOf(c.code))).size >= 2
 	}
@@ -2243,6 +2469,14 @@ function heroFast(g: Game, i: Investigator, during: 'turn' | 'test'): boolean | 
 			now(g, { k: 'heroCommit', inv: i.idx })
 			return choose('Exhaust which Ally?', heroCards(i.play.filter((c) => !c.exhausted && hasTrait(c.code, 'ally')), (c) => `${nameOf(c.code)}: +${1 + heroIcons(c.code, sk)}`), 'heroCharlie', true)
 		}
+		case HERO.mateoDeck:
+			return choose('Seal a bless token on whom?', sealable(g, i).map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), 'heroSeal', true)
+		case HERO.zoeyDeck:
+			i.used.push('heroFast@round')
+			dropTokens(g, 'bless', 3)
+			g.test!.extraDamage++
+			say(g, `${i.name}: this attack deals +1 damage.`)
+			return void now(g, { k: 'heroCommit', inv: i.idx })
 		case HERO.winifred:
 			i.used.push('heroFast@test')
 			say(g, `${i.name} draws 1 card.`)
@@ -2361,7 +2595,7 @@ function choice(g: Game, s: Step) {
 			e.exhausted = true
 			e.engaged = null
 			say(g, `${i!.name} evades ${nameOf(e.code)}.`)
-			hero(g, i!, 'evaded', { enemy: e.uid })
+			hero(g, i!, 'evaded', { enemy: e.uid, auto: !!s.auto })
 			// evaded by a card, not a test: there is nothing to have succeeded by
 			const by = s.auto ? 0 : (g.test?.by ?? 0)
 			if (e.code === PIT.amalgam && by >= 2 && e.keys.length) {
@@ -2471,6 +2705,7 @@ function choice(g: Game, s: Step) {
 			return
 		}
 		case 'manualEff':
+			noteTokens(g, s.inv, s.text ?? '')
 			g.prompt = { kind: 'manual', inv: s.inv, code: s.code, text: s.text }
 			return
 	}
@@ -3436,6 +3671,9 @@ function commitIntent(g: Game, it: Intent): boolean | void {
 export function tokenValue(g: Game, tok: string, i: Investigator, parley = false): { v: number; note: string; auto?: boolean; win?: boolean; again?: boolean } {
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
 	if (tok === 'blood' && !g.cob) return { v: -1, note: `Blood: −1, and reveal another token.${g.chosen && !isOut(g.invs[g.chosen.owner]) ? ` After the test it is sealed on ${g.invs[g.chosen.owner].name}.` : ''}`, again: true }
+	// curse and bless tokens: -2 / +2, reveal another token (they leave the bag once revealed)
+	if (tok === 'curse') return { v: -2, note: 'Curse: -2, and reveal another token. It leaves the bag.', again: true }
+	if (tok === 'bless') return { v: 2, note: 'Bless: +2, and reveal another token. It leaves the bag.', again: true }
 	if (isVale(g)) return valeToken(g, tok, i, parley, hard)
 	if (isRock(g)) return rockToken(g, tok, i, parley, hard)
 	if (isHollow(g)) return hollowToken(g, tok, i, hard)
@@ -3479,9 +3717,6 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 		const v = cobToken(g, tok, i, hard)
 		if (v) return v
 	}
-	// curse and bless tokens: -2 / +2, reveal another token (they leave the bag once revealed)
-	if (tok === 'curse') return { v: -2, note: 'Curse: -2, and reveal another token. It leaves the bag.', again: true }
-	if (tok === 'bless') return { v: 2, note: 'Bless: +2, and reveal another token. It leaves the bag.', again: true }
 	const l = loc(g, i.loc)
 	switch (tok) {
 		case 'skull': {
@@ -3511,7 +3746,13 @@ function revealToken(g: Game, forced: string[] = []) {
 	const t = g.test!
 	const i = g.invs[t.inv]
 	const known = [...forced]
-	const tok = known.shift() ?? g.bag[pick(g.bag.length, rng(g))]
+	// with curse and bless tokens about, revealed tokens wait outside the bag until the test ends: none comes up twice
+	const blessed = !!t.extra || !!t.aside?.length || [...g.bag, ...forced].some((x) => x === 'bless' || x === 'curse')
+	const full = !!g.chosen || blessed
+	const strict = !!g.lair || !!g.deep || full
+	const left = [...g.bag]
+	for (const x of t.aside ?? []) take(left, x)
+	const tok = known.shift() ?? left[pick(left.length, rng(g))] ?? '0'
 	const draws = [tok]
 	const tv = tokenValue(g, tok, i, t.parley)
 	// Hunting Nightgaunt: while attempting to evade it, double the negative modifier of each revealed chaos token
@@ -3520,7 +3761,9 @@ function revealToken(g: Game, forced: string[] = []) {
 		tv.note = `${tv.note ? tv.note + ' ' : ''}Hunting Nightgaunt doubles the negative modifier.`
 	}
 	// Aquatic Ambush: attacking an enemy at a flooded location reveals an additional token (max once per test)
+	let owed = (t.extra ?? 0) + (tv.again ? 1 : 0)
 	if (g.reef && ambushes(g, i)) {
+		owed++
 		tv.again = true
 		tv.note = `${tv.note ? tv.note + ' ' : ''}Aquatic Ambush reveals another token.`
 	}
@@ -3529,14 +3772,11 @@ function revealToken(g: Game, forced: string[] = []) {
 	t.tokenNote = tv.note
 	let autoWin = !!tv.win
 	let chained: string[] = []
-	// with curse and bless tokens about, revealed tokens wait outside the bag until the test ends: none comes up twice
-	const strict = !!g.lair || !!g.deep || !!g.chosen
-	const left = [...g.bag]
 	take(left, tok)
 	// Hunting Nightgaunt doubles, and a token that ends the test at once counts, whatever its place in the chain (Chosen of Zburamoarte)
 	const chain = (x: string) => {
-		const xv = tokenValue(g, x, i, !!g.chosen && t.parley)
-		if (!g.chosen) return xv
+		const xv = tokenValue(g, x, i, full && t.parley)
+		if (!full) return xv
 		if (g.elina && t.kind === 'evade' && typeof t.target === 'number' && enemy(g, t.target)?.code === ELINA.nightgaunt && xv.v < 0) xv.v *= 2
 		if (xv.win) autoWin = true
 		if (t.autoFailOn === x) xv.auto = true
@@ -3550,7 +3790,7 @@ function revealToken(g: Game, forced: string[] = []) {
 		return y
 	}
 	// Hemlock Vale: the elder thing during a parley reveals another token (its value is added)
-	if (tv.again && (!strict || left.length)) {
+	if (owed && (!strict || left.length)) {
 		const tok2 = drawToken()
 		const tv2 = chain(tok2)
 		t.token2 = tok2
@@ -3558,7 +3798,8 @@ function revealToken(g: Game, forced: string[] = []) {
 		t.tokenNote = `${tv.note} Second token: ${tok2.replace('_', ' ')} (${tv2.v >= 0 ? '+' : ''}${tv2.v}).${tv2.note ? ' ' + tv2.note : ''}`
 		if (tv2.auto) tv.auto = true
 		// A Light in the Fog: each skull at a flooded location reveals yet another token
-		let more = (!!g.light || strict) && !!tv2.again
+		owed += tv2.again ? 0 : -1
+		let more = (!!g.light || strict) && owed > 0
 		const seen = [tok2]
 		while (more && (strict ? left.length > 0 : seen.length < 12)) {
 			const x = drawToken()
@@ -3567,12 +3808,18 @@ function revealToken(g: Game, forced: string[] = []) {
 			t.tokenValue += xv.v
 			t.tokenNote += ` Then: ${x.replace('_', ' ')} (${xv.v >= 0 ? '+' : ''}${xv.v}).${xv.note ? ' ' + xv.note : ''}`
 			if (xv.auto) tv.auto = true
-			more = !!xv.again
+			owed += xv.again ? 0 : -1
+			more = owed > 0
 		}
 		if (g.light || strict) chained = seen
 	}
 	t.seen = [tok, ...chained]
 	t.draws = draws
+	const sign = signExtra(g, i, draws)
+	if (sign) {
+		t.tokenValue += sign
+		t.tokenNote += ` (${sign > 0 ? '+' : ''}${sign} by the tokens)`
+	}
 	// Father Mateo's elder sign: he automatically succeeds
 	if (mateoSign(g, i, draws)) autoWin = true
 	// The Lair of Dagon, cultist: a curse token revealed during the same test means automatic failure
@@ -3593,7 +3840,7 @@ function revealToken(g: Game, forced: string[] = []) {
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
 	const l = loc(g, i.loc)
 	// Chosen of Zburamoarte: every token of the chain has its effect, not only the first
-	const all = g.chosen ? t.seen : [tok]
+	const all = full ? t.seen : [tok]
 	const blood = g.chosen ? t.seen.filter((x) => x === 'blood').length : 0
 	if (blood) t.after.push({ k: 'chosenSeal', n: blood })
 	if (isRock(g)) t.after.push(...all.flatMap((x) => rockTokenAfter(g, x, t.success!, hard, i)))
@@ -3615,7 +3862,7 @@ function revealToken(g: Game, forced: string[] = []) {
 		if (all.includes('tablet') && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
 		if (all.includes('elder_thing') && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
 	}
-	for (const x of t.seen) if (x === 'curse' || x === 'bless') take(g.bag, x)
+	tokensSpent(g, t.seen, t.keepBless)
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 
@@ -3630,7 +3877,7 @@ function testDone(g: Game) {
 	const t = g.test
 	if (!t) return
 	const i = g.invs[t.inv]
-	const steps: Step[] = []
+	const steps: Step[] = signSteps(i, t, true)
 	if (t.success) {
 		const draws: Step[] = []
 		for (const c of t.committed) {
@@ -3674,7 +3921,7 @@ function testDone(g: Game) {
 		if (c.bound) o.deck = shuffle([...o.deck, { uid: c.uid, code: c.code }], rng(g))
 		else o.discard.push({ uid: c.uid, code: c.code })
 	}
-	steps.push(...t.after)
+	steps.push(...t.after, ...signSteps(i, t, false))
 	if (HERO_WHEN[i.code]?.on.includes('test')) steps.push({ k: 'heroTry', inv: i.idx, when: 'test', kind: t.kind, ok: !!t.success, by: t.by ?? 0 })
 	steps.push({ k: 'clearTest' })
 	now(g, ...steps)
@@ -3708,6 +3955,7 @@ function strike(g: Game, i: Investigator, uid: number, n: number, src?: string) 
 	if (slumbering(e)) return say(g, `${nameOf(e.code)} slumbers: nothing you do can harm ${/Hydra/.test(nameOf(e.code)) ? 'her' : 'him'}.`)
 	e.damage += n
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
+	if (n > 0 && src !== 'enc') hero(g, i, 'struck')
 	if (g.job) jobDamaged(g, e)
 	if (g.cob && n > 0) strengthGone(g, e)
 	if (g.money && n > 0 && isHoward(e) && e.damage < enemyHp(g, e)) now(g, { k: 'moneyWrath', enemy: e.uid })
@@ -3781,6 +4029,11 @@ function tool(g: Game, it: Extract<Intent, { t: 'tool' }>) {
 			break
 		case 'action':
 			i.actions = Math.max(0, i.actions + it.delta)
+			break
+		case 'bless':
+		case 'curse':
+			if (it.delta > 0) addTokens(g, it.what, it.delta)
+			else dropTokens(g, it.what, -it.delta)
 			break
 	}
 	say(g, `(${i.name}: ${it.what} ${it.delta > 0 ? '+' : ''}${it.delta} by hand)`)
@@ -10847,6 +11100,7 @@ function silence(g: Game) {
 	const n = insectsInVictory(g)
 	if (!n) return
 	const toks = Array.from({ length: n }, () => g.bag[pick(g.bag.length, rng(g))])
+	tokensSpent(g, toks)
 	const hit = toks.some((t) => (g.agenda.stage === 1 ? t === 'skull' || t === 'auto_fail' : (t !== 'blood' && isNaN(Number(t)))))
 	say(g, `${agendaCard(g).name}: ${n} token${n > 1 ? 's' : ''} for the Insects in the victory display — ${toks.map((t) => t.replace('_', ' ')).join(', ')}.`)
 	notice(g, {
@@ -14044,6 +14298,7 @@ function tracesDoom(g: Game) {
 /** Agendas 2 and 3: the investigator with the most clues reveals a token; a symbol brings the Abductor (or its attack). */
 function tracesHunted(g: Game, inv: Investigator) {
 	const tok = g.bag[pick(g.bag.length, rng(g))]
+	tokensSpent(g, [tok])
 	const hit = ['skull', 'cultist', 'tablet', 'elder_thing', 'auto_fail'].includes(tok)
 	say(g, `${agendaCard(g).name}: ${inv.name} (most clues) reveals ${tok.replace('_', ' ')}${hit ? ' — the Abductor comes for them!' : '.'}`)
 	if (!hit) return
@@ -19389,7 +19644,7 @@ const MAX_CURSE = 10
 export const inBag = (g: Game, tok: string) => g.bag.filter((t) => t === tok).length
 /** Add curse or bless tokens to the chaos bag (never more than 10 of a kind); returns how many went in. */
 function addTokens(g: Game, tok: 'curse' | 'bless', n: number) {
-	const k = Math.max(0, Math.min(n, MAX_CURSE - inBag(g, tok)))
+	const k = Math.max(0, Math.min(n, tokenRoom(g, tok)))
 	for (let x = 0; x < k; x++) g.bag.push(tok)
 	if (k) say(g, `${k} ${tok} token${k > 1 ? 's are' : ' is'} added to the chaos bag (${inBag(g, tok)} in it).`)
 	return k
@@ -21190,7 +21445,8 @@ function cobReveal(g: Game, forced: string[] = []) {
 	const seen: string[] = []
 	const notes: string[] = []
 	const known = [...forced]
-	let waiting = t.twice ? 2 : 1
+	for (const x of t.aside ?? []) take(left, x)
+	let waiting = (t.twice ? 2 : 1) + (t.extra ?? 0)
 	let auto = false
 	let v = 0
 	while (waiting > 0 && left.length) {
@@ -21216,7 +21472,7 @@ function cobReveal(g: Game, forced: string[] = []) {
 	t.token2 = seen[1]
 	t.seen = seen
 	t.draws = seen
-	t.tokenValue = v
+	t.tokenValue = v + signExtra(g, i, seen)
 	t.tokenNote = notes.join(' ')
 	t.autoFail = auto
 	if (blood && t.perBlood === 'damage') t.extraDamage += blood
@@ -21229,6 +21485,7 @@ function cobReveal(g: Game, forced: string[] = []) {
 	if (g.river) t.after.push(...seen.flatMap((x) => riverTokenAfter(g, x, t.success!, hard, i)))
 	if (g.horizon) t.after.push(...seen.flatMap((x) => horizonTokenAfter(g, x, t.success!, hard, i)))
 	if (g.money) t.after.push(...seen.flatMap((x) => moneyTokenAfter(g, x, t, hard, i)))
+	tokensSpent(g, seen, t.keepBless)
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 

@@ -4939,3 +4939,41 @@ input.search:focus {
 		animation: none !important;
 	}
 }
+
+/* bless and curse tokens: how many are in the bag (beside it), what is sealed on you, and tokens as choices */
+.v-blessed {
+	position: absolute;
+	right: 108px;
+	top: 474px;
+	display: flex;
+	gap: 6px;
+	font-size: 14px;
+	pointer-events: none;
+}
+.v-blessed span {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	background: #000a;
+	border-radius: 11px;
+	padding: 1px 6px 1px 1px;
+}
+.v-blessed .on-me {
+	padding: 1px;
+	box-shadow: 0 0 0 1.5px #e8cf8f;
+}
+.token-choice {
+	width: 150px;
+	padding: 8px 4px;
+	text-align: center;
+	cursor: pointer;
+	border-radius: 8px;
+	background: #2a211714;
+	box-shadow: inset 0 0 0 1px #8a6d3b88;
+}
+.token-choice > div:first-child {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4px;
+}

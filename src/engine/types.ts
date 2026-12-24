@@ -110,6 +110,8 @@ export interface Option {
 	disabled?: boolean
 	/** show the card's other side (an unrevealed location) */
 	back?: boolean
+	/** chaos tokens shown as the choice itself */
+	tokens?: string[]
 }
 
 export type Prompt =
@@ -166,6 +168,13 @@ export interface SkillTest {
 	before?: { test: SkillTest; bag: string[] }
 	/** how many times tokens were revealed anew (Wendy, Mateo, Silas) */
 	again?: number
+	/** tokens due beyond the usual one, and tokens cancelled that stay out until the test ends (Jacqueline, Agatha) */
+	extra?: number
+	aside?: string[]
+	/** the bless token resolved was a sealed one: it goes back into the bag (Father Mateo) */
+	keepBless?: boolean
+	/** bless and curse tokens revealed without effect (Wendy's elder sign) */
+	shown?: string[]
 	/** a base value of its own ("Skids" gambling): only wild boosts help */
 	flat?: boolean
 }
@@ -802,6 +811,8 @@ export interface Game {
 	cob?: CobState
 	/** Chosen of Zburamoarte (a Children of Blood reward) in another campaign: whose it is, and the blood tokens sealed on them */
 	chosen?: { owner: number; sealed: number }
+	/** bless and curse tokens sealed on an enemy (by uid) or an investigator: out of the bag until it is gone */
+	seals?: { tok: string; enemy?: number; inv?: number }[]
 	/** River of Blood (Children of Blood, Scenario I) */
 	river?: RiverState
 	/** Traces to Nowhere (side story) */

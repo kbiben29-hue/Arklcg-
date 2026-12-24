@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { INVESTIGATORS, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, heroTests, newGame, testTotal, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, heroTests, inBag, newGame, sealsOn, testTotal, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -480,4 +480,192 @@ test('whole games with the test abilities used whenever they can be', () => {
 		}
 		if (!['90049', '90008'].includes(code)) assert.ok(used, `${code} used it`)
 	}
+})
+
+// ---------------------------------------------------------------- bless and curse tokens
+const count = (g: Game) => [inBag(g, 'bless'), inBag(g, 'curse')]
+const draw = (g: Game, base: number, bag: string[]) => apply(at(g, base, bag), { t: 'reveal' })
+const ids = (g: Game) => opts(g).map((o) => o.id)
+
+test('bless and curse tokens chain, and leave the bag, in every scenario', () => {
+	for (const s of ['the_pit_of_despair', 'the_vanishing_of_elina_harper', 'devil_reef', 'horror_in_high_gear', 'a_light_in_the_fog', 'the_lair_of_dagon', 'into_the_maelstrom', 'in_too_deep', 'fhv_prologue', 'written_in_rock', 'the_twisted_hollow', 'hemlock_house', 'the_longest_night', 'the_silent_heath', 'the_final_evening', 'traces_to_nowhere', 'one_last_job', 'river_of_blood', 'new_horizons', 'blood_money'] as Game['scenario'][]) {
+		const g0 = newGame({ investigators: [{ code: '01501', deck: starterDeck(INVESTIGATORS.find((x) => x.code === '01501')!, weaknessPool()[0], 1) }], difficulty: 'standard', seed: 3, scenario: s, cob: { flags: [], blood: 0 } } as Parameters<typeof newGame>[0])
+		for (const [bag, v] of [[['bless', 'bless', '0'], [0, 2, 4]], [['curse', '0'], [0, -2]], [['curse', 'bless'], [0]]] as [string[], number[]][])
+			for (let seed = 1; seed < 6; seed++) {
+				const g = draw(edit(g0, (x) => void ((x.seed = seed), (x.notices = []), (x.steps = []))), 5, bag)
+				assert.equal(g.prompt?.kind, 'result', s)
+				assert.ok(v.includes(g.test!.tokenValue!), `${s}: ${g.test!.draws} is ${g.test!.tokenValue}`)
+				assert.equal(g.bag.length, bag.filter((x) => x === '0').length + bag.filter((x) => x !== '0').length - g.test!.seen!.filter((x) => x !== '0').length, s)
+				assert.equal(new Set(g.test!.seen).size === 1 && g.test!.seen![0] !== '0' && bag.includes('0'), false, `${s}: a number ends the chain`)
+			}
+	}
+})
+
+test('Sister Mary: 2 bless tokens to begin with, 1 more each round, 1 for her elder sign if she succeeds', () => {
+	let g = start('07001')
+	assert.deepEqual(count(g), [2, 0])
+	const s = settle(draw(g, 5, ['elder_sign']))
+	assert.deepEqual(count(s), [1, 0])
+	assert.deepEqual(count(settle(draw(g, 0, ['elder_sign']))), [0, 0])
+	g = settle(step(g, { k: 'heroTokens', inv: 0, bless: 20 }))
+	assert.deepEqual(count(g), [10, 0], 'never more than 10')
+	let r = start('07001')
+	for (let n = 0; n < 200 && r.round < 2; n++) r = apply(r, r.prompt?.kind === 'turn' ? { t: 'endTurn' } : botMove(r, rand(n + 1)))
+	assert.equal(count(r)[0] >= 1, true)
+	assert.ok(r.log.some((x) => /1 bless token is added/.test(typeof x === 'string' ? x : JSON.stringify(x))))
+})
+
+test('Kōhaku: the rarer token, a free choice in a tie, or 2 of each for an action', () => {
+	const turn = (bag: string[]) => step(edit(start('10012'), (x) => void (x.bag = ['0', ...bag])), { k: 'heroTry', inv: 0, when: 'turn' })
+	assert.deepEqual(ids(turn([])), ['bless', 'curse'])
+	assert.deepEqual(ids(turn(['bless'])), ['curse'])
+	assert.deepEqual(count(pickOf(turn(['bless']), 'curse')), [1, 1])
+	const g = turn(['bless', 'bless', 'curse', 'curse'])
+	assert.deepEqual(ids(g), ['bless', 'curse', 'action'])
+	const a = pickOf(g, 'action')
+	assert.deepEqual([...count(a), a.invs[0].actions], [0, 0, g.invs[0].actions + 1])
+	assert.deepEqual(count(settle(draw(start('10012'), 5, ['elder_sign']))), [1, 1])
+})
+
+test('Zoey (90059): a bless token for damage once per phase, 3 for +1 damage, her elder sign counts them', () => {
+	let g = foe(start('90059'), { damage: -20 })
+	const uid = last(g).uid
+	const hit = (x: Game) => settle(step(x, { k: 'hitEnemy', inv: 0, enemy: uid, n: 1 }))
+	const n = count(g)[0]
+	g = hit(g)
+	assert.equal(count(g)[0], n + 1)
+	assert.equal(count(hit(g))[0], n + 1)
+	g = edit(g, (x) => void (x.bag = ['0', 'bless', 'bless', 'bless']))
+	const f = apply(g, { t: 'fight', enemy: uid } as never)
+	assert.equal(f.prompt?.kind, 'commit')
+	const p = use(f)
+	assert.equal(p.prompt?.kind, 'commit')
+	assert.equal(count(p)[0], 0)
+	assert.equal(settle(p).enemies.find((e) => e.uid === uid)!.damage, g.enemies.find((e) => e.uid === uid)!.damage + 2)
+	assert.ok(!abilityOptions(p, p.invs[0], 'test').some((a) => a.uid === 'inv' && a.ok))
+	assert.equal(draw(start('90059'), 0, ['elder_sign']).test!.tokenValue, 0)
+	for (let seed = 1; seed < 9; seed++) {
+		const t = draw(edit(start('90059'), (x) => void (x.seed = seed)), 0, ['elder_sign', 'bless', 'bless']).test!
+		const drawn = t.draws!.filter((x) => x === 'bless').length
+		if (t.draws!.includes('elder_sign')) assert.equal(t.tokenValue, 2 * drawn + (2 - drawn))
+	}
+
+})
+
+test('Rex (90078): his elder sign counts the curse tokens revealed and draws for them', () => {
+	for (let seed = 1; seed < 12; seed++) {
+		const g = draw(edit(start('90078'), (x) => void (x.seed = seed)), 5, ['elder_sign', 'curse', 'curse'])
+		const c = g.test!.seen!.filter((x) => x === 'curse').length
+		assert.equal(g.test!.tokenValue, 0, 'each curse is -2 and the sign gives 2 back')
+		assert.equal(settle(g).invs[0].hand.length, g.invs[0].hand.length + c)
+	}
+})
+
+test('Father Mateo (90081): a bless token sealed on an investigator is resolved in a test, and goes back', () => {
+	let g = edit(start('90081', ['01501']), (x) => void (x.bag = ['0', 'bless']))
+	g = use(g)
+	assert.deepEqual(opts(g).map((o) => o.code), ['90081', '01501'])
+	g = pickOf(g, '1')
+	assert.deepEqual([count(g)[0], sealsOn(g, { inv: 1 })], [0, ['bless']])
+	assert.ok(!abilityOptions(g, g.invs[0], 'turn').some((a) => a.uid === 'inv' && a.ok), 'once per round')
+	const t = edit(step(g, { k: 'test', inv: 1, skill: 'w', diff: 3, kind: 'other', label: 'Test', onWin: [], onFail: [] } as never), (x) => void (x.test!.base = 1))
+	assert.deepEqual(helps(t), [0])
+	const r = help(t)
+	assert.deepEqual([r.test!.draws, r.test!.tokenValue, r.test!.success], [['bless', '0'], 2, true])
+	assert.deepEqual([count(r)[0], sealsOn(r, { inv: 1 })], [1, []])
+	// sealed tokens come back when the investigator is out of the game
+	const out = settle(edit(g, (x) => void (x.invs[1].resigned = true)))
+	assert.equal(count(step(out))[0], 1)
+	// the elder sign, with the round's use spent
+	const e = settle(edit(draw(g, 5, ['elder_sign']), (x) => void x.bag.push('bless')))
+	assert.deepEqual(opts(e).map((o) => o.code), ['90081'], 'Roland has one already')
+})
+
+test('Wendy (90037): seals a token on an enemy she evades; it comes back when the enemy goes', () => {
+	const g = foe(edit(start('90037'), (x) => void (x.bag = ['0', 'bless'])), { damage: -20 })
+	const uid = last(g).uid
+	let e = step(g, { k: 'evaded', inv: 0, enemy: uid, auto: true })
+	assert.deepEqual(ids(e), ['bag:bless'])
+	e = pickOf(e, 'bag:bless')
+	assert.deepEqual([count(e)[0], sealsOn(e, { enemy: uid })], [0, ['bless']])
+	assert.equal(count(settle(step(e, { k: 'hitEnemy', inv: 0, enemy: uid, n: 99 })))[0], 1)
+	// tokens revealed in the test itself, and those her elder sign finds
+	let t = apply(g, { t: 'evade', enemy: uid } as never)
+	t = apply(edit(t, (x) => void ((x.test!.base = 9), (x.bag = ['elder_sign', '0', 'curse', 'bless']))), { t: 'reveal' })
+	for (let seed = 1; !t.test!.draws!.includes('elder_sign') || t.test!.draws!.length > 1; seed++) t = apply(edit(apply(g, { t: 'evade', enemy: uid } as never), (x) => void ((x.seed = seed), (x.test!.base = 9), (x.bag = ['elder_sign', '0', 'curse', 'bless']))), { t: 'reveal' })
+	t = apply(t, { t: 'continue' })
+	assert.deepEqual(ids(t), ['bless', 'curse', 'bless,curse'])
+	t = pickOf(t, 'bless,curse')
+	assert.deepEqual(ids(t), ['seen:bless', 'seen:curse', 'seen:bless,curse'])
+	t = settle(pickOf(t, 'seen:bless,curse'))
+	assert.deepEqual([sealsOn(t, { enemy: uid }), count(t)], [['bless', 'curse'], [0, 0]])
+	quiet(step(bring(g, '01170', g.invs[0].loc!), { k: 'noop' } as never))
+})
+
+test('Jacqueline: 2 more tokens, 2 cancelled (or 1 auto-fail), once per round, and no way back', () => {
+	const g = at(start('60401', ['01501']), 3, ['-4', '0', 'auto_fail'])
+	assert.deepEqual(helps(g), [0])
+	let j = help(g)
+	assert.equal(opts(j).length, 2)
+	assert.ok(!canCancel(j))
+	const off = opts(j).find((o) => o.tokens!.length === 1)!
+	const k = pickOf(j, off.id)
+	assert.deepEqual([[...k.test!.draws!].sort(), k.test!.tokenValue, k.test!.autoFail], [['-4', '0'], -4, false])
+	assert.equal(k.bag.length, 3)
+	assert.deepEqual(helps(edit(k, (x) => void ((x.prompt = { kind: 'commit', inv: 0 }), (x.test!.token = undefined)))), [])
+	j = help(at(start('60401'), 3, ['-4', '0', 'elder_sign']))
+	const sign = opts(j).find((o) => o.tokens!.includes('elder_sign') && o.tokens!.includes('-4'))!
+	const s = pickOf(j, sign.id)
+	assert.deepEqual([s.test!.draws, s.test!.success], [['0'], true])
+	assert.equal(settle(s).invs[0].hand.length, s.invs[0].hand.length + 1)
+	// a bless token she keeps still reveals another, never one she cancelled
+	const b = help(at(start('60401'), 3, ['bless', '-1', '-1']))
+	const two = pickOf(b, opts(b).find((o) => o.tokens!.join() === '-1,-1')!.id)
+	assert.deepEqual([two.test!.draws, two.bag], [['bless'], ['-1', '-1']])
+	// two tokens in Children of Blood's own reveal too
+	let c = edit(toTurn(fresh({ players: 1 })), (x) => void (x.invs[0].code = '60401'))
+	c = help(at(c, 3, ['0', '+1', '-3']))
+	const c1 = pickOf(c, opts(c).find((o) => [...o.tokens!].sort().join() === '-3,0')!.id)
+	assert.deepEqual(c1.test!.draws, ['+1'])
+})
+
+test('Agatha: cancels her elder sign for a new token and a card; then an event from the discard pile as her turn ends', () => {
+	const EVENT = cardOf((c) => c.type === 'event' && !c.subtype && c.cost === 1 && /insight/i.test(c.traits ?? '') && !/^Fast/.test(c.text ?? ''))
+	for (const code of ['11007', '11008']) {
+		let g = edit(start(code), (x) => x.invs[0].discard.push({ uid: x.uid++, code: EVENT }))
+		const uid = g.invs[0].discard.at(-1)!.uid
+		assert.notEqual(apply(g, { t: 'endTurn' }).prompt?.kind, 'choose', 'nothing cancelled')
+		let t = draw(g, 5, ['elder_sign'])
+		assert.deepEqual([t.test!.tokenValue, helps(t)], [2, [0]])
+		t = help(next(t, ['elder_sign', '-1']))
+		assert.deepEqual([t.test!.draws, helps(t)], [['-1'], []])
+		const h = t.invs[0].hand.length
+		g = settle(t)
+		assert.equal(g.invs[0].hand.length, h + 1)
+		g = apply(g, { t: 'endTurn' })
+		assert.ok(ids(g).includes(String(uid)))
+		const no = pickOf(g, 'skip')
+		assert.ok(no.invs[0].turnDone && no.invs[0].discard.some((c) => c.uid === uid))
+		g = pickOf(g, String(uid))
+		for (let n = 0; n < 60 && g.round === t.round && !g.invs[0].turnDone; n++) g = g.prompt?.kind === 'choose' && ids(g).length ? pickOf(g, ids(g)[0]) : settle(g)
+		assert.ok(g.invs[0].turnDone || g.round > t.round, 'the turn still ends')
+		assert.ok(![...g.invs[0].discard, ...g.invs[0].hand].some((c) => c.uid === uid), 'out of the game')
+	}
+})
+
+test('whole games with the bless and curse investigators, everywhere their abilities can be used', () => {
+	for (const [n, code] of ['07001', '10012', '90081', '90059', '90037', '90078', '60401', '11007'].entries())
+		for (const [k, scenario] of (['the_pit_of_despair', 'devil_reef', 'written_in_rock', 'the_lair_of_dagon', 'river_of_blood'] as Game['scenario'][]).entries()) {
+			const r = rand(n * 20 + k + 1)
+			let g = start2(code, '01501', scenario, n * 10 + k)
+			for (let m = 0; m < 8000 && !g.over; m++) {
+				const h = heroTests(g)
+				const own = g.prompt?.kind === 'turn' && g.prompt.inv === 0 ? abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv' && a.ok) : undefined
+				const it = h.length && r() < 0.7 ? ({ t: 'hero', inv: h[0].inv } as const) : own && r() < 0.3 ? ({ t: 'ability', uid: 'inv', ab: own.ab } as const) : botMove(g, r)
+				const x = apply(g, it)
+				g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
+				for (const tok of ['bless', 'curse']) assert.ok(inBag(g, tok) + (g.seals ?? []).filter((s) => s.tok === tok).length <= 10)
+			}
+			assert.ok(g.over, `${code} in ${scenario} is stuck on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
+		}
 })
