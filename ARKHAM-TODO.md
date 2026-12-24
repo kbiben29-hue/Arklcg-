@@ -81,7 +81,7 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   dagger, every encounter card, all resolutions (spare or kill her, experience for removing a blood token, Detective Reynolds).
 - [x] (2026-12-23) **11c. River of Blood, look and sound.** The Waterfront turning from daylight to night and back with the agenda: river water, gulls and
   carts by day; by night footsteps, a scream far off, the moon on the Miskatonic. Both modes.
-- [ ] **11d. New Horizons, rules.** By day or after dark (the players choose): two maps, two agenda decks, Javier Rivera or the Night
+- [x] (2026-12-23) **11d. New Horizons, rules.** By day or after dark (the players choose): two maps, two agenda decks, Javier Rivera or the Night
   Watchman. The caverns below, the chambers, Zburamoarte in three versions, every encounter card, all resolutions.
 - [ ] **11e. New Horizons, look and sound.** The meat packing plant: hooks and chains, machines by day, a flashlight in the dark at night; then
   the caves and a slow zoom on Zburamoarte, feeding. Both modes.

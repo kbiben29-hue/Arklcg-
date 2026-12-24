@@ -3,7 +3,7 @@
 An unofficial browser table for **Arkham Horror: The Card Game**: *The Innsmouth Conspiracy* (Scenario I, The Pit
 of Despair, Interlude I, Puzzle Pieces, Scenario II, The Vanishing of Elina Harper, Interlude II, The Syzygy, and
 Scenario III, In Too Deep, Scenario IV, Devil Reef, Interlude III, Beneath the Waves, Scenario V, Horror in High Gear, Scenario VI, A Light in the Fog, Scenario VII, The Lair of Dagon, Interlude IV, Hidden Truths, Scenario VIII, Into the Maelstrom, and the Epilogue) and *The Feast of Hemlock Vale* (the prelude, Welcome to Hemlock Vale!, the Day 1 survey Written in Rock, the prelude The First Evening, Night 1, The Twisted Hollow, the prelude Dawn of the Second Day, and the Day 2 survey Hemlock House, the prelude The Second Evening, Night 2, The Longest Night, the prelude Dawn of the Final Day, the Day 3 survey The Silent Heath, and the prelude The Final Evening, so far), and the standalone side story *Traces to Nowhere*. *The Drowned City* has its data, its campaign log, the
-Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). *Children of Blood* has its campaign log, the Prologue and Scenario I, River of Blood (`ARKHAM-TODO.md`, Part 3). The home screen
+Prologue, Scenario I, One Last Job, and Interlude I (`DROWNED-TODO.md`). *Children of Blood* has its campaign log, the Prologue, Scenario I, River of Blood, and Scenario II, New Horizons (`ARKHAM-TODO.md`, Part 3). The home screen
 picks the campaign (`Party.campaign`; `CAMPAIGNS` in data.ts). Sibling of Kris's LotR LCG (kbiben29-hue/lotr), Earthborne Rangers and
 Card Champions; same tooling (Vite + React + TypeScript, GitHub Pages). The look recreates the official digital
 Arkham game from Kris's screenshots: starry green-black sky, dark panels with thin gold frames, parchment windows.
@@ -391,7 +391,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   the `gangland` ambience (`gunfire`, `tommy`, `whistle`, streetcar, jazz, horn) and fx; `JobEnd` saves through
   `tdcJobApply` (store.ts: XP spendable at once, trauma + `killed:`/`insane:`, glyph a "Depths", step
   `an_offer_you_cant_refuse`).
-  **Children of Blood** has two sections at the very end of engine.ts. The first is what all its scenarios share: `isCob(g)`, `COBC` codes, `g.cob`
+  **Children of Blood** has three sections at the very end of engine.ts. The first is what all its scenarios share: `isCob(g)`, `COBC` codes, `g.cob`
   (`sealed` blood tokens per investigator, `ended` = how many when they left the game, `attached`, `used` (limits, and what the investigators remember:
   'dagger'…), `flags` from the log, `notes`, `massive`). Blood: `addBlood` / `sealBlood` / `releaseBlood` (3 per investigator, `MAX_BLOOD` 12 in
   all, `bloodTotal`); `cobReveal` replaces `revealToken` (tokens wait outside the bag until the test ends; blood chains; `t.twice` and `t.perBlood` for the
@@ -407,6 +407,15 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   on the scenario card, `julia`). `RIVER_LINKS` + Isle → Docks one way (both once the captain is hired). Agendas 1 and 3 are days (`riverEnemyEnds`: Julia
   hides), 2 and 4 nights; `riverDusk`, `riverDawn`, `riverCivilians`, `riverPounce`. `riverAct` turns both acts: Julia in play → act 2, out of play → act 1 again,
   in the victory display → `riverFate` (R1 / R2). `Enemy.snares`; `cobSoak` = no snare, no damage. A gone Lair can't hide her: with none left she stays out.
+  New Horizons (Scenario II) is the third (`isHorizon(g)`, `PLANT` codes, `plantKey(code)` = the place whatever its version, `g.horizon`: `night`, `door` forced,
+  `chambers` still to find (Hard and Expert), `beast` = the Zburamoarte of this difficulty). `Setup.cob.time` picks day or night (`BloodChoice`, screen 'cobChoice').
+  `PLANT_LINKS` ('one' = one way: Storage → Cavern Entrance → Loading Dock), `CHAMBER_AT` = the Side Chambers' three places, dealt at random; the Lair goes next to the
+  Secret Chamber, and an unseen chamber never shows the way to it. `horizonOpen` / `cobMoveCost` (99 = shut: the Manager's Office without the keys, a chamber
+  without the clues). What the investigators remember is in `g.cob.used`: 'keys', 'permits', 'symbols'. `horizonRoundEnds` = acts 1 and 2 (the act's own clues are
+  `g.act.clues`); `horizonAct`, `horizonAgenda`, `horizonResign` (R1, R2 in act 3), agenda 2 → R4, the beast slain → R3, `horizonEnding`. The Blight goes to whoever ends with 2 or
+  more sealed tokens (3 in River of Blood). Its experience waits in `CobLog.xp` until the interlude; step → `friends_in_low_places` (not built: `NEXT_BUILT` in Blood.tsx,
+  `cobNext`). The tests of both scenarios share `cobtest.ts` (fresh, step, settle, bring, playOut). The bot alone rarely gets past act 1; `horizon.test.ts` also plays from the open hatch.
+  Marker `HorizonMarker`, `horizonHint`; its scene and sounds are step 11e (it borrows River of Blood's and the caves' ambiences until then).
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -631,7 +640,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Children of Blood, step 11d. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Children of Blood, step 11e. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
    investigator came with (`Investigator.start`, `deckCodes` in store.ts), never a count of the table: weakness enemies in play used to go missing. A weakness
    enemy keeps its `owner` and goes to that discard pile. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,

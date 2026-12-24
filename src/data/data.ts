@@ -427,6 +427,18 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$patrol_rule'],
 			{ title: 'Location Placement', text: 'Locations connect by the symbols on their cards; the lines on the map show them. Water Street, Garrison Street and the Waterfront Warehouse connect to each other, and so do River Docks, Main Street and the Back Alley; Erwin Bridge joins the four streets. An arrow is a way that leads only one way: from Unvisited Isle back to River Docks. To reach the Isle, hire a captain at River Docks — or fall off the bridge. Until the Isle is revealed, enemies pass between it and River Docks.' },
 		] as Story[]).filter((x) => !!x?.text)
+	if (scenario === 'new_horizons')
+		return ([
+			{ title: 'By Day or After Dark', text: 'By day there are Factory Workers on the floor (➤ Parley: test Intellect (2) to send one away) and, once the first agenda turns, the manager, Javier Rivera: parley to steal his keys. After dark the keys are in Storage, the Night Watchman comes when the agenda turns, and he follows every noise: whenever you discover clues he readies, or moves toward you.' },
+			{ title: 'The Hatch', text: 'Act 1: at the end of a round, investigators at Storage may spend 3 clues per investigator as a group. The Cavern Entrance opens below, the workers are gone, and the dark comes into the encounter deck.' },
+			{ title: 'Under the Plant', text: 'Act 2: three Side Chambers hide the Hidden Laboratory, the Locked Chamber and the Secret Chamber. On Easy and Standard all three are there at once, and entering an unseen one costs 1 clue per investigator at the Cavern Entrance; on Hard and Expert you spend those clues at the Entrance to find each one. The Laboratory and the Locked Chamber each put 1 clue on the act; with 2 at the end of a round, a tunnel leads on from the Secret Chamber.' },
+			{ title: 'Zburamoarte', text: 'Massive, Predator, Retaliate; it cannot move, and it heals whenever it deals damage. ➤ In its Lair, spend 1 clue per investigator as a group for an attack that succeeds and deals 2 damage. Defeat it: Resolution 3.' },
+			{ title: 'Getting Out', text: '➤ Resign at the Loading Dock (after dark, someone must force the door first: Combat 3, or 1 with 1 doom of noise). When everyone left has resigned: Resolution 1, or Resolution 2 if the act has reached Bring Down the Beast. When the second agenda runs out: Resolution 4.' },
+			CB.rules['$blood_tokens_rule'] && { title: 'Blood Tokens', text: '−1, and reveal another token. If the test fails, 1 blood token revealed during it is sealed on you. Here the cultist and the tablet are worse while one is.' },
+			F.rules['$patrol_rule'],
+			F.rules['$alert_rule'],
+			{ title: 'Location Placement', text: 'Locations connect by the symbols on their cards; the lines on the map show them. An arrow is a way that leads only one way: from Storage down to the Cavern Entrance, and from the Cavern Entrance out to the Loading Dock.' },
+		] as Story[]).filter((x) => !!x?.text)
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }
 

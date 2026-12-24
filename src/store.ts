@@ -674,11 +674,12 @@ export function cobPrologueDone(l: CobLog, updated: number): CobLog {
 /** What the guide hands out at the end of a scenario: who may carry it, and what the investigators had to find for it. */
 export const COB_REWARDS: Record<string, { code: string; flag?: string }[]> = {
 	river_of_blood: [{ code: '13029' }, { code: '13030', flag: 'found_a_sacrificial_dagger' }],
+	new_horizons: [{ code: '13066', flag: 'found_a_sheet_of_arcane_symbols' }, { code: '13067', flag: 'found_forged_permits' }],
 }
 export const cobRewards = (g: Game) => (COB_REWARDS[g.scenario] ?? []).filter((r) => !r.flag || g.over?.log?.includes('#' + r.flag)).map((r) => r.code)
 /** These resolutions let the group spend 2 experience per investigator to take a blood token out of the bag. */
-export const cobMayPay = (g: Game) => ((g.scenario === 'river_of_blood' && g.over?.resolution === 'R1')) && (g.over?.blood ?? 0) > 0
-const COB_NEXT: Record<string, string> = { river_of_blood: 'new_horizons' }
+export const cobMayPay = (g: Game) => (g.over?.resolution === 'R1' || (g.scenario === 'new_horizons' && g.over?.resolution === 'R2')) && (g.over?.blood ?? 0) > 0
+const COB_NEXT: Record<string, string> = { river_of_blood: 'new_horizons', new_horizons: 'friends_in_low_places' }
 /** A scenario is over: experience, trauma, notes, the blood tokens, who carries what. `pay`: experience each investigator
  * gives up to remove a blood token (null: they don't). Recording the same game twice changes nothing. */
 export function cobApply(l: CobLog, g: Game, decks: string[][], o: { bearers: Record<string, number>; pay: number[] | null }, updated: number): CobLog {
@@ -690,11 +691,15 @@ export function cobApply(l: CobLog, g: Game, decks: string[][], o: { bearers: Re
 	for (const [code, k] of Object.entries(o.bearers)) if (story[k] && !story.some((s) => s.includes(code))) story[k].push(code)
 	for (const a of g.over?.adds ?? []) if (!story[a.inv].includes(a.code)) story[a.inv].push(a.code)
 	const names = Object.entries(o.bearers).map(([code, k]) => `${PCARDS[l.investigators[k]]?.name} carries ${PCARDS[code]?.name}.`)
+	// after New Horizons nobody upgrades yet: its experience waits (`xp`) for the interlude
+	const wait = g.scenario === 'new_horizons'
+	const all = l.investigators.map((_, k) => l.spendable[k] + l.xp[k] + (g.over?.xp ?? 0) - (o.pay?.[k] ?? 0))
 	return cobSettle({
 		...l,
 		decks,
-		spendable: l.investigators.map((_, k) => l.spendable[k] + l.xp[k] + (g.over?.xp ?? 0) - (o.pay?.[k] ?? 0)),
-		xp: l.xp.map(() => 0),
+		spendable: all.map((x, k) => (wait ? Math.min(x, l.spendable[k]) : x)),
+		xp: all.map((x, k) => (wait ? x - Math.min(x, l.spendable[k]) : 0)),
+		added: g.scenario === 'new_horizons' ? [...l.added, 'cultist'] : l.added,
 		trauma: addTrauma({ trauma: l.trauma } as never, n, g.over?.trauma ?? {}),
 		notes: [...l.notes, ...lines.filter((x) => !x.startsWith('#')), ...names, ...(o.pay ? ['A blood token was taken out of the chaos bag, for experience.'] : [])],
 		flags: [...new Set([...l.flags, ...lines.filter((x) => x.startsWith('#')).map((x) => x.slice(1)), g.scenario, mark])],

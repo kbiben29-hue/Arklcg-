@@ -2,7 +2,7 @@
 // tokens sealed on an investigator, the marker next to the act).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BLOOD_BLIGHT, CAMPAIGNS, card, COB, ENC, GUIDE, PCARDS } from '../data/data'
-import { beneathCount, bloodOn, inBag, isJulia, riverJulia, riverNight, RIVER, type Game, type Investigator } from '../engine/engine'
+import { beneathCount, bloodOn, inBag, isBeast, PLANT, plantKey, riverJulia, riverNight, RIVER, type Game, type Investigator } from '../engine/engine'
 import { cobApply, cobMayPay, cobPrologueDone, cobRewards, deckCodes, loadCobLog, saveCobLog, type CobLog } from '../store'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { BloodToken } from './icons'
@@ -167,7 +167,7 @@ export function BloodLog({ log, onClose }: { log: CobLog; onClose: () => void })
 							<div style={{ flex: 1, minWidth: 0 }}>
 								<b>{PCARDS[c]?.name ?? c}</b>
 								<div style={{ fontSize: 13, color: '#4a3c28' }}>
-									{log.spendable[k]} experience to spend · trauma: {log.trauma[k].physical} physical, {log.trauma[k].mental} mental
+									{log.spendable[k]} experience to spend{log.xp[k] ? ` (${log.xp[k]} more after the interlude)` : ''} · trauma: {log.trauma[k].physical} physical, {log.trauma[k].mental} mental
 								</div>
 							</div>
 							{log.story[k].map((s) => (
@@ -233,6 +233,8 @@ export function RiverMarker({ g, left, onTap }: { g: Game; left: number; onTap: 
 	)
 }
 
+/** The steps of the campaign that can be played so far. */
+const NEXT_BUILT = ['river_of_blood', 'new_horizons']
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 /** A scenario of Children of Blood is over: the resolutions, who takes the story cards, the experience, and (when the guide
  * offers it) experience spent to take a blood token out of the bag. Saved once, with the last button. */
@@ -295,6 +297,7 @@ export function BloodEnd({ g, onHome, onNew, onNext, onUpgrade }: { g: Game; onH
 						<div>
 							Experience: {o.xp} each{g.victory.some((c) => ENC[c]?.victory) ? ` (${[...new Set(g.victory.filter((c) => ENC[c]?.victory))].map((c) => card(c).name).join(', ')})` : ''}.
 						</div>
+						{g.horizon && saved === 'yes' && <div>The experience is recorded; the interlude says when it may be spent.</div>}
 						<div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
 							<BloodToken size={20} /> {(o.blood ?? 0) - (pay ? 1 : 0)} blood token{(o.blood ?? 0) - (pay ? 1 : 0) === 1 ? '' : 's'} in the bag from now on.
 						</div>
@@ -342,12 +345,12 @@ export function BloodEnd({ g, onHome, onNew, onNext, onUpgrade }: { g: Game; onH
 										Play again
 									</button>
 								)}
-								{log && onUpgrade && (
+								{log && onUpgrade && !g.horizon && (
 									<button className="btn" onClick={onUpgrade}>
 										Upgrade decks
 									</button>
 								)}
-								{log && onNext && next && (
+								{log && onNext && next && NEXT_BUILT.includes(loadCobLog()?.step ?? '') && (
 									<button className="btn glow" onClick={onNext}>
 										{next.name} →
 									</button>
@@ -378,4 +381,75 @@ export function riverHint(g: Game): { text: string; title: string } {
 	if (!e) return { text: 'Julia is gone', title: '' }
 	return e.snares ? { text: `Snared ×${e.snares}: strike now`, title: 'Each time Julia would take damage a snare comes off; without one the damage is 0' } : { text: `◉ ${have} · snare her (${g.invs.length})`, title: 'At Julia Stern’s location, spend 1 clue per investigator as a group: 1 snare. Without a snare she takes no damage' }
 }
-export { isJulia, RIVER }
+
+/** New Horizons, next to the act: the hour, who is in charge, the keys, the evidence, the blood in the bag. */
+export function HorizonMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const h = g.horizon!
+	const beast = g.enemies.find(isBeast)
+	const boss = beast ?? g.enemies.find((e) => e.code === PLANT.javier || e.code === PLANT.watchman)
+	const face = beast ? beast.code : h.night ? PLANT.watchman : PLANT.javier
+	return (
+		<div className="frame harper-marker river-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px 3px 50px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="New Horizons by day or after dark · the manager’s keys · blood tokens in the chaos bag. Tap: the scenario reference card">
+			<div className={'face' + (boss ? ' awake' : '')}>
+				<Art code={face} crop={CROP.enemy} style={{ width: '100%', height: '100%', filter: boss ? undefined : 'grayscale(1) brightness(.28)' }} />
+			</div>
+			<div className="title" style={{ color: h.night ? '#f0b0a4' : '#f3dfa8', fontSize: 15, whiteSpace: 'nowrap' }}>
+				{g.act.stage > 1 ? '▼ Under the plant' : h.night ? '☾ After dark' : '☼ The day shift'}
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+				<BloodToken size={15} /> {inBag(g, 'blood')}
+				<span style={{ color: g.cob!.used.includes('keys') ? '#e8cf8f' : undefined }}>· {g.cob!.used.includes('keys') ? '⚿ keys' : 'no keys'}</span>
+				{h.night && h.door && <span>· door open</span>}
+			</div>
+		</div>
+	)
+}
+/** What to do now, on the act (New Horizons). */
+export function horizonHint(g: Game): { text: string; title: string } {
+	const have = g.invs.filter((i) => !i.defeated && !i.resigned).reduce((n, i) => n + i.clues, 0)
+	if (g.act.stage === 1) return { text: `◉ ${have} / ${3 * g.invs.length} · to Storage`, title: 'At the end of a round, investigators at Storage may spend the clues as a group to open the hatch. Or resign at the Loading Dock' }
+	if (g.act.stage === 2) return { text: `Evidence ${g.act.clues}/2 · ◉ ${have}`, title: 'Under the plant: use the Hidden Laboratory and the Locked Chamber (tap the place you are at), each puts 1 clue on the act. With 2 at the end of a round the way down opens' }
+	const lair = g.locs.find((l) => plantKey(l.code) === 'lair')
+	return { text: lair?.revealed ? 'Slay the beast' : 'Down the tunnel', title: 'Defeat Zburamoarte (→ Resolution 3), or resign at the Loading Dock (→ Resolution 2)' }
+}
+
+/** Scenario II begins with a choice: during the day, or after dark. Two cards, one tap. */
+export function BloodChoice({ onHome, onPick }: { onHome: () => void; onPick: (time: 'day' | 'night') => void }) {
+	const guide = GUIDE.new_horizons
+	const way = (time: 'day' | 'night', title: string, hint: string, about: string) => (
+		<div style={{ width: 250, textAlign: 'center' }}>
+			<div style={{ display: 'flex', justifyContent: 'center' }}>
+				<CardView code={time === 'day' ? PLANT.javier : PLANT.watchman} w={150} onClick={() => onPick(time)} className="ok" />
+			</div>
+			<div className="title" style={{ fontSize: 20, marginTop: 6 }}>{title}</div>
+			<div style={{ fontStyle: 'italic', fontSize: 15 }}>{hint}</div>
+			<div style={{ fontSize: 14, color: '#5c4a2c' }}>{about}</div>
+		</div>
+	)
+	return (
+		<div style={{ position: 'absolute', inset: 0 }}>
+			<Moonlit />
+			<button className="btn" style={{ position: 'absolute', right: 12, top: 12, zIndex: 2 }} onClick={onHome}>
+				Title screen
+			</button>
+			<div className="fade-in" style={{ position: 'absolute', inset: '60px 10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+				<div className="parch pop" style={{ width: 760, maxWidth: '100%', maxHeight: '100%', display: 'flex', flexDirection: 'column' }}>
+					<div className="head">
+						<span className="stars" style={{ left: 14 }}>✶ ✶</span>
+						<span className="stars" style={{ right: 14 }}>✶ ✶</span>
+						<h2 style={{ fontSize: 26 }}>{guide.name}</h2>
+						<h3>{guide.header}</h3>
+					</div>
+					<div className="body scroll" style={{ overflowY: 'auto' }}>
+						<div className="story">{strip(guide.story.intro.text)}</div>
+						<div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, justifyContent: 'center', marginTop: 14 }}>
+							{way('day', 'Search during the day', 'Prepare to talk your way in.', 'Workers on the floor, and a manager with the keys.')}
+							{way('night', 'Search after dark', 'Prepare to fight your way in.', 'An empty plant, more or less, and a watchman.')}
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	)
+}

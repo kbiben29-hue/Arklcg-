@@ -14,14 +14,14 @@ import { Evening } from './ui/Evening'
 import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
 import { CobReinforce, Reinforce, TicReinforce } from './ui/Reinforce'
-import { BloodLog, BloodPrologue } from './ui/Blood'
+import { BloodChoice, BloodLog, BloodPrologue } from './ui/Blood'
 import { DrownedLog, DrownedPrologue } from './ui/Drowned'
 import { TicEpilogue } from './ui/Epilogue'
 import { DrownedOffer } from './ui/Offer'
 import { play, setAmbience, unlockAudio } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
-type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue' | 'upgrade' | 'cobPrologue' | 'cobReinforce' | 'cobUpgrade'
+type Screen = 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue' | 'upgrade' | 'cobPrologue' | 'cobReinforce' | 'cobUpgrade' | 'cobChoice'
 
 const COB_BOOK = { load: loadCobLog, save: (l: DeckLog) => saveCobLog(l as CobLog) }
 
@@ -74,12 +74,12 @@ export default function App() {
 	const traces = game?.scenario === 'traces_to_nowhere'
 	const job = game?.scenario === 'one_last_job'
 	// Children of Blood: River of Blood by day or by night
-	const blood = game?.scenario === 'river_of_blood' ? (game.agenda.stage % 2 ? 'waterfront' : 'bloodmoon') : null
+	const blood = game?.scenario === 'river_of_blood' ? (game.agenda.stage % 2 ? 'waterfront' : 'bloodmoon') : game?.scenario === 'new_horizons' ? (game.act.stage > 1 ? 'caves' : game.horizon?.night ? 'bloodmoon' : 'waterfront') : null
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
 	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'cobPrologue' || screen === 'cobReinforce' || screen === 'cobUpgrade' ? 'bloodmoon' : screen === 'play' || screen === 'intro' ? (blood ? blood : traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'upgrade' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
+		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'cobPrologue' || screen === 'cobReinforce' || screen === 'cobUpgrade' || screen === 'cobChoice' ? 'bloodmoon' : screen === 'play' || screen === 'intro' ? (blood ? blood : traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'upgrade' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
 		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, lair, road, traces, beyond, job, blood],
 	)
 
@@ -521,7 +521,7 @@ export default function App() {
 	const tdcNext = (l: TdcLog) => (needsReinforcements(l).length ? setScreen('tdcReinforce') : l.step === 'tdc_prologue' ? setScreen('prologue') : l.step === 'one_last_job' ? startJob() : l.step === 'an_offer_you_cant_refuse' ? setScreen('offer') : setTdcLogOpen(true))
 	/** Children of Blood: the campaign log, and what comes next. Every scenario starts from the log's own decks. */
 	const cob = loadCobLog()
-	const startBlood = (scenario: 'river_of_blood') => {
+	const startBlood = (scenario: 'river_of_blood' | 'new_horizons', time?: 'day' | 'night') => {
 		const l = loadCobLog()
 		if (!l) return
 		if (game?.scenario === scenario && !game.over) return setScreen('play')
@@ -533,7 +533,7 @@ export default function App() {
 			scenario,
 			trauma: l.trauma,
 			removedTokens: l.removed,
-			cob: { flags: l.flags, added: l.added, blood: l.blood },
+			cob: { flags: l.flags, added: l.added, blood: l.blood, time },
 		})
 		setGame(g)
 		setHistory([])
@@ -545,6 +545,8 @@ export default function App() {
 		if (needsReinforcements(l).length) return setScreen('cobReinforce')
 		if (l.step === 'cob_prologue') return setScreen('cobPrologue')
 		if (l.step === 'river_of_blood') return startBlood('river_of_blood')
+		// New Horizons: by day or after dark, unless a game of it is still on the table
+		if (l.step === 'new_horizons') return game?.scenario === 'new_horizons' && !game.over ? setScreen('play') : setScreen('cobChoice')
 		setScreen('home')
 		setCobLogOpen(true)
 	}
@@ -668,6 +670,7 @@ export default function App() {
 			/>
 		)
 	else if (screen === 'cobPrologue' && cob) body = <BloodPrologue log={cob} onHome={() => setScreen('home')} onNext={cobNext} onUpgrade={() => setScreen('cobUpgrade')} />
+	else if (screen === 'cobChoice') body = <BloodChoice onHome={() => setScreen('home')} onPick={(time) => startBlood('new_horizons', time)} />
 	else if (screen === 'cobReinforce') body = <CobReinforce onBack={() => setScreen('home')} onStart={cobNext} onEdit={() => setScreen('cobUpgrade')} />
 	else if (screen === 'cobUpgrade') body = <Upgrade book={COB_BOOK} onHome={() => setScreen('home')} onNext={cobNext} />
 	else if (screen === 'ticReinforce') body = <TicReinforce onBack={() => setScreen('home')} onStart={ticNext} onEdit={openUpgrade} />

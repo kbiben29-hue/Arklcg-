@@ -130,6 +130,8 @@ import {
 	RIVER,
 	riverJulia,
 	riverNight,
+	cobMoveCost,
+	PLANT,
 } from '../engine/engine'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -143,7 +145,7 @@ import { SoundButton, useGameFx, useSoundOn } from './fx'
 import { elinaEarned, truthsApply, truthsPages } from '../engine/truths'
 import { addTrauma, deckCodes, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
-import { BloodEnd, riverHint, RiverMarker, Sealed } from './Blood'
+import { BloodEnd, HorizonMarker, horizonHint, riverHint, RiverMarker, Sealed } from './Blood'
 import { RiverScene } from './RiverScene'
 
 type Act = (it: Intent) => void
@@ -247,7 +249,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 			{g.job && <Gangland g={g} />}
 			{g.river && <RiverScene g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river ? openZoom(RIVER.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river || g.horizon ? openZoom(g.river ? RIVER.scenario : PLANT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -452,9 +454,9 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 									</span>
 								)}
 							</span>
-						) : g.river ? (
-							<span style={{ fontSize: 13, whiteSpace: 'nowrap' }} title={riverHint(g).title}>
-								{riverHint(g).text}
+						) : g.cob ? (
+							<span style={{ fontSize: 13, whiteSpace: 'nowrap' }} title={(g.horizon ? horizonHint : riverHint)(g).title}>
+								{(g.horizon ? horizonHint : riverHint)(g).text}
 							</span>
 						) : g.traces ? (
 							<span style={{ fontSize: 13 }}>
@@ -539,6 +541,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.traces && <TracesMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.job && <JobMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.river && <RiverMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.horizon && <HorizonMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
 			</div>
 			<SoundButton style={{ right: 146, top: 12 }} />
@@ -774,7 +777,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	const ch = gear ? Math.max(H * 1.3, Math.min(H * 1.6, area.h / rows)) : vertical ? Math.max(H * 1.15, Math.min(H * 1.4, area.h / rows)) : Math.min(H * 1.1, area.h / rows)
 	const ox = area.x + Math.max(0, area.w - cw * cols) / 2
 	const oy = area.y + Math.max(0, area.h - ch * rows) / 2
-	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && lightOpen(g, me, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.gear || (gearMoveCost(g, me, id) ?? 99) <= me.actions)) : [])
+	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && lightOpen(g, me, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.gear || (gearMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.cob || 1 + cobMoveCost(g, me, id) <= me.actions)) : [])
 	const at = (x: number, y: number) => ({ left: ox + (x - minX) * cw + (cw - W) / 2, top: oy + (y - minY) * ch + (ch - H) / 2 })
 	const pos = (l: Location) => at(...flat(l))
 	const pick = mapPick(g)
@@ -979,6 +982,8 @@ const KEY_GLOW: Partial<Record<string, string>> = { blue: '#5aa8ff90', green: '#
 function tileName(g: Game, l: Location) {
 	const c = card(l.code) as { name: string; sub?: string; backName?: string }
 	if (g.light && c.sub?.endsWith('Depths') && (l.revealed || !c.backName)) return `Grotto · ${c.sub.split(' ')[0]}`
+	// New Horizons: two Factory Floors, West and East
+	if (g.horizon && c.name === 'Factory Floor') return `Floor · ${c.sub}`
 	return l.revealed ? c.name : (c.backName ?? c.name)
 }
 

@@ -97,7 +97,7 @@ export interface Setup {
 	/** The Drowned City: the campaign log so far (flags, tokens added to the bag) */
 	tdc?: { flags: string[]; added?: string[] }
 	/** Children of Blood: the campaign log so far; blood = every blood token of the campaign (missing: the difficulty's own) */
-	cob?: { flags: string[]; added?: string[]; blood?: number }
+	cob?: { flags: string[]; added?: string[]; blood?: number; time?: 'day' | 'night' }
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -135,6 +135,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.lair) return lairConnected(g, l)
 	if (g.job) return jobConnected(g, l)
 	if (g.river) return riverConnected(g, l)
+	if (g.horizon) return horizonConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -288,7 +289,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : s.scenario === 'one_last_job' ? 'tdc' : s.scenario === 'river_of_blood' ? 'cob' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : s.scenario === 'one_last_job' ? 'tdc' : s.scenario === 'river_of_blood' || s.scenario === 'new_horizons' ? 'cob' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -455,6 +456,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'one_last_job') {
 		setupJob(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'new_horizons') {
+		setupHorizon(g, s)
 		run(g)
 		return g
 	}
@@ -804,8 +810,10 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('mael')) return maelStep(g, s)
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			if (s.k.startsWith('job')) return jobStep(g, s)
+			if (s.k === 'cobGo') return moveTo(g, i!, s.choice)
 			if (s.k.startsWith('cob')) return cobStep(g, s)
 			if (s.k.startsWith('river')) return riverStep(g, s)
+			if (s.k.startsWith('horizon')) return horizonStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -1036,6 +1044,7 @@ function upkeep(g: Game) {
 		...(g.traces ? [{ k: 'tracesRoundEnds' }] : []),
 		...(g.job ? [{ k: 'jobRoundEnds' }] : []),
 		...(g.cob ? [{ k: 'cobRoundEnds' }] : []),
+		...(g.horizon ? [{ k: 'horizonRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -1062,6 +1071,7 @@ export function agendaCard(g: Game) {
 	if (isTraces(g)) return ENC[TRACES.agendas[g.agenda.stage - 1]]
 	if (isJob(g)) return ENC[JOB.agendas[Math.min(2, g.agenda.stage) - 1]]
 	if (isRiver(g)) return ENC[RIVER.agendas[Math.min(4, g.agenda.stage) - 1]]
+	if (isHorizon(g)) return ENC[PLANT.agendas[g.horizon?.night ? 'night' : 'day'][Math.min(2, g.agenda.stage) - 1]]
 	if (isLight(g)) return ENC[LIGHT.agendas[g.agenda.stage - 1]]
 	if (isLair(g)) return ENC[lairAgendaCode(g)]
 	if (isMael(g)) return ENC[MAEL.agendas[g.agenda.stage - 1]]
@@ -1084,6 +1094,7 @@ export function actCard(g: Game) {
 	if (isMael(g)) return ENC[g.act.stage === 1 ? MAEL.act : MAEL.city[g.mael?.acts[0] ?? 'v1']]
 	if (isJob(g) && g.job) return ENC[g.act.stage === 1 ? JOB.act1[g.job.gang] : g.act.stage === 2 ? JOB.act2[g.job.gang] : JOB.music]
 	if (isRiver(g)) return ENC[RIVER.acts[Math.min(2, g.act.stage) - 1]]
+	if (isHorizon(g)) return ENC[PLANT.acts[Math.min(3, g.act.stage) - 1]]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
@@ -1118,6 +1129,7 @@ function advanceAgenda(g: Game) {
 	if (isTraces(g)) return tracesAgenda(g)
 	if (isJob(g)) return jobAgenda(g)
 	if (isRiver(g)) return riverAgenda(g)
+	if (isHorizon(g)) return horizonAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -1232,6 +1244,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isMael(g)) return maelRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
 	if (isJob(g) || isRiver(g)) return
+	if (isHorizon(g)) return horizonRevealed(g, l)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
 	switch (l.code) {
@@ -1311,6 +1324,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isTraces(g)) return tracesLocAbilities(g, i, l)
 	if (isJob(g)) return jobLocAbilities(g, i, l)
 	if (isRiver(g)) return riverLocAbilities(g, i, l)
+	if (isHorizon(g)) return horizonLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	out.push(...giveKeys(g, i, l))
@@ -1603,7 +1617,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			const ab = locAbilities(g, i).find((x) => x.what === it.what)
 			if (!ab || (ab.action && !needAction(ab.cost ?? 1))) return false
 			g.prompt = null
-			if (ab.action) spendAction(g, i, ab.cost ?? 1, it.what !== 'exit' && it.what !== 'resign')
+			if (ab.action) spendAction(g, i, ab.cost ?? 1, it.what !== 'exit' && it.what !== 'resign' && it.what !== 'dash' && it.what !== 'slay')
 			later(g, { k: 'locAbility', inv: i.idx, what: it.what })
 			return
 		}
@@ -1911,6 +1925,7 @@ function choice(g: Game, s: Step) {
 			const l = loc(g, s.loc)
 			if (!l) return
 			if (g.traces && tracesInvestigated(g, i!, l, s.extra ?? 0)) return
+			if (g.horizon && horizonInvestigated(g, i!, l, s.extra ?? 0)) return
 			discover(g, i!, 1 + (s.extra ?? 0), true)
 			if (g.rock) fogLifts(g, l)
 			if (g.night) nightFogLifts(g, l)
@@ -1942,6 +1957,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isTraces(g)) return tracesLocAbility(g, i, l, what)
 	if (isJob(g)) return jobLocAbility(g, i, l, what)
 	if (isRiver(g)) return riverLocAbility(g, i, l, what)
+	if (isHorizon(g)) return horizonLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1981,6 +1997,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	const to = loc(g, id)
 	if (!to) return
 	const from = i.loc
+	if (g.horizon && from !== id && !horizonEnter(g, i, id)) return
 	if ((g.light || g.lair) && from !== id && !lightOpen(g, i, id)) return say(g, `${i.name} cannot go there.`)
 	if (g.hollow && from !== id) thorns(g, i, from, id)
 	i.loc = id
@@ -2505,7 +2522,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g) || isCob(g) ? 'no_resolution' : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g) || isRiver(g) ? 'no_resolution' : isHorizon(g) ? horizonOut(g) : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2528,6 +2545,7 @@ function endScenario(g: Game, res: string) {
 	if (isTraces(g)) res = tracesEnding(g, res)
 	if (isJob(g)) res = jobEnding(g, res)
 	if (isRiver(g)) res = riverEnding(g, res)
+	if (isHorizon(g)) res = horizonEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -2679,7 +2697,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 		}
 		case 'move': {
 			if (g.reef && aboard(g, i)) return say(g, `${i.name} is in the Fishing Vessel and cannot move on their own.`)
-			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id) && lightOpen(g, i, id) && swims(g, i, id))
+			const opts = connected(g, l.id).filter((id) => deepOpen(g, l.id, id) && lightOpen(g, i, id) && swims(g, i, id) && (!g.cob || (cobMoveCost(g, i, id) < 9 && leaveCost(g, i, id) <= i.actions)))
 			if (!opts.length) return g.reef ? say(g, `${i.name} needs 2 actions to swim from here.`) : undefined
 			// Horror in High Gear: no moving on your own in a car; on foot the agenda's 2 actions are part of the cost
 			if (g.gear) {
@@ -20454,6 +20472,7 @@ const cobEnded = (g: Game, i: Investigator) => g.cob!.ended[i.idx] ?? bloodOn(g,
 function cobToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean; again?: boolean } | null {
 	if (tok === 'blood') return { v: -1, note: 'Blood: −1, and reveal another token. If the test fails, one is sealed on you.', again: true }
 	if (g.river) return riverToken(g, tok, hard)
+	if (g.horizon) return horizonToken(g, tok, i, hard)
 	return null
 }
 /** Reveal chaos tokens: none comes up twice in a test; blood tokens chain, the Fang and Sanguine Song reveal two. */
@@ -20498,6 +20517,7 @@ function cobReveal(g: Game) {
 	say(g, `${i.name} tests ${SKILL_NAME[t.skill]} (${t.label}): ${seen.map((x) => x.replace('_', ' ')).join(', ')} → ${t.total} vs ${t.diff}: ${t.success ? 'success' : 'failure'}.`)
 	if (blood && (t.sealAll || !t.success)) t.after.push({ k: 'cobSeal', inv: i.idx, n: t.sealAll ? blood : 1 })
 	if (g.river) t.after.push(...seen.flatMap((x) => riverTokenAfter(g, x, t.success!, hard, i)))
+	if (g.horizon) t.after.push(...seen.flatMap((x) => horizonTokenAfter(g, x, t.success!, hard, i)))
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 
@@ -20515,11 +20535,14 @@ function strengthGone(g: Game, e: Enemy) {
 function cobShroud(g: Game, l: Location, s: number) {
 	// Garrison Street (Dusk): +1 shroud while an enemy is there
 	if (l.code === RIVER.garrisonDusk && g.enemies.some((e) => e.loc === l.id)) s += 1
+	// Factory Worker: +1 shroud where it is; Javier Rivera: +2 difficulty to investigations at his location
+	if (g.horizon) for (const e of g.enemies.filter((e) => e.loc === l.id)) s += e.code === PLANT.worker ? 1 : e.code === PLANT.javier ? 2 : 0
 	return s
 }
 function cobHp(g: Game, e: Enemy) {
 	const hp = (card(e.code) as { hp?: number }).hp ?? 1
 	if (isJulia(e)) return hp + players(g) * (e.code === RIVER.julia.hard ? 2 : 1)
+	if (isBeast(e)) return hp + 3 * players(g)
 	return hp
 }
 /** Frenzied Hunger: the first draw, move or parley action each round costs 1 more. */
@@ -20538,6 +20561,7 @@ function leaveCost(g: Game, i: Investigator, to: string) {
 }
 /** Actions a move costs on top of the first (9 and up: you cannot go there). */
 export function cobMoveCost(g: Game, i: Investigator, to: string) {
+	if (g.horizon && !horizonOpen(g, i, to)) return 99
 	return hungry(g, i) + leaveCost(g, i, to)
 }
 
@@ -20604,6 +20628,7 @@ function cobMove(g: Game, e: Enemy) {
 	if (e.engaged != null || e.exhausted || !e.loc) return
 	const text = card(e.code).text ?? ''
 	if (/\bPatrol \(nearest \[\[Civilian\]\] enemy\)/.test(text)) return foeToward(g, e, civilianLocs(g, e))
+	if (/\bPatrol \(nearest location with no \[\[Elite\]\] enemies\)/.test(text)) return foeToward(g, e, g.locs.filter((l) => !g.enemies.some((x) => x.loc === l.id && isElite(x.code))).map((l) => l.id))
 	if (!/\bHunter\./.test(text)) return
 	const d = foeDistances(g, e.loc)
 	const all = active(g).filter((i) => i.loc && d[i.loc] != null)
@@ -20614,7 +20639,7 @@ function cobMove(g: Game, e: Enemy) {
 }
 /** Predator: after hunters move, each ready, unengaged one deals 1 damage to a weaker non-Elite enemy beside it. */
 function cobPredate(g: Game, e: Enemy) {
-	if (e.engaged != null || e.exhausted || !e.loc) return
+	if (e.engaged != null || e.exhausted || !e.loc || (massive(g, e) && active(g).some((i) => i.loc === e.loc))) return
 	const mine = enemyStat(g, e, 'fight')
 	const weak = g.enemies.filter((x) => x !== e && x.loc === e.loc && !isElite(x.code) && enemyStat(g, x, 'fight') < mine)
 	if (!weak.length) return
@@ -20625,9 +20650,11 @@ function cobPredate(g: Game, e: Enemy) {
 }
 /** "After it deals damage: Heal 1 damage from it." */
 function cobFed(g: Game, e: Enemy) {
-	if (!/After (this enemy|[\w' -]+) deals damage: Heal/.test(card(e.code).text ?? '') || !e.damage) return
-	e.damage = Math.max(0, e.damage - 1)
-	say(g, `${nameOf(e.code)} feeds, and heals.`)
+	const m = (card(e.code).text ?? '').match(/After (?:this enemy|[\w' -]+) deals damage: Heal (\d+) (\[per_investigator\] )?damage/)
+	if (!m || !e.damage) return
+	const n = Math.min(e.damage, Number(m[1]) * (m[2] ? players(g) : 1))
+	e.damage -= n
+	say(g, `${nameOf(e.code)} feeds, and heals ${n}.`)
 }
 /** Elusive: it disengages, slips to a connecting location (one without investigators, if able) and exhausts. */
 function cobElusive(g: Game, e: Enemy) {
@@ -20656,6 +20683,7 @@ function cobDefeated(g: Game, e: Enemy) {
 	const steps: Step[] = []
 	if (/\bDoomed\b/.test(card(e.code).text ?? '')) steps.push({ k: 'cobDoomed', name: nameOf(e.code) })
 	if (isJulia(e)) steps.push({ k: 'riverAct' })
+	if (isBeast(e)) steps.push({ k: 'horizonSlain' })
 	now(g, ...steps)
 }
 function cobTestDone(g: Game, t: SkillTest): Step[] {
@@ -20715,11 +20743,17 @@ function cobParleyOptions(g: Game, i: Investigator): { code: string; label: stri
 		if (!e.loc || e.loc !== i.loc) return []
 		const p = COB_PARLEY[e.code]
 		if (!p) return []
+		if (e.code === PLANT.javier && g.cob!.used.includes('keys')) return []
 		const why = i.actions < cost ? 'Not enough actions' : ''
-		return [{ code: `e${e.uid}`, label: `${'➤'.repeat(cost)} Parley: test ${SKILL_NAME[p.skill]} (${p.diff}) — ${p.win}`, ok: !why, why }]
+		const test = p.auto && e.exhausted ? 'he is exhausted, so it succeeds' : `test ${SKILL_NAME[p.skill]} (${p.diff + parleyMore(g, i)})`
+		return [{ code: `e${e.uid}`, label: `${'➤'.repeat(cost)} Parley: ${test} — ${p.win}`, ok: !why, why }]
 	})
 }
-const COB_PARLEY: Record<string, { skill: Skill; diff: number; win: string; then: string }> = {
+/** Javier Rivera: +2 difficulty to parley tests at his location. */
+const parleyMore = (g: Game, i: Investigator) => 2 * g.enemies.filter((e) => e.code === '13061' && e.loc === i.loc).length
+const COB_PARLEY: Record<string, { skill: Skill; diff: number; win: string; then: string; auto?: boolean }> = {
+	'13061': { skill: 'a', diff: 4, win: 'steal the manager’s keys', then: 'horizonKeys', auto: true },
+	'13063': { skill: 'i', diff: 2, win: 'send them back to work (discarded)', then: 'horizonWorker' },
 	[COBC.civilian]: { skill: 'w', diff: 2, win: 'send them home (set aside, out of play)', then: 'riverSafe' },
 }
 function cobParley(g: Game, i: Investigator, code: string): boolean | void {
@@ -20729,7 +20763,8 @@ function cobParley(g: Game, i: Investigator, code: string): boolean | void {
 	const p = COB_PARLEY[e.code]
 	g.prompt = null
 	spendAction(g, i, 1 + hungerPaid(g, i))
-	later(g, testStep(g, i, p.skill, p.diff, 'other', `Parley with ${nameOf(e.code)}`, { parley: true, onWin: [{ k: p.then, inv: i.idx, enemy: e.uid }] }))
+	if (p.auto && e.exhausted) return void later(g, { k: p.then, inv: i.idx, enemy: e.uid })
+	later(g, testStep(g, i, p.skill, p.diff + parleyMore(g, i), 'other', `Parley with ${nameOf(e.code)}`, { parley: true, onWin: [{ k: p.then, inv: i.idx, enemy: e.uid }] }))
 }
 function cobDiscovered(g: Game, i: Investigator, l: Location) {
 	const steps: Step[] = []
@@ -20737,6 +20772,7 @@ function cobDiscovered(g: Game, i: Investigator, l: Location) {
 		if (l.code === RIVER.water[1]) steps.push({ k: 'cobAgendaDoom', why: 'Water Street' })
 		if (l.code === RIVER.main[1]) steps.push({ k: 'riverMainAsk', inv: i.idx })
 	}
+	if (g.horizon) steps.push(...horizonDiscovered(g, i, l))
 	// Detective Reynolds: after you discover clues, exhaust him and draw an encounter card for one more
 	if (i.play.some((c) => c.code === COBC.reynolds && !c.exhausted)) steps.push({ k: 'cobReynoldsAsk', inv: i.idx })
 	now(g, ...steps)
@@ -20793,7 +20829,6 @@ function cobAbility(g: Game, i: Investigator, c: InPlay): boolean | void {
 
 // ---------------------------------------------------------------- encounter cards
 function cobTreachery(g: Game, i: Investigator, code: string, surge: () => void): boolean {
-	const c = g.cob!
 	const name = nameOf(code)
 	const blood = bloodOn(g, i)
 	const hurt = (dmg: number, hor: number): Step => ({ k: 'damage', inv: i.idx, dmg, hor, direct: false, src: name })
@@ -20890,7 +20925,7 @@ function cobTreachery(g: Game, i: Investigator, code: string, surge: () => void)
 			i.threat.push(threatCard(g, code, i.idx))
 			return true
 		case COBC.echoing:
-			// Limit 1 per investigator (and it is not "another" treachery to the copy already there)
+			// Limit 1 per investigator: a second copy is discarded, and is "another treachery" to the first (cobEcho, above)
 			if (echo) {
 				g.encDiscard.push(code)
 				return true
@@ -20905,7 +20940,6 @@ function cobTreachery(g: Game, i: Investigator, code: string, surge: () => void)
 			}
 			return test('w', 3, [{ k: 'riverAmbush', inv: i.idx }])
 	}
-	void c
 	return false
 }
 
@@ -20974,6 +21008,8 @@ function cobStep(g: Game, s: Step) {
 		case 'cobAttacked': {
 			if (!e) return
 			if (s.dmg > 0) cobFed(g, e)
+			// Blighted Worker, Forced: after it attacks you with no blood token sealed on you, one is; else discard a card
+			if (e.code === PLANT.blighted && i && !isOut(i) && !bloodOn(g, i) && !sealBlood(g, i)) cobHandLoss(g, i, 1, nameOf(e.code))
 			if (s.ready && /\bElusive\b/.test(card(e.code).text ?? '')) return cobElusive(g, e)
 			return
 		}
@@ -21631,6 +21667,489 @@ function riverStep(g: Game, s: Step) {
 			if (s.choice === 'draw') return now(g, { k: 'mythosDraw', inv: i!.idx })
 			const e = enemy(g, Number(s.choice))
 			return e && foeToward(g, e, civilianLocs(g))
+		}
+	}
+}
+
+// ================================================================ New Horizons (Children of Blood, Scenario II)
+// The meat packing plant, by day among the workers (and Javier Rivera, who has the manager's keys) or after dark (and the Night
+// Watchman). Act 1: find the hatch in Storage; act 2: the chambers under the plant, 2 clues on the act; act 3: what lives at
+// the bottom. Resigning ends it early. Steps `horizon*`.
+export const PLANT = {
+	scenario: '13031',
+	agendas: { day: ['13032', '13034'], night: ['13033', '13035'] },
+	acts: ['13036', '13037', '13038'],
+	// [Day, Night]
+	west: ['13039', '13044'], east: ['13040', '13045'], office: ['13041', '13046'], dock: ['13042', '13047'], storage: ['13043', '13048'],
+	// [Easy and Standard, Hard and Expert]
+	entrance: ['13049', '13050'],
+	lab: ['13052', '13055'], locked: ['13053', '13056'], secret: ['13054', '13057'],
+	lair: '13051',
+	beast: { easy: '13058', standard: '13059', hard: '13060' },
+	javier: '13061', watchman: '13062', worker: '13063', blighted: '13064', echoing: '13065',
+}
+const PLANT_SETS = {
+	day: ['new_horizons', 'afflicted', 'blood_blight', 'bloodthirst', 'hunted', 'sanguine_secrets', 'vermin'],
+	night: ['new_horizons', 'afflicted', 'children_of_blood', 'preyed_upon', 'sanguine_secrets', 'stalked', 'reeking_decay'],
+}
+export const isHorizon = (g: Game) => g.scenario === 'new_horizons'
+export const isBeast = (e: { code: string }) => e.code >= '13058' && e.code <= '13060'
+const PLANT_KEYS = ['west', 'east', 'office', 'dock', 'storage', 'entrance', 'lab', 'locked', 'secret'] as const
+type PlantKey = (typeof PLANT_KEYS)[number] | 'lair'
+/** Which place a location is, whatever the hour or the difficulty. */
+export const plantKey = (code: string): PlantKey => PLANT_KEYS.find((k) => PLANT[k].includes(code)) ?? 'lair'
+const plantAt = (g: Game, k: PlantKey) => g.locs.find((l) => plantKey(l.code) === k)
+/** The guide's two rows, drawn closer together; the caves hang below them. */
+export const PLANT_AT: Partial<Record<PlantKey, [number, number]>> = { west: [0.75, 0], east: [2.25, 0], office: [0, 1], dock: [1.5, 1], storage: [3, 1], entrance: [2.25, 2] }
+export const CHAMBER_AT: [number, number][] = [[1.25, 2], [2.25, 3], [3.25, 2]]
+/** The symbols printed on the cards; a third entry marks a way that only leads one way. */
+export const PLANT_LINKS: [PlantKey, PlantKey, 'one'?][] = [
+	['west', 'east'], ['west', 'dock'], ['west', 'office'],
+	['east', 'dock'], ['east', 'storage'],
+	['office', 'dock'], ['dock', 'storage'],
+	['storage', 'entrance', 'one'], ['entrance', 'dock', 'one'],
+	['entrance', 'lab'], ['entrance', 'locked'], ['entrance', 'secret'],
+	['secret', 'lair'],
+]
+function horizonConnected(g: Game, l: Location): string[] {
+	const a = plantKey(l.code)
+	return g.locs.filter((o) => {
+		const b = plantKey(o.code)
+		// an unseen Side Chamber says nothing about the tunnel behind it
+		if (a === 'secret' && b === 'lair') return l.revealed
+		return PLANT_LINKS.some(([x, y, one]) => (x === a && y === b) || (!one && y === a && x === b))
+	}).map((o) => o.id)
+}
+const unseenChamber = (l: Location) => !l.revealed && ['lab', 'locked', 'secret'].includes(plantKey(l.code))
+/** May an investigator go there: the Manager's Office asks for the keys, a Side Chamber (Easy, Standard) for clues at the Entrance. */
+export function horizonOpen(g: Game, i: Investigator, to: string): boolean {
+	const l = loc(g, to)
+	if (!l || l.revealed) return true
+	if (plantKey(l.code) === 'office') return g.cob!.used.includes('keys')
+	if (unseenChamber(l) && !hardMode(g)) return groupHas(g, plantAt(g, 'entrance')!) >= players(g)
+	return true
+}
+/** Pay what entering asks; false: the way is shut. */
+function horizonEnter(g: Game, i: Investigator, to: string): boolean {
+	if (!horizonOpen(g, i, to)) {
+		say(g, `${i.name} cannot enter ${cobSpot(loc(g, to)!)} yet.`)
+		return false
+	}
+	const l = loc(g, to)
+	if (l && unseenChamber(l) && !hardMode(g)) {
+		groupPay(g, i, plantAt(g, 'entrance')!, players(g))
+		say(g, `${players(g)} clue${players(g) > 1 ? 's' : ''} spent to find the way into the Side Chamber.`)
+	}
+	return true
+}
+
+function setupHorizon(g: Game, s: Setup) {
+	g.cob = newCob(g, s)
+	// 1 cultist token joins the bag for the rest of the campaign
+	g.bag.push('cultist')
+	const night = s.cob?.time === 'night'
+	const hard = hardMode(g) ? 1 : 0
+	const n = night ? 1 : 0
+	g.horizon = {
+		night, door: false, chambers: shuffle([PLANT.lab[hard], PLANT.locked[hard], PLANT.secret[hard]], rng(g)),
+		beast: hard ? PLANT.beast.hard : s.difficulty === 'easy' ? PLANT.beast.easy : PLANT.beast.standard,
+	}
+	for (const k of ['west', 'east', 'office', 'dock', 'storage'] as const) addLoc(g, PLANT[k][n], ...PLANT_AT[k]!)
+	for (const i of g.invs) i.loc = plantAt(g, 'west')!.id
+	const aside = [PLANT.javier, PLANT.watchman, PLANT.blighted, PLANT.echoing]
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!['enemy', 'treachery'].includes(c.type) || isBeast(c)) continue
+		if (c.code === (night ? PLANT.javier : PLANT.watchman) || (night && c.code === PLANT.worker)) continue
+		const out = aside.includes(c.code) || c.set === 'flying_terrors'
+		if (!out && !PLANT_SETS[night ? 'night' : 'day'].includes(c.set)) continue
+		for (let k = 0; k < c.qty; k++) (out ? g.setAside : enc).push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	for (const i of g.invs) drawOpening(g, i)
+	say(g, night ? 'New Horizons, after dark. The lockpicks make hardly a sound.' : 'New Horizons, the morning shift. Everybody looks up, and nobody says anything.')
+	g.steps = []
+	g.invs.forEach((i) => later(g, { k: 'horizonStart', inv: i.idx }))
+	later(g, { k: 'horizonOpens' })
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+function horizonToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean; again?: boolean } | null {
+	const n = Math.min(3, g.act.stage)
+	const sealed = bloodOn(g, i) > 0
+	if (tok === 'skull') return { v: -(n + (hard ? 1 : 0)), note: `Act ${n} is the current one${hard ? ' (1 more)' : ''}.` }
+	if (tok === 'cultist') return { v: hard ? -2 : -1, note: sealed ? `A blood token is sealed on you: reveal another token${hard ? '' : ', and release 1 after the test'}.` : 'No blood token is sealed on you.', again: sealed }
+	if (tok === 'tablet') return hard ? { v: -3, note: sealed ? 'A blood token is sealed on you: you fail automatically.' : 'No blood token is sealed on you.', auto: sealed } : { v: sealed ? -5 : -3, note: sealed ? 'A blood token is sealed on you: −5, and release 1 after the test.' : 'No blood token is sealed on you.' }
+	if (tok === 'elder_thing') return { v: -4, note: `If ${hard ? '' : 'you fail and '}a blood token is sealed on you, take 1 damage and release 1.` }
+	return null
+}
+function horizonTokenAfter(g: Game, tok: string, success: boolean, hard: boolean, i: Investigator): Step[] {
+	if (tok === 'elder_thing' && (hard || !success)) return [{ k: 'cobRelease', inv: i.idx, dmg: 1 }]
+	if ((tok === 'cultist' || tok === 'tablet') && !hard && bloodOn(g, i)) return [{ k: 'cobRelease', inv: i.idx, dmg: 0 }]
+	return []
+}
+
+// ---------------------------------------------------------------- the plant and the caves
+function horizonRevealed(g: Game, l: Location) {
+	const hard = hardMode(g)
+	switch (plantKey(l.code)) {
+		case 'entrance':
+			// Shallow Tunnels: every Side Chamber at once
+			if (!hard) while (g.horizon!.chambers.length) chamberOut(g)
+			return
+		case 'secret': {
+			const all = g.setAside.filter((c) => c === PLANT.blighted).length
+			const n = hard ? all : Math.min(all, players(g) >= 3 ? 2 : 1)
+			for (let k = 0; k < n; k++) {
+				take(g.setAside, PLANT.blighted)
+				cobSpawn(g, PLANT.blighted, l.id, !hard)
+			}
+			if (hard) return
+			const rest = g.setAside.filter((c) => c === PLANT.blighted)
+			g.setAside = g.setAside.filter((c) => c !== PLANT.blighted)
+			g.encDeck = shuffle([...g.encDeck, ...rest], rng(g))
+			return
+		}
+		case 'lair': {
+			const code = g.horizon!.beast
+			addBlood(g, 2)
+			cobSpawn(g, code, l.id)
+			notice(g, { kind: 'notice', style: 'card', title: nameOf(code), code, text: card(code).text })
+		}
+	}
+}
+/** The next Side Chamber takes the next free place around the Cavern Entrance. */
+function chamberOut(g: Game) {
+	const code = g.horizon!.chambers.shift()
+	const at = CHAMBER_AT.find(([x, y]) => !locAt(g, x, y))
+	if (!code || !at) return
+	addLoc(g, code, ...at)
+	say(g, 'A Side Chamber is put into play.')
+}
+const allClear = (l: Location) => l.clues === 0
+function horizonLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typeof locAbilities> {
+	const h = g.horizon!
+	const c = g.cob!
+	const hard = hardMode(g)
+	const n = players(g)
+	const clues = (x: number) => `${x} clue${x > 1 ? 's' : ''}`
+	const have = groupHas(g, l)
+	const out: ReturnType<typeof locAbilities> = []
+	const add = (what: string, label: string, action: boolean) => out.push({ what, label, action, code: l.code })
+	const learn = (what: string, label: string) => allClear(l) && !c.used.includes(what) && canAddBlood(g, 1) && add(`learn:${what}`, `${label}: add 1 blood token to the chaos bag`, false)
+	switch (plantKey(l.code)) {
+		case 'office':
+			if (h.night) learn('symbols', 'Take a sheet of arcane symbols')
+			else if (g.enemies.some((e) => e.loc === l.id && e.exhausted)) add('lockup', 'Lock an exhausted enemy in here: it goes to the victory display, everyone else to Factory Floor (West), and the office is gone', true)
+			break
+		case 'dock':
+			if (!h.night) learn('permits', 'Take the forged permits')
+			if (h.night && !h.door) add('door', 'Force the loading door: test Combat (3)', true)
+			if (!h.night || h.door) add('resign', 'Resign: leave the factory behind', true)
+			break
+		case 'storage':
+			if (h.night) learn('keys', 'Take the manager’s keys')
+			break
+		case 'entrance':
+			if (hard && h.chambers.length && have >= n) add('tunnel', `Spend ${clues(n)} as a group: find a Side Chamber`, true)
+			break
+		case 'lab':
+			if (g.act.stage === 2 && !c.used.includes('lab') && (!hard || canAddBlood(g, 1))) add('lab', hard ? 'Study the experiments: add 1 blood token to the bag, and place 1 clue on the act' : 'Study the experiments: 1 clue on the act, then test Intellect (4) or add 1 blood token to the bag', true)
+			break
+		case 'locked':
+			if (g.act.stage === 2 && !c.used.includes('locked') && have >= n) add('locked', `Spend ${clues(n)} as a group: something broke out of here — 1 clue on the act`, true)
+			break
+		case 'secret':
+			if (hard && g.enemies.some((e) => e.loc === l.id)) add('dash', `Dash for it: test Agility (${g.enemies.filter((e) => e.loc === l.id && !e.exhausted).length}) to disengage and move`, true)
+			break
+		case 'lair':
+			if (have >= n && g.enemies.some((e) => isBeast(e) && e.loc === l.id)) add('slay', `Fight: spend ${clues(n)} as a group — the attack on Zburamoarte succeeds, for 2 damage`, true)
+	}
+	return out
+}
+const LEARNED: Record<string, [string, string, string]> = {
+	symbols: ['Arcane symbols', '13066', 'Remember that the investigators found a sheet of arcane symbols.'],
+	permits: ['Forged permits', '13067', 'Remember that the investigators found forged permits.'],
+	keys: ['The manager’s keys', '13046', 'Remember that the investigators found the manager’s keys. The Manager’s Office is open to you.'],
+}
+function horizonLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	const c = g.cob!
+	if (isOut(i)) return
+	if (what.startsWith('learn:')) {
+		const [title, code, text] = LEARNED[what.slice(6)]
+		addBlood(g, 1)
+		c.used.push(what.slice(6))
+		return notice(g, { kind: 'notice', style: 'card', title, code, text })
+	}
+	switch (what) {
+		case 'resign':
+			return horizonResign(g, i, l)
+		case 'lockup':
+			return cobPick(g, i.idx, 'Manager’s Office: lock which enemy in?', g.enemies.filter((e) => e.loc === l.id && e.exhausted).map(cobFoe), 'horizonLockup', l.id)
+		case 'door':
+			return cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Force the loading door: make some noise?', text: '1 doom on the current agenda makes the test 2 easier.', options: [{ id: '0', label: `Quietly: Combat (${skillValue(g, i, 'c')}) vs 3` }, { id: '1', label: `1 doom: Combat (${skillValue(g, i, 'c')}) vs 1` }], then: 'horizonDoor' })
+		case 'tunnel':
+			groupPay(g, i, l, players(g))
+			return chamberOut(g)
+		case 'lab':
+			c.used.push('lab')
+			g.act.clues++
+			say(g, `${i.name} reads the notes on the blood of a fearsome monster: 1 clue on the act (${g.act.clues} of 2).`)
+			if (hardMode(g)) return void addBlood(g, 1)
+			return now(g, testStep(g, i, 'i', 4, 'other', 'Hidden Laboratory', { onFail: [{ k: 'horizonTaint' }] }))
+		case 'locked':
+			groupPay(g, i, l, players(g))
+			c.used.push('locked')
+			g.act.clues++
+			return say(g, `Something recently broke out of this room: 1 clue on the act (${g.act.clues} of 2).`)
+		case 'dash':
+			return now(g, testStep(g, i, 'a', g.enemies.filter((e) => e.loc === l.id && !e.exhausted).length, 'other', 'Secret Chamber', { onWin: [{ k: 'horizonDash', inv: i.idx }] }))
+		case 'slay': {
+			const e = g.enemies.find((e) => isBeast(e) && e.loc === l.id)
+			groupPay(g, i, l, players(g))
+			say(g, `${i.name} knows where to strike.`)
+			return e && hitEnemy(g, i, e.uid, 2)
+		}
+	}
+}
+function horizonResign(g: Game, i: Investigator, l: Location) {
+	i.resigned = true
+	l.clues += i.clues
+	i.clues = 0
+	for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+	cobGone(g, i)
+	if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
+	say(g, `${i.name} leaves the factory behind (resigned).`)
+	if (active(g).length) return now(g, { k: 'endTurn', inv: i.idx })
+	g.steps = []
+	later(g, { k: 'end', res: horizonOut(g) })
+}
+/** Nobody is left in the plant: the act says what that means for those who resigned. */
+const horizonOut = (g: Game) => (g.invs.some((i) => i.resigned) ? (g.act.stage >= 3 ? 'R2' : 'R1') : 'no_resolution')
+/** Storage (Day): after you investigate it, you may draw 2 cards instead of discovering clues, once per phase. */
+function horizonInvestigated(g: Game, i: Investigator, l: Location, extra: number): boolean {
+	if (l.code !== PLANT.storage[0] || i.used.includes('storage@phase') || !i.deck.length) return false
+	i.used.push('storage@phase')
+	if (!l.clues) {
+		cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Storage: draw 2 cards?', options: [{ id: 'draw', label: 'Draw 2 cards', code: l.code }], then: 'horizonStores', data: extra, optional: true })
+		return true
+	}
+	cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Storage: discover clues, or draw 2 cards instead?', options: [{ id: 'clues', label: `Discover ${Math.min(l.clues, 1 + extra)} clue${Math.min(l.clues, 1 + extra) > 1 ? 's' : ''}` }, { id: 'draw', label: 'Draw 2 cards instead' }], then: 'horizonStores', data: extra })
+	return true
+}
+/** After an investigator discovers clues: what the Factory Floor does, and the Night Watchman, who hears it. */
+function horizonDiscovered(g: Game, i: Investigator, l: Location): Step[] {
+	const k = plantKey(l.code)
+	const out: Step[] = []
+	if (l.code === PLANT.west[0]) out.push({ k: 'horizonToll', loc: l.id })
+	if (l.code === PLANT.east[0]) for (const x of active(g).filter((x) => x.loc === l.id)) out.push({ k: 'horizonDrop', inv: x.idx })
+	if (g.horizon!.night && l.clues === 0 && (k === 'west' || k === 'east')) out.push({ k: 'horizonNoise', inv: i.idx, side: k })
+	if (g.enemies.some((e) => e.code === PLANT.watchman)) out.push({ k: 'horizonHeard', loc: l.id })
+	return out
+}
+
+// ---------------------------------------------------------------- acts, agendas, the end
+function horizonAgenda(g: Game) {
+	const a = agendaCard(g)
+	clearDoom(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	if (g.agenda.stage >= 2) {
+		notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: 'You have been down here too long.' })
+		g.steps = []
+		return later(g, { k: 'end', res: 'R4' })
+	}
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	g.agenda.stage = 2
+	const code = g.horizon!.night ? PLANT.watchman : PLANT.javier
+	take(g.setAside, code)
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(code), code, text: card(code).text })
+	if (code === PLANT.javier) {
+		const most = Math.max(...active(g).map((i) => i.clues))
+		const who = active(g).filter((i) => i.clues === most)
+		return cobPick(g, leader(g).idx, 'Javier Rivera goes for the investigator with the most clues', who.map((i) => ({ id: String(i.idx), label: i.name, code: i.code })), 'horizonJavier')
+	}
+	// the Factory Floor nearest the most investigators
+	const floors = [plantAt(g, 'west')!, plantAt(g, 'east')!]
+	const votes = floors.map((f, k) => active(g).filter((i) => {
+		const d = distances(g, i.loc!)
+		return (d[f.id] ?? 99) <= (d[floors[1 - k].id] ?? 99)
+	}).length)
+	const best = floors.filter((_, k) => votes[k] === Math.max(...votes))
+	cobPick(g, leader(g).idx, 'The Night Watchman comes in by which Factory Floor?', best.map((l) => ({ ...cobLoc(l), label: `${nameOf(l.code)} (${(card(l.code) as { sub?: string }).sub})` })), 'horizonWatch')
+}
+function horizonAct(g: Game) {
+	const a = actCard(g)
+	say(g, `The act advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	g.act.clues = 0
+	if (g.act.stage === 1) {
+		g.act.stage = 2
+		addLoc(g, PLANT.entrance[hardMode(g) ? 1 : 0], ...PLANT_AT.entrance!)
+		// the shift goes home: every Factory Worker is out of the game
+		const out = (c: string) => c !== PLANT.worker
+		g.enemies = g.enemies.filter((e) => out(e.code))
+		g.encDeck = g.encDeck.filter(out)
+		g.encDiscard = g.encDiscard.filter(out)
+		g.victory = g.victory.filter(out)
+		const dark = g.setAside.filter((c) => c === PLANT.echoing || ENC[c]?.set === 'flying_terrors')
+		g.setAside = g.setAside.filter((c) => !dark.includes(c))
+		g.encDeck = shuffle([...g.encDeck, ...dark], rng(g))
+		return
+	}
+	if (g.act.stage === 2) {
+		g.act.stage = 3
+		const secret = plantAt(g, 'secret')
+		const left = secret && secret.x === CHAMBER_AT[0][0]
+		addLoc(g, PLANT.lair, left ? CHAMBER_AT[0][0] : CHAMBER_AT[2][0], 3)
+	}
+}
+/** The end of the round: the hatch in Storage (act 1), the evidence (act 2). */
+function horizonRoundEnds(g: Game) {
+	if (g.over) return
+	if (g.act.stage === 1) {
+		const l = plantAt(g, 'storage')!
+		const need = actClues(g)
+		if (groupHas(g, l) < need) return
+		const who = active(g).find((i) => i.loc === l.id)!
+		return cobAsk(g, { kind: 'choose', inv: who.idx, title: `Spend ${need} clues at Storage to advance the act?`, text: 'There is a hatch in the floor.', options: [{ id: 'yes', label: 'Open the hatch', code: actCard(g).code }], then: 'horizonHatch', optional: true })
+	}
+	if (g.act.stage === 2 && g.act.clues === 2) return horizonAct(g)
+}
+function horizonEnding(g: Game, res: string) {
+	const c = g.cob!
+	const alive = ['The investigators left Zburamoarte alive.', '#left_zburamoarte_alive']
+	const done = ['The investigators completed their search.', '#completed_their_search']
+	const notes: Record<string, string[]> = {
+		no_resolution: [],
+		R1: ['The investigators did not complete their search.', '#did_not_complete_their_search', ...alive],
+		R2: [...done, ...alive],
+		R3: [...done, 'The investigators defeated Zburamoarte.', '#defeated_zburamoarte'],
+		R4: ['The investigators were left to the cult’s mercy.', '#left_to_the_cults_mercy'],
+	}
+	const found = [...(c.used.includes('symbols') ? ['The investigators found a sheet of arcane symbols.', '#found_a_sheet_of_arcane_symbols'] : []), ...(c.used.includes('permits') ? ['The investigators found forged permits.', '#found_forged_permits'] : [])]
+	return cobOver(g, res, {
+		chain: [res, 'R5'],
+		log: [...notes[res], ...found, g.horizon!.night ? '#searched_after_dark' : '#searched_by_day'],
+		blight: res === 'R4' ? g.invs : g.invs.filter((i) => cobEnded(g, i) >= 2),
+		blood: res === 'no_resolution' ? 1 : res === 'R3' ? -1 : res === 'R4' ? 2 : 0,
+	})
+}
+function horizonStep(g: Game, s: Step) {
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const e = s.enemy != null ? enemy(g, s.enemy) : undefined
+	switch (s.k) {
+		case 'horizonStart':
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: `${i!.name} begins at which Factory Floor?`, options: [plantAt(g, 'west')!, plantAt(g, 'east')!].map((l) => ({ ...cobLoc(l), label: (card(l.code) as { sub?: string }).sub! })), then: 'horizonBegin' })
+		case 'horizonBegin':
+			i!.loc = s.choice
+			return
+		case 'horizonOpens':
+			for (const l of g.locs.filter((l) => g.invs.some((x) => x.loc === l.id))) (l.revealed = true), (l.clues = clueValue(g, l.code))
+			if (!g.horizon!.night)
+				for (const k of ['west', 'east'] as const) {
+					take(g.encDeck, PLANT.worker)
+					cobSpawn(g, PLANT.worker, plantAt(g, k)!.id)
+				}
+			return
+		case 'horizonRoundEnds':
+			return horizonRoundEnds(g)
+		case 'horizonHatch':
+			if (s.choice !== 'yes') return
+			groupPay(g, i!, plantAt(g, 'storage')!, actClues(g))
+			return horizonAct(g)
+		case 'horizonSlain':
+			if (g.over) return
+			notice(g, { kind: 'notice', style: 'act', title: actCard(g).backName ?? '', code: actCard(g).code, back: true, text: 'The beast is dead.' })
+			g.steps = []
+			g.test = null
+			return later(g, { k: 'end', res: 'R3' })
+		case 'horizonJavier':
+			return spawnEngaged(g, PLANT.javier, g.invs[Number(s.choice)])
+		case 'horizonWatch':
+			return void cobSpawn(g, PLANT.watchman, s.choice)
+		// ------------------------------ parleys
+		case 'horizonKeys':
+			if (!g.cob!.used.includes('keys')) g.cob!.used.push('keys')
+			say(g, `${i!.name} walks away with the manager’s keys.`)
+			return notice(g, { kind: 'notice', style: 'card', title: 'The manager’s keys', code: PLANT.javier, text: 'Remember that the investigators stole the manager’s keys. The Manager’s Office is open to you.' })
+		case 'horizonWorker':
+			if (!e) return
+			g.enemies = g.enemies.filter((x) => x !== e)
+			for (const a of g.cob!.attached.filter((a) => a.enemy === e.uid)) g.encDiscard.push(a.code)
+			g.cob!.attached = g.cob!.attached.filter((a) => a.enemy !== e.uid)
+			g.encDiscard.push(e.code)
+			return say(g, 'The worker shrugs, and goes back to the line (discarded).')
+		// ------------------------------ the factory floor, storage, the dock
+		case 'horizonToll':
+			for (const x of active(g).filter((x) => x.loc === s.loc && x.resources)) {
+				x.resources--
+				say(g, `Factory Floor: ${x.name} loses 1 resource.`)
+			}
+			return
+		case 'horizonDrop':
+			return isOut(i!) ? undefined : cobHandLoss(g, i!, 1, 'Factory Floor')
+		case 'horizonNoise': {
+			const opts = [...(canAddBlood(g, 1) ? [{ id: 'blood', label: 'Add 1 blood token to the chaos bag' }] : []), s.side === 'west' ? { id: 'doom', label: 'Place 1 doom on the current agenda' } : { id: 'draw', label: 'Draw the top card of the encounter deck' }]
+			return cobPick(g, i!.idx, 'Factory Floor: you must either', opts, 'horizonNoised')
+		}
+		case 'horizonNoised':
+			if (s.choice === 'blood') return void addBlood(g, 1)
+			return now(g, s.choice === 'doom' ? { k: 'cobAgendaDoom', why: 'Factory Floor' } : { k: 'mythosDraw', inv: i!.idx })
+		// the Night Watchman, Forced: he readies, or lets go of everyone and moves toward the noise
+		case 'horizonHeard': {
+			const w = g.enemies.find((x) => x.code === PLANT.watchman)
+			if (!w?.loc) return
+			if (w.exhausted) {
+				w.exhausted = false
+				say(g, 'The Night Watchman heard that: he readies.')
+				return engageAll(g)
+			}
+			w.engaged = null
+			const next = foeSteps(g, w.loc, [s.loc])
+			if (next.length) return foeTo(g, w, next[0], 'follows the noise to')
+			return engageAll(g)
+		}
+		case 'horizonStores':
+			if (s.choice === 'draw') return now(g, { k: 'draw', inv: i!.idx, n: 2 })
+			i!.used = i!.used.filter((u) => u !== 'storage@phase')
+			if (s.choice === 'clues') discover(g, i!, 1 + s.data, true)
+			return
+		case 'horizonDoor': {
+			const loud = s.choice === '1'
+			if (loud) {
+				g.agenda.doom++
+				say(g, 'The door shrieks on its rail: 1 doom on the current agenda.')
+			}
+			return now(g, testStep(g, i!, 'c', loud ? 1 : 3, 'other', 'Loading Dock', { onWin: [{ k: 'horizonDoorOpen' }] }))
+		}
+		case 'horizonDoorOpen':
+			g.horizon!.door = true
+			return say(g, 'The loading door gives: investigators may resign here.')
+		case 'horizonLockup': {
+			const x = enemy(g, Number(s.choice))
+			const l = loc(g, s.data)
+			const west = plantAt(g, 'west')
+			if (!x || !l || !west) return
+			g.enemies = g.enemies.filter((y) => y !== x)
+			g.cob!.attached = g.cob!.attached.filter((a) => a.enemy !== x.uid || (g.encDiscard.push(a.code), false))
+			g.victory.push(x.code)
+			say(g, `${nameOf(x.code)} is locked in the Manager’s Office.`)
+			for (const y of g.enemies.filter((y) => y.loc === l.id && y.engaged == null)) y.loc = west.id
+			for (const y of active(g).filter((y) => y.loc === l.id)) moveTo(g, y, west.id)
+			g.locs = g.locs.filter((y) => y !== l)
+			if (!l.clues) g.victory.push(l.code)
+			engageAll(g)
+			return say(g, `Manager’s Office ${l.clues ? 'is removed from the game' : 'is added to the victory display'}.`)
+		}
+		// ------------------------------ the caves
+		case 'horizonTaint':
+			return void addBlood(g, 1)
+		case 'horizonDash': {
+			if (isOut(i!)) return
+			for (const y of g.enemies) if (y.engaged === i!.idx) y.engaged = null
+			const to = connected(g, i!.loc!).filter((id) => horizonOpen(g, i!, id))
+			return cobPick(g, i!.idx, 'Secret Chamber: run to where?', to.map((id) => cobLoc(loc(g, id)!)), 'cobGo')
 		}
 	}
 }
