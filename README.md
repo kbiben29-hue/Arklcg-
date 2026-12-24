@@ -217,7 +217,9 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   **Scenario II: New Horizons**: search the meat packing plant by day (talk your way in) or after dark (fight your way in), open the
   hatch in Storage, find the evidence in the caves and bring down Zburamoarte, or get out by the Loading Dock while you can. By day the line runs
   behind the table, by night there is only your flashlight and the watchman's lantern; then the tunnels, and what beats at the bottom of them,
-  each with its own sounds. The rest of the campaign comes next (`ARKHAM-TODO.md`, Part 3).
+  each with its own sounds. Then the interlude, **Friends in Low Places** (thank Charlie Kane, or ask him along), and **Scenario III: Blood Money**: talk to the
+  guests at Howard Wilkes's party, talk Priscilla Thomas out of her deal, find the host in his bedroom, and kill him or get the guests out by the Foyer.
+  Its own look and sounds, and the Epilogue, come next (`ARKHAM-TODO.md`, Part 3).
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final

@@ -133,6 +133,7 @@ import {
 	isBeast,
 	cobMoveCost,
 	PLANT,
+	MONEY,
 } from '../engine/engine'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -146,7 +147,7 @@ import { SoundButton, useGameFx, useSoundOn } from './fx'
 import { elinaEarned, truthsApply, truthsPages } from '../engine/truths'
 import { addTrauma, deckCodes, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
-import { BloodEnd, HorizonMarker, horizonHint, riverHint, RiverMarker, Sealed } from './Blood'
+import { BloodEnd, HorizonMarker, horizonHint, MoneyMarker, moneyHint, riverHint, RiverMarker, Sealed } from './Blood'
 import { RiverScene } from './RiverScene'
 import { PlantScene } from './PlantScene'
 
@@ -252,7 +253,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 			{g.river && <RiverScene g={g} />}
 			{g.horizon && <PlantScene g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
-			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river || g.horizon ? openZoom(g.river ? RIVER.scenario : PLANT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
+			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river || g.horizon || g.money ? openZoom(g.money ? MONEY.scenario : g.river ? RIVER.scenario : PLANT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
 			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
@@ -458,8 +459,8 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 								)}
 							</span>
 						) : g.cob ? (
-							<span style={{ fontSize: 13, whiteSpace: 'nowrap' }} title={(g.horizon ? horizonHint : riverHint)(g).title}>
-								{(g.horizon ? horizonHint : riverHint)(g).text}
+							<span style={{ fontSize: 13, whiteSpace: 'nowrap' }} title={(g.money ? moneyHint : g.horizon ? horizonHint : riverHint)(g).title}>
+								{(g.money ? moneyHint : g.horizon ? horizonHint : riverHint)(g).text}
 							</span>
 						) : g.traces ? (
 							<span style={{ fontSize: 13 }}>
@@ -545,6 +546,7 @@ function TopBar({ g, act, onMenu, onLog, myTurn, onPursuit }: { g: Game; act: Ac
 			{g.job && <JobMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.river && <RiverMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{g.horizon && <HorizonMarker g={g} left={center + 226} onTap={onPursuit} />}
+			{g.money && <MoneyMarker g={g} left={center + 226} onTap={onPursuit} />}
 			{isPit(g) && <PitMarker g={g} left={center + 226} onTap={onPursuit} />}
 			</div>
 			<SoundButton style={{ right: 146, top: 12 }} />
@@ -1069,6 +1071,7 @@ function LocTile({
 				)}
 			</div>
 			{g.river && riverJulia(g)?.loc === l.id && <div className="hunt-glow" aria-hidden />}
+			{g.cob?.attached.some((x) => x.loc === l.id && x.code === MONEY.lock) && <div className="lock-tag" title="Arcane Lock: 1 more action to enter or leave; test Willpower or Intellect (4) to break it">⚿</div>}
 			{g.horizon && g.enemies.some((e) => e.code === PLANT.watchman && e.loc === l.id) && <div className="watch-glow" aria-hidden />}
 			{g.horizon && g.enemies.some((e) => isBeast(e) && e.loc === l.id) && <div className="brood-breath" aria-hidden />}
 			{burning && <div className="fire-glow" aria-hidden />}
@@ -1373,7 +1376,18 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 					⛓{e.snares}
 				</div>
 			)}
-			{g.cob?.attached.some((x) => x.enemy === e.uid) && (
+			{g.money && (!!g.money.sealed[e.uid]?.length || (e.code === MONEY.priscilla && g.money.horror > 0)) && (
+				<div className="enemy-sealed" title="Chaos tokens sealed here (they go back into the bag when it leaves play)">
+					{(g.money.sealed[e.uid] ?? []).map((t, k) => <ChaosToken key={k} t={t} size={16} />)}
+					{e.code === MONEY.priscilla && g.money.horror > 0 && <b title="Horror on Priscilla Thomas: with 4 she leaves">☹{g.money.horror}/4</b>}
+				</div>
+			)}
+			{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === MONEY.rebirth) && (
+				<div className="strength-tag" style={{ top: 'auto', bottom: 2 }} title="Sanguine Rebirth: when it is defeated, a Spawn of Zburamoarte rises here">
+					♻
+				</div>
+			)}
+			{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === COBC.strength) && (
 				<div className="strength-tag" title="Unnatural Strength: +1 fight, +1 damage, until it takes damage">
 					✊
 				</div>
@@ -2041,6 +2055,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{e.doom ? ` · ${e.doom} doom` : ''}
 				{e.snares != null ? ` · ${e.snares || 'no'} snare${e.snares === 1 ? '' : 's'}${e.snares ? '' : ': damage does nothing'}` : g.river && isJuliaCode(e.code) ? ' · no snare: damage does nothing' : ''}
 				{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === COBC.strength) ? ' · Unnatural Strength (+1 fight, +1 damage)' : ''}
+				{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === MONEY.rebirth) ? ' · Sanguine Rebirth (a Spawn of Zburamoarte rises when it is defeated)' : ''}
 				{(g.heath || g.elina || g.eve || g.job || g.cob) && isAloof(g, e) && e.engaged == null ? ' · aloof (engage it to fight it)' : ''}
 				{g.job && (e.clues ?? 0) > 0 ? ' · on your side' : ''}
 				{g.job && negotiationsOn(g, e.uid) ? ' · End of Negotiations: parley here and it attacks you' : ''}

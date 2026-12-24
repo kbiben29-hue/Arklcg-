@@ -766,11 +766,28 @@ export interface HorizonState {
 	beast: string
 }
 
+/** Blood Money (Children of Blood, Scenario III): the party at Howard Wilkes's penthouse. */
+export interface MoneyState {
+	/** which Howard Wilkes and which Julia Stern this difficulty uses (null: she was killed) */
+	howard: string
+	julia: string | null
+	/** the investigators defeated Zburamoarte: agenda 2 is version II, and Howard arrives exhausted */
+	slain: boolean
+	/** chaos tokens sealed on enemies, by enemy uid (out of the bag until the enemy leaves play) */
+	sealed: Record<number, string[]>
+	/** horror on Priscilla Thomas (4: she leaves) */
+	horror: number
+	/** Civilians who got out: beneath the scenario reference card */
+	beneath: string[]
+}
+
 export interface Game {
 	v: 1
 	seed: number
 	uid: number
-	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'the_lair_of_dagon' | 'into_the_maelstrom' | 'traces_to_nowhere' | 'one_last_job' | 'river_of_blood' | 'new_horizons'
+	scenario: 'the_pit_of_despair' | 'fhv_prologue' | 'written_in_rock' | 'the_twisted_hollow' | 'dawn_of_the_second_day' | 'hemlock_house' | 'the_longest_night' | 'dawn_of_the_final_day' | 'the_final_evening' | 'the_silent_heath' | 'the_vanishing_of_elina_harper' | 'in_too_deep' | 'devil_reef' | 'horror_in_high_gear' | 'a_light_in_the_fog' | 'the_lair_of_dagon' | 'into_the_maelstrom' | 'traces_to_nowhere' | 'one_last_job' | 'river_of_blood' | 'new_horizons' | 'blood_money'
+	/** Blood Money (Children of Blood, Scenario III) */
+	money?: MoneyState
 	/** New Horizons (Children of Blood, Scenario II) */
 	horizon?: HorizonState
 	/** Children of Blood: what all its scenarios share */

@@ -3861,6 +3861,39 @@ input.search:focus {
 	background: #3a0f12ee;
 	border-color: #d66;
 }
+.enemy-sealed {
+	position: absolute;
+	left: 50%;
+	top: 38%;
+	transform: translateX(-50%);
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 1px;
+	width: max-content;
+	max-width: 76px;
+	padding: 1px 2px;
+	font-size: 12px;
+	color: #f3dfa8;
+	background: #120a0ce0;
+	border: 1px solid #8a6a3a;
+	border-radius: 4px;
+	pointer-events: none;
+}
+.lock-tag {
+	position: absolute;
+	left: 3px;
+	top: 3px;
+	z-index: 3;
+	padding: 0 5px;
+	font-size: 15px;
+	color: #cfe0ff;
+	background: #18223aee;
+	border: 1px solid #7f9ad8;
+	border-radius: 4px;
+	pointer-events: none;
+}
 .river-marker .face {
 	position: absolute;
 	left: 4px;

@@ -5,7 +5,7 @@ import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
 import type { Difficulty, Game, Investigator } from './engine/types'
-import { COB, COB_STORY, GUIDE, INVESTIGATORS, PCARDS, TIC_STORY, requirements } from './data/data'
+import { COB, BLOOD_BLIGHT, COB_STORY, GUIDE, INVESTIGATORS, PCARDS, TIC_STORY, requirements } from './data/data'
 import { upgradeCost, upgradeErrors } from './data/upgrade'
 import { settleHideouts, settleReef } from './engine/engine'
 
@@ -678,8 +678,8 @@ export const COB_REWARDS: Record<string, { code: string; flag?: string }[]> = {
 }
 export const cobRewards = (g: Game) => (COB_REWARDS[g.scenario] ?? []).filter((r) => !r.flag || g.over?.log?.includes('#' + r.flag)).map((r) => r.code)
 /** These resolutions let the group spend 2 experience per investigator to take a blood token out of the bag. */
-export const cobMayPay = (g: Game) => (g.over?.resolution === 'R1' || (g.scenario === 'new_horizons' && g.over?.resolution === 'R2')) && (g.over?.blood ?? 0) > 0
-const COB_NEXT: Record<string, string> = { river_of_blood: 'new_horizons', new_horizons: 'friends_in_low_places' }
+export const cobMayPay = (g: Game) => g.scenario !== 'blood_money' && (g.over?.resolution === 'R1' || (g.scenario === 'new_horizons' && g.over?.resolution === 'R2')) && (g.over?.blood ?? 0) > 0
+const COB_NEXT: Record<string, string> = { river_of_blood: 'new_horizons', new_horizons: 'friends_in_low_places', blood_money: 'cob_epilogue' }
 /** A scenario is over: experience, trauma, notes, the blood tokens, who carries what. `pay`: experience each investigator
  * gives up to remove a blood token (null: they don't). Recording the same game twice changes nothing. */
 export function cobApply(l: CobLog, g: Game, decks: string[][], o: { bearers: Record<string, number>; pay: number[] | null }, updated: number): CobLog {
@@ -699,13 +699,41 @@ export function cobApply(l: CobLog, g: Game, decks: string[][], o: { bearers: Re
 		decks,
 		spendable: all.map((x, k) => (wait ? Math.min(x, l.spendable[k]) : x)),
 		xp: all.map((x, k) => (wait ? x - Math.min(x, l.spendable[k]) : 0)),
-		added: g.scenario === 'new_horizons' ? [...l.added, 'cultist'] : l.added,
+		added: g.scenario === 'new_horizons' || g.scenario === 'blood_money' ? [...l.added, 'cultist'] : l.added,
 		trauma: addTrauma({ trauma: l.trauma } as never, n, g.over?.trauma ?? {}),
 		notes: [...l.notes, ...lines.filter((x) => !x.startsWith('#')), ...names, ...(o.pay ? ['A blood token was taken out of the chaos bag, for experience.'] : [])],
 		flags: [...new Set([...l.flags, ...lines.filter((x) => x.startsWith('#')).map((x) => x.slice(1)), g.scenario, mark])],
 		blood: Math.max(0, (g.over?.blood ?? l.blood) - (o.pay ? 1 : 0)),
 		story,
 		step: COB_NEXT[g.scenario] ?? l.step,
+		updated,
+	})
+}
+/** Nothing is left to play: the last scenario is in the log. */
+export const cobEnded = (l: { step: string }) => l.step === 'cob_epilogue'
+/** Friends in Low Places. With exactly 12 blood tokens Charlie Kane runs (1 mental trauma each); else the lead thanks him (2
+ * experience each) or asks him along: he comes if Julia Stern's story is over, the search was completed and nobody carries The Blood Blight. */
+export type CobMeeting = 'flees' | 'thank' | 'comes' | 'refuses'
+export function cobMeeting(l: CobLog, choice: 'thank' | 'join'): CobMeeting {
+	if (l.blood === MAX_BLOOD_TOKENS) return 'flees'
+	if (choice === 'thank') return 'thank'
+	const met = (l.flags.includes('spared_julia_stern') || l.flags.includes('killed_julia_stern')) && l.flags.includes('completed_their_search') && !l.story.some((s) => s.includes(BLOOD_BLIGHT))
+	return met ? 'comes' : 'refuses'
+}
+const MAX_BLOOD_TOKENS = 12
+/** The interlude is over: what came of it, the experience of New Horizons can be spent, and on to Scenario III. Twice changes nothing. */
+export function cobInterludeDone(l: CobLog, how: CobMeeting, bearer: number, updated: number): CobLog {
+	if (l.step !== 'friends_in_low_places') return l
+	const note = { flees: 'Charlie Kane fled from the investigators.', thank: 'The investigators thanked Charlie Kane, and let him go.', comes: `${PCARDS[l.investigators[bearer]]?.name} brings Charlie Kane to the party.`, refuses: 'Charlie Kane would not come along.' }[how]
+	return cobSettle({
+		...l,
+		spendable: l.spendable.map((x, k) => x + l.xp[k] + (how === 'thank' ? 2 : 0)),
+		xp: l.xp.map(() => 0),
+		trauma: l.trauma.map((t) => ({ ...t, mental: t.mental + (how === 'flees' ? 1 : 0) })),
+		story: l.story.map((s, k) => (how === 'comes' && k === bearer && !s.includes('13105') ? [...s, '13105'] : s)),
+		notes: [...l.notes, note],
+		flags: [...new Set([...l.flags, 'friends_in_low_places'])],
+		step: 'blood_money',
 		updated,
 	})
 }

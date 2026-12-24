@@ -143,6 +143,8 @@ export const PCARDS: Record<string, PCard> = Object.fromEntries(PLAYER.map((c) =
 // let any printing's code find the card
 for (const c of PLAYER) for (const a of c.alt ?? []) if (!PCARDS[a]) PCARDS[a] = c
 export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards, ...TT.cards, ...TD.cards, ...CB.cards }
+// Blood Money's Foyer has two revealed sides: (Boring Party), and (Bloody Night) as a card of its own
+if (ENC['13076']) ENC['13076b'] = { ...ENC['13076'], code: '13076b', sub: 'Bloody Night', text: ENC['13076'].back, back: undefined, double: undefined }
 /** Hemlock Vale story assets the campaign adds to decks (The First Evening: Worry Rock, Helen Peters; the heirlooms;
  * The Longest Night: Ajax, Dr. Rosa Marquez): playable like player cards, but never in the deckbuilding pool. */
 export const STORY_DECK = ['10703', '10713', '10714', '10715', '10642', '10702']
@@ -438,6 +440,18 @@ export function scenarioRules(scenario: string): Story[] {
 			F.rules['$patrol_rule'],
 			F.rules['$alert_rule'],
 			{ title: 'Location Placement', text: 'Locations connect by the symbols on their cards; the lines on the map show them. An arrow is a way that leads only one way: from Storage down to the Cavern Entrance, and from the Cavern Entrance out to the Loading Dock.' },
+		] as Story[]).filter((x) => !!x?.text)
+	if (scenario === 'blood_money')
+		return ([
+			{ title: 'The Guests', text: 'Tap a ready Suspicious Guest at your location, on your turn, and spend 1 clue or 2 resources to talk (codex A, no action). Chaos tokens are revealed until one shows a symbol that isn’t sealed on an enemy yet; the symbol says what happens. Most guests are evaded, and the token is sealed on them — or, for the skull, cultist and blood, on Priscilla Thomas while she is here.' },
+			{ title: 'Priscilla Thomas', text: '➤ Parley at her location: spend 1 clue per investigator, all of them yours (codex B). Every token sealed on her is released and becomes 1 horror on her; then an investigator there tests Willpower or Intellect (3) for 1 more. With 4 horror she leaves. When she is gone at the end of a round, however that happened, act 1 advances.' },
+			{ title: 'Where Is Wilkes?', text: 'Act 2: investigators at the Study or the Dining Hall spend 3 clues per investigator as a group to enter the Master Bedroom. Howard Wilkes is there, and the party is over. If Zburamoarte is dead he arrives exhausted; otherwise he attacks everybody in the room.' },
+			{ title: 'Bloodbath', text: 'Act 3: defeat Howard Wilkes for Resolution 1. When everyone left has resigned at the Foyer: Resolution 2. ➤ Lead the Civilians at your location to the next room (test Willpower or Intellect (4), or spend 1 clue per investigator), and ➤ at the Foyer get them out, one at a time: each is worth 1 experience to everybody.' },
+			{ title: 'Who Dies', text: 'Under agendas 1 and 2 every defeated Ally, Civilian and Cultist goes to the victory display, and each one there is a Child of Blood when agenda 2 ends. Investigators who are defeated in this scenario are killed.' },
+			CB.rules['$blood_tokens_rule'] && { title: 'Blood Tokens', text: '−1, and reveal another token. If the test fails, 1 blood token revealed during it is sealed on you. Here the skull is worse for each one.' },
+			F.rules['$elusive_rule'],
+			F.rules['$alert_rule'],
+			{ title: 'Location Placement', text: 'Locations connect by the symbols on their cards; the lines on the map show them. The Foyer, the Study and the Dining Hall connect to each other; the Office opens off the Study and the Kitchen off the Dining Hall. The Master Bedroom, later, connects to the Study and the Dining Hall, and the Balcony to the Master Bedroom.' },
 		] as Story[]).filter((x) => !!x?.text)
 	return ['the_depths_rule', 'location_connectivity_rule', 'keys_rule', 'flashbacks_rule'].map((id) => story[id]).filter((x): x is Story => !!x)
 }

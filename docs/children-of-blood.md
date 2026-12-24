@@ -58,7 +58,7 @@ What to do next: `ARKHAM-TODO.md`, Part 3.
   Secret Chamber, and an unseen chamber never shows the way to it. `horizonOpen` / `cobMoveCost` (99 = shut: the Manager's Office without the keys, a chamber
   without the clues). What the investigators remember is in `g.cob.used`: 'keys', 'permits', 'symbols'. `horizonRoundEnds` = acts 1 and 2 (the act's own clues are
   `g.act.clues`); `horizonAct`, `horizonAgenda`, `horizonResign` (R1, R2 in act 3), agenda 2 → R4, the beast slain → R3, `horizonEnding`. The Blight goes to whoever ends with 2 or
-  more sealed tokens (3 in River of Blood). Its experience waits in `CobLog.xp` until the interlude; step → `friends_in_low_places` (not built: `NEXT_BUILT` in Blood.tsx,
+  more sealed tokens (3 in River of Blood). Its experience waits in `CobLog.xp` until the interlude; step → `friends_in_low_places` (`NEXT_BUILT` in Blood.tsx,
   `cobNext`). The tests of both scenarios share `cobtest.ts` (fresh, step, settle, bring, playOut). The bot alone rarely gets past act 1; `horizon.test.ts` also plays from the open hatch.
   Marker `HorizonMarker`, `horizonHint`. Behind the table (and, bare, in the intro) `PlantScene` (ui/PlantScene.tsx, `.plant-scene` / `.plant-below` in styles.css): `plantPlace(g)` =
   where most of the investigators are: `floor` (by day the line runs, butchers, steam; `.over` once the hatch is open and the shift is gone; by night a flashlight, eyes between
@@ -66,6 +66,26 @@ What to do next: `ARKHAM-TODO.md`, Part 3.
   faster with blood tokens and damage). It shares `Caves` with LairScene.tsx. Ambiences `packing` / `afterhours` / `closing` (day, after the hatch) / `burrow` / `brood`, picked in App.tsx by the
   same `plantPlace`. Sounds `cleaver`, `hooks`, `machine`, `steam`, `shift`, `keys`, `throb`, `gorge` (it heals), `zburamoarte`; flashes `lightsout` (the hatch), `gorge`; tiles `.torchlit`, `.watch-glow`,
   `.brood-breath`; `.creep.colossus.brood` = the slow zoom on its teeth.
+
+## The interlude, Friends in Low Places
+
+  `BloodInterlude` (Blood.tsx, screen 'cobInterlude'): `cobMeeting(log, choice)` = 'flees' (exactly 12 blood tokens: 1 mental trauma each) / 'thank' (2 experience each) /
+  'comes' (Julia spared or killed + `completed_their_search` + nobody carries the Blight → Charlie Kane, 13105, to whoever you pick) / 'refuses'. `cobInterludeDone` saves it once:
+  the waiting `xp` becomes `spendable`, step → `blood_money`. Charlie in play: `slotLimit` (3 ally slots), `cobCharlie` (an Ally from hand for 2 less), `cobCharlieGone`.
+
+## Scenario III: Blood Money (`isMoney`)
+
+  The last section of engine.ts, steps `money*` (`isMoney(g)`, `MONEY` codes, `g.money`: `howard` / `julia` of this difficulty (null = she was killed), `slain` = Zburamoarte is dead
+  (agenda 2 v. II, Howard arrives exhausted), `sealed` = chaos tokens by enemy uid, `horror` = Priscilla's doubts, `beneath` = Civilians who got out). `MONEY_LINKS`, `MONEY_AT`. The Foyer's
+  Bloody Night side is a card of its own, `13076b` (made in data.ts from 13076's back); the tile's `code` changes. Codex A = `chat`, Codex B = `moneyDeal` → `moneyConvince` → `moneyLeaves`.
+  Blood sealed on an enemy counts in `bloodTotal`. `moneyDefeated` = where a defeated enemy goes (Victory 0 under agendas 1–2; `moneyRise` when a predator kills under agenda 3); defeated Ally
+  assets go to the victory display in `discardInPlay`. `moneyOpen` / `moneyEnter` = the Master Bedroom's price; Arcane Locks are `cob.attached` with a `loc`, paid in `leaveCost`. `officeAsk` sits in
+  `discover` and `clueFrom`. `moneyWrath` = Howard's Forced, `moneyEnemyEnds` = Julia and Howard. `moneyEnding`: defeated investigators are killed (`#killed:`), flags `won_the_campaign` /
+  `lost_the_campaign`, `earned_chosen_of_zburamoarte`; step → `cob_epilogue` (`cobEnded`: no replacements or upgrades any more; the Epilogue is step 11g, so the way on opens the log).
+  Our readings, no ruling known: "spend clues: Parley" without "as a group" = your own clues; act 3's parley sends every Civilian to the same place; the lead picks where Elusive enemies go and which
+  Civilian agenda 1 kills (Priscilla too); if everybody left is defeated in act 3 but somebody resigned, it is Resolution 2; a guest discarded by Codex A isn't defeated (no doom, no Victory).
+  Table so far: `MoneyMarker`, `moneyHint`, `.enemy-sealed`, `.lock-tag`; borrowed ambiences `feast` (until the blood starts) and `bloodmoon`; no scene behind the table yet (11g). Tests: `money.test.ts`
+  (the bot alone never wins; R1 and R2 are tested by hand).
 
 ## Campaign log, screens, tables and sound
 

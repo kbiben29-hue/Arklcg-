@@ -2,8 +2,8 @@
 // tokens sealed on an investigator, the marker next to the act).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BLOOD_BLIGHT, CAMPAIGNS, card, COB, ENC, GUIDE, PCARDS } from '../data/data'
-import { beneathCount, bloodOn, inBag, isBeast, PLANT, plantKey, riverJulia, riverNight, RIVER, type Game, type Investigator } from '../engine/engine'
-import { cobApply, cobMayPay, cobPrologueDone, cobRewards, deckCodes, loadCobLog, saveCobLog, type CobLog } from '../store'
+import { beneathCount, bloodOn, inBag, isBeast, MONEY, PLANT, plantKey, riverJulia, riverNight, RIVER, type Game, type Investigator } from '../engine/engine'
+import { cobApply, cobInterludeDone, cobMayPay, cobMeeting, cobPrologueDone, cobRewards, deckCodes, loadCobLog, saveCobLog, type CobLog, type CobMeeting } from '../store'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
 import { BloodToken } from './icons'
 import { play } from './sound'
@@ -234,7 +234,7 @@ export function RiverMarker({ g, left, onTap }: { g: Game; left: number; onTap: 
 }
 
 /** The steps of the campaign that can be played so far. */
-const NEXT_BUILT = ['river_of_blood', 'new_horizons']
+const NEXT_BUILT = ['river_of_blood', 'new_horizons', 'friends_in_low_places', 'blood_money']
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 /** A scenario of Children of Blood is over: the resolutions, who takes the story cards, the experience, and (when the guide
  * offers it) experience spent to take a blood token out of the bag. Saved once, with the last button. */
@@ -345,7 +345,7 @@ export function BloodEnd({ g, onHome, onNew, onNext, onUpgrade }: { g: Game; onH
 										Play again
 									</button>
 								)}
-								{log && onUpgrade && !g.horizon && (
+								{log && onUpgrade && !g.horizon && !g.money && (
 									<button className="btn" onClick={onUpgrade}>
 										Upgrade decks
 									</button>
@@ -446,6 +446,146 @@ export function BloodChoice({ onHome, onPick }: { onHome: () => void; onPick: (t
 						<div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, justifyContent: 'center', marginTop: 14 }}>
 							{way('day', 'Search during the day', 'Prepare to talk your way in.', 'Workers on the floor, and a manager with the keys.')}
 							{way('night', 'Search after dark', 'Prepare to fight your way in.', 'An empty plant, more or less, and a watchman.')}
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	)
+}
+
+/** Blood Money, next to the act: Priscilla's doubts, the host, the guests who got out, the blood in the bag. */
+export function MoneyMarker({ g, left, onTap }: { g: Game; left: number; onTap: () => void }) {
+	const press = usePress(onTap, onTap)
+	const m = g.money!
+	const her = g.enemies.some((e) => e.code === MONEY.priscilla)
+	const him = g.enemies.find((e) => e.code === m.howard)
+	const act = g.act.stage
+	return (
+		<div className="frame harper-marker river-marker" style={{ left, top: 6, width: 190, height: 50, padding: '3px 8px 3px 50px', lineHeight: 1.15, cursor: 'pointer' }} {...press} title="Priscilla Thomas · Howard Wilkes · blood tokens in the chaos bag. Tap: the scenario reference card">
+			<div className={'face' + (him || (act === 1 && her) ? ' awake' : '')}>
+				<Art code={act === 1 ? MONEY.priscilla : m.howard} crop={CROP.enemy} style={{ width: '100%', height: '100%', filter: him || act === 1 ? undefined : 'grayscale(1) brightness(.28)' }} />
+			</div>
+			<div className="title" style={{ color: act === 3 ? '#f0b0a4' : '#f3dfa8', fontSize: 15, whiteSpace: 'nowrap' }}>
+				{act === 1 ? (her ? `Doubts ${m.horror} / 4` : 'No deal') : act === 2 ? 'Where is Wilkes?' : '☾ Bloody night'}
+			</div>
+			<div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+				<BloodToken size={15} /> {inBag(g, 'blood')}
+				{act === 3 && <span>· {m.beneath.length} got out</span>}
+			</div>
+		</div>
+	)
+}
+/** What to do now, on the act (Blood Money). */
+export function moneyHint(g: Game): { text: string; title: string } {
+	const n = g.invs.length
+	const have = g.invs.filter((i) => !i.defeated && !i.resigned).reduce((x, i) => x + i.clues, 0)
+	if (g.act.stage === 1) return g.enemies.some((e) => e.code === MONEY.priscilla) ? { text: `◉ ${have} · talk to Priscilla`, title: `Tap Priscilla Thomas at your location (${n} of your own clues and an action). Talk to the other guests first: the tokens they seal on her count as doubts` } : { text: 'Priscilla is gone', title: 'The act advances at the end of the round' }
+	if (g.act.stage === 2) return { text: `◉ ${have} / ${3 * n} · Master Bedroom`, title: 'From the Study or the Dining Hall, spend the clues of everyone there to enter the Master Bedroom' }
+	return { text: 'Kill Wilkes, or get out', title: 'Defeat Howard Wilkes (→ Resolution 1), or resign at the Foyer (→ Resolution 2). Civilians you get out at the Foyer are worth experience' }
+}
+
+/** The interlude, Friends in Low Places: the diner, Charlie Kane (what he does depends on the log), then the party. */
+export function BloodInterlude({ log, onHome, onNext, onUpgrade }: { log: CobLog; onHome: () => void; onNext: () => void; onUpgrade: () => void }) {
+	const s = GUIDE.friends_in_low_places.story
+	const [cur, setCur] = useState(log)
+	const [page, setPage] = useState(0)
+	const [how, setHow] = useState<CobMeeting | null>(null)
+	const paras = strip(s.intro.text).split('\n')
+	const prose = (t?: string) => strip(t).split('\n').map((p, k) => <p key={k} style={{ margin: '0 0 10px' }}>{p}</p>)
+	const finish = (h: CobMeeting, bearer = 0) => {
+		const next = cobInterludeDone(cur, h, bearer, Date.now())
+		saveCobLog(next)
+		setCur(next)
+		play('page')
+	}
+	const choose = (c: 'thank' | 'join') => {
+		const h = cobMeeting(cur, c)
+		setHow(h)
+		if (h !== 'comes') finish(h)
+		else play('page')
+	}
+	const flees = cobMeeting(cur, 'thank') === 'flees'
+	const done = cur.step !== 'friends_in_low_places'
+	const btn = (label: string, tap: () => void, glow = false) => (
+		<button key={label} className={'btn' + (glow ? ' glow' : '')} style={{ fontSize: 18, minWidth: glow ? 170 : undefined }} onClick={tap}>
+			{label}
+		</button>
+	)
+	const way = (c: 'thank' | 'join', code: string, title: string, says: string) => (
+		<div key={c} style={{ width: 250, textAlign: 'center' }}>
+			<div style={{ display: 'flex', justifyContent: 'center' }}>
+				<CardView code={code} w={130} onClick={() => choose(c)} className="ok" />
+			</div>
+			<div className="title" style={{ fontSize: 19, marginTop: 6 }}>{title}</div>
+			<div style={{ fontStyle: 'italic', fontSize: 15 }}>{says}</div>
+		</div>
+	)
+	const body: ReactNode = how ? (
+		<>
+			<div className="story">
+				{prose({ flees: s.intro_4, thank: s.intro_2, comes: s.intro_3, refuses: s.intro_3 }[how].text)}
+				{(how === 'comes' || how === 'refuses') && prose(s[how === 'comes' ? 'intro_5' : 'intro_6'].text)}
+			</div>
+			{how === 'thank' && <b>{strip(s.earn_2_xp.text)}</b>}
+			{how === 'flees' && <b>{strip(s.mental_trauma.text)}</b>}
+			{how === 'refuses' && <div style={{ fontSize: 14, color: '#5c4a2c' }}>He comes only if you dealt with Julia Stern, completed your search, and nobody carries The Blood Blight.</div>}
+			{how === 'comes' && (
+				<div style={{ display: 'flex', gap: 16, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+					<CardView code="13105" w={110} />
+					{done ? <b>{cur.notes[cur.notes.length - 1]}</b> : (
+						<div>
+							<div className="title" style={{ fontSize: 18, marginBottom: 6 }}>Who brings Charlie Kane?</div>
+							<div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+								{cur.investigators.map((c, k) => (
+									<div key={c + k} role="button" onClick={() => finish('comes', k)} style={{ cursor: 'pointer', textAlign: 'center', width: 78 }}>
+										<Art code={c} crop={CROP.portrait} style={{ width: 62, height: 68, margin: '0 auto', borderRadius: 4, border: '3px solid #8a6a3a' }} />
+										<div style={{ fontSize: 13, lineHeight: 1.1 }}>{PCARDS[c]?.name.split(' ')[0]}</div>
+									</div>
+								))}
+							</div>
+						</div>
+					)}
+				</div>
+			)}
+		</>
+	) : page < 2 ? (
+		<div className="story">{(page ? paras.slice(3) : paras.slice(0, 3)).map((p, k) => <p key={k} style={{ margin: '0 0 10px' }}>{p}</p>)}</div>
+	) : flees ? (
+		<div className="story">There is blood in the chaos bag, and in you: 12 tokens of it. Charlie Kane has noticed.</div>
+	) : (
+		<div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, justifyContent: 'center' }}>
+			{way('thank', cur.investigators[0], 'Thank him, and let him go', '“Thanks for the help, Charlie. If you decide to run again, I’ll be sure to vote for you this time.”')}
+			{way('join', '13105', 'Ask him along', '“Why don’t you come with us, Charlie? Let whoever’s after you know you’re not afraid of them.”')}
+		</div>
+	)
+	return (
+		<div style={{ position: 'absolute', inset: 0 }}>
+			<Moonlit />
+			<div style={{ position: 'absolute', left: 16, top: 10 }}>
+				<div className="title" style={{ fontSize: 15, color: '#e8cfc4', letterSpacing: 2 }}>{CAMPAIGNS.cob.name}</div>
+				<div className="title gold" style={{ fontSize: 30, textShadow: '0 2px 10px #000' }}>Interlude</div>
+			</div>
+			<button className="btn" style={{ position: 'absolute', right: 12, top: 12 }} onClick={onHome}>
+				Title screen
+			</button>
+			<Cast log={cur} />
+			<div key={`${page}${how}`} className="fade-in v-scene" style={{ position: 'absolute', left: 250, right: 20, top: 74, bottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+				<div className="parch pop" style={{ width: 680, maxHeight: 620, display: 'flex', flexDirection: 'column' }}>
+					<div className="head">
+						<span className="stars" style={{ left: 14 }}>✶ ✶</span>
+						<span className="stars" style={{ right: 14 }}>✶ ✶</span>
+						<h2 style={{ fontSize: 26 }}>{GUIDE.friends_in_low_places.name}</h2>
+						<h3>Velma’s Diner</h3>
+					</div>
+					<div className="body scroll" style={{ overflowY: 'auto' }}>
+						{body}
+						<div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 16 }}>
+							{!how && page > 0 && btn('‹ Back', () => setPage(page - 1))}
+							{!how && page < 2 && btn('Continue', () => (setPage(page + 1), play('page')), true)}
+							{!how && page === 2 && flees && btn('Shake his hand', () => choose('thank'), true)}
+							{how && done && cur.spendable.some(Boolean) && btn('Upgrade decks', onUpgrade)}
+							{how && done && btn(`${GUIDE.blood_money.name} →`, onNext, true)}
 						</div>
 					</div>
 				</div>

@@ -136,6 +136,7 @@ export function connected(g: Game, id: string): string[] {
 	if (g.job) return jobConnected(g, l)
 	if (g.river) return riverConnected(g, l)
 	if (g.horizon) return horizonConnected(g, l)
+	if (g.money) return moneyConnected(g, l)
 	return [
 		[0, -1],
 		[0, 1],
@@ -208,7 +209,9 @@ export function enemyStat(g: Game, e: Enemy, s: 'fight' | 'evade') {
 	if (g.deep) return deepStat(g, e, v)
 	if (g.traces) return tracesStat(g, e, s, v)
 	if (g.job) return jobStat(g, e, s, v)
-	if (g.cob) return v + (s === 'fight' ? strengthOn(g, e) : 0)
+	// Blood Money, Dining Hall: each enemy there gets +1 fight and -1 evade
+	const dine = g.money && loc(g, e.loc)?.code === MONEY.dining && loc(g, e.loc)?.revealed
+	if (g.cob) return Math.max(0, v + (s === 'fight' ? strengthOn(g, e) + (dine ? 1 : 0) : dine ? -1 : 0))
 	if (g.light) return lightStat(g, e, s, v)
 	if (g.mael) return maelStat(g, e, s, v)
 	// Initiate of Dagon: +2 fight and +2 evade while it has no doom on it
@@ -289,7 +292,7 @@ export function newGame(s: Setup): Game {
 		seed: s.seed,
 		uid: 1,
 		scenario: s.scenario ?? 'the_pit_of_despair',
-		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : s.scenario === 'one_last_job' ? 'tdc' : s.scenario === 'river_of_blood' || s.scenario === 'new_horizons' ? 'cob' : 'tic',
+		campaign: s.scenario === 'fhv_prologue' || s.scenario === 'written_in_rock' || s.scenario === 'the_twisted_hollow' || s.scenario === 'dawn_of_the_second_day' || s.scenario === 'hemlock_house' || s.scenario === 'the_longest_night' || s.scenario === 'dawn_of_the_final_day' || s.scenario === 'the_silent_heath' || s.scenario === 'the_final_evening' ? 'fhv' : s.scenario === 'traces_to_nowhere' ? 'ttn' : s.scenario === 'one_last_job' ? 'tdc' : s.scenario === 'river_of_blood' || s.scenario === 'new_horizons' || s.scenario === 'blood_money' ? 'cob' : 'tic',
 		difficulty: s.difficulty,
 		bag: [],
 		round: 1,
@@ -461,6 +464,11 @@ export function newGame(s: Setup): Game {
 	}
 	if (g.scenario === 'new_horizons') {
 		setupHorizon(g, s)
+		run(g)
+		return g
+	}
+	if (g.scenario === 'blood_money') {
+		setupMoney(g, s)
 		run(g)
 		return g
 	}
@@ -814,6 +822,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('cob')) return cobStep(g, s)
 			if (s.k.startsWith('river')) return riverStep(g, s)
 			if (s.k.startsWith('horizon')) return horizonStep(g, s)
+			if (s.k.startsWith('money')) return moneyStep(g, s)
 			return choice(g, s)
 	}
 }
@@ -875,6 +884,7 @@ function phase(g: Game, p: Game['phase']) {
 			...(g.traces ? [{ k: 'tracesEnemyEnds' }] : []),
 			...(g.cob ? [{ k: 'cobEnemyEnds' }] : []),
 			...(g.river ? [{ k: 'riverEnemyEnds' }] : []),
+			...(g.money ? [{ k: 'moneyEnemyEnds' }] : []),
 			{ k: 'phase', p: 'upkeep' },
 		)
 	} else if (p === 'upkeep') {
@@ -1045,6 +1055,7 @@ function upkeep(g: Game) {
 		...(g.job ? [{ k: 'jobRoundEnds' }] : []),
 		...(g.cob ? [{ k: 'cobRoundEnds' }] : []),
 		...(g.horizon ? [{ k: 'horizonRoundEnds' }] : []),
+		...(g.money ? [{ k: 'moneyRoundEnds' }] : []),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -1072,6 +1083,7 @@ export function agendaCard(g: Game) {
 	if (isJob(g)) return ENC[JOB.agendas[Math.min(2, g.agenda.stage) - 1]]
 	if (isRiver(g)) return ENC[RIVER.agendas[Math.min(4, g.agenda.stage) - 1]]
 	if (isHorizon(g)) return ENC[PLANT.agendas[g.horizon?.night ? 'night' : 'day'][Math.min(2, g.agenda.stage) - 1]]
+	if (isMoney(g)) return ENC[g.agenda.stage === 1 ? MONEY.agendas.one : g.agenda.stage === 2 ? MONEY.agendas[g.money?.slain ? 'defeated' : 'alive'] : MONEY.agendas.three]
 	if (isLight(g)) return ENC[LIGHT.agendas[g.agenda.stage - 1]]
 	if (isLair(g)) return ENC[lairAgendaCode(g)]
 	if (isMael(g)) return ENC[MAEL.agendas[g.agenda.stage - 1]]
@@ -1095,6 +1107,7 @@ export function actCard(g: Game) {
 	if (isJob(g) && g.job) return ENC[g.act.stage === 1 ? JOB.act1[g.job.gang] : g.act.stage === 2 ? JOB.act2[g.job.gang] : JOB.music]
 	if (isRiver(g)) return ENC[RIVER.acts[Math.min(2, g.act.stage) - 1]]
 	if (isHorizon(g)) return ENC[PLANT.acts[Math.min(3, g.act.stage) - 1]]
+	if (isMoney(g)) return ENC[MONEY.acts[Math.min(3, g.act.stage) - 1]]
 	if (isTraces(g)) return ENC[g.act.stage === 4 && g.traces?.culprit ? CULPRITS[g.traces.culprit].act : TRACES.acts[Math.min(3, g.act.stage) - 1]]
 	return ENC[(isDawn(g) ? [DAWN.act] : isVale(g) ? [VALE.act] : isRock(g) ? ROCK.acts : isHollow(g) ? HOLLOW.acts : PIT.acts)[g.act.stage - 1]]
 }
@@ -1130,6 +1143,7 @@ function advanceAgenda(g: Game) {
 	if (isJob(g)) return jobAgenda(g)
 	if (isRiver(g)) return riverAgenda(g)
 	if (isHorizon(g)) return horizonAgenda(g)
+	if (isMoney(g)) return moneyAgenda(g)
 	const a = agendaCard(g)
 	g.agenda.doom = 0
 	for (const e of g.enemies) e.doom = 0
@@ -1243,7 +1257,7 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	if (isLair(g)) return lairRevealed(g, l, s.inv)
 	if (isMael(g)) return maelRevealed(g, l)
 	if (isTraces(g)) return tracesRevealed(g, l)
-	if (isJob(g) || isRiver(g)) return
+	if (isJob(g) || isRiver(g) || isMoney(g)) return
 	if (isHorizon(g)) return horizonRevealed(g, l)
 	if (g.floodMode === 1) raiseFlood(g, l)
 	if (g.floodMode === 2) setFlood(g, l, 2)
@@ -1325,6 +1339,7 @@ export function locAbilities(g: Game, i: Investigator): { what: string; label: s
 	if (isJob(g)) return jobLocAbilities(g, i, l)
 	if (isRiver(g)) return riverLocAbilities(g, i, l)
 	if (isHorizon(g)) return horizonLocAbilities(g, i, l)
+	if (isMoney(g)) return moneyLocAbilities(g, i, l)
 	const out: ReturnType<typeof locAbilities> = []
 	if (takeableKeys(g, i)) out.push({ what: 'keys', label: 'Take the key' + (l.keys.length > 1 ? 's' : ''), action: false })
 	out.push(...giveKeys(g, i, l))
@@ -1617,7 +1632,7 @@ function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
 			const ab = locAbilities(g, i).find((x) => x.what === it.what)
 			if (!ab || (ab.action && !needAction(ab.cost ?? 1))) return false
 			g.prompt = null
-			if (ab.action) spendAction(g, i, ab.cost ?? 1, it.what !== 'exit' && it.what !== 'resign' && it.what !== 'dash' && it.what !== 'slay')
+			if (ab.action) spendAction(g, i, ab.cost ?? 1, it.what !== 'exit' && it.what !== 'resign' && it.what !== 'dash' && it.what !== 'slay' && it.what !== 'usher')
 			later(g, { k: 'locAbility', inv: i.idx, what: it.what })
 			return
 		}
@@ -1958,6 +1973,7 @@ function locAbility(g: Game, i: Investigator, what: string) {
 	if (isJob(g)) return jobLocAbility(g, i, l, what)
 	if (isRiver(g)) return riverLocAbility(g, i, l, what)
 	if (isHorizon(g)) return horizonLocAbility(g, i, l, what)
+	if (isMoney(g)) return moneyLocAbility(g, i, l, what)
 	if (what === 'keys') return takeKeys(g, i, l)
 	if (what === 'flashback') {
 		const n = l.code === PIT.bonePit ? 2 : l.code === PIT.fishGraveyard ? 3 : 4
@@ -1998,6 +2014,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	if (!to) return
 	const from = i.loc
 	if (g.horizon && from !== id && !horizonEnter(g, i, id)) return
+	if (g.money && from !== id && !moneyEnter(g, i, id)) return
 	if ((g.light || g.lair) && from !== id && !lightOpen(g, i, id)) return say(g, `${i.name} cannot go there.`)
 	if (g.hollow && from !== id) thorns(g, i, from, id)
 	i.loc = id
@@ -2169,7 +2186,7 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 	if (isJob(g) && c.type === 'enemy') return jobEnemyDrawn(g, i, code)
 	if (isJob(g) && jobTreachery(g, i, code, surge)) return
 	if (g.cob && c.type === 'enemy') return cobEnemyDrawn(g, i, code)
-	if (g.cob && cobTreachery(g, i, code, surge)) return
+	if (g.cob && cobTreachery(g, i, code, g.money ? moneySurge(g, i, surge) : surge)) return
 	if (c.type === 'enemy') return spawnEngaged(g, code, i)
 	if (isRock(g) && rockTreachery(g, i, code, surge)) return
 	if (isHollow(g) && hollowTreachery(g, i, code, surge)) return
@@ -2522,7 +2539,7 @@ function checkDefeat(g: Game) {
 	if (!active(g).length && !g.over) {
 		g.steps = []
 		g.notices = g.notices.filter((n) => n.kind === 'notice')
-		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g) || isRiver(g) ? 'no_resolution' : isHorizon(g) ? horizonOut(g) : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
+		later(g, { k: 'end', res: isHeath(g) ? heathOutcome(g) : isRock(g) || isHouse(g) || isNight(g) || isFinal(g) || isEve(g) || isElina(g) || isReef(g) || isTraces(g) || isGear(g) || isJob(g) || isLair(g) || isMael(g) || isRiver(g) ? 'no_resolution' : isHorizon(g) ? horizonOut(g) : isMoney(g) ? moneyOut(g) : isLight(g) ? lightOutcome(g) : isDeep(g) ? 'deep' : isHollow(g) ? hollowOutcome(g) : g.invs.some((i) => i.resigned) ? 'R1' : 'no_resolution_defeated' })
 	}
 }
 
@@ -2546,6 +2563,7 @@ function endScenario(g: Game, res: string) {
 	if (isJob(g)) res = jobEnding(g, res)
 	if (isRiver(g)) res = riverEnding(g, res)
 	if (isHorizon(g)) res = horizonEnding(g, res)
+	if (isMoney(g)) res = moneyEnding(g, res)
 	// locations with Victory X and no clues go to the victory display
 	for (const l of g.locs) if (l.revealed && l.clues === 0 && ENC[l.code]?.victory) g.victory.push(l.code)
 	const xp = g.victory.reduce((n, c) => n + (ENC[c]?.victory ?? 0), 0)
@@ -2565,7 +2583,7 @@ function discover(g: Game, i: Investigator, n: number, investigating = false) {
 	if (g.light && l.code === LIGHT.shrine && !investigating) return say(g, 'Clues at the Shrine to Hydra can only be discovered by investigating.')
 	// Heavy Rain: no more than 1 clue at a time may be discovered from the attached location
 	const k = Math.min(g.traces?.rain.includes(l.id) ? 1 : n, n, l.clues)
-	if (!k) return
+	if (!k || officeAsk(g, i, l, k)) return
 	l.clues -= k
 	i.clues += k
 	say(g, `${i.name} discovers ${k} clue${k > 1 ? 's' : ''} at ${nameOf(l.code)}.`)
@@ -2597,6 +2615,9 @@ function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	if (c.code === DEEP.joe) return say(g, 'Joe Sargent drives off without you: he is removed from the game.')
 	// Aziza Steer (Has a Bone to Pick) is a scenario card: never into a player's discard pile (or deck)
 	if (g.traces && c.code === TRACES.aziza) return say(g, 'Aziza Steer leaves play for good.')
+	if (c.code === COBC.charlie) now(g, { k: 'cobCharlieGone', inv: i.idx })
+	// Blood Money, agendas 1 and 2: Allies have Victory 0, so a defeated one goes to the victory display
+	if (g.money && g.agenda.stage <= 2 && hasTrait(c.code, 'ally') && (c.damage >= (soakOf(c.code).hp ?? 99) || c.horror >= (soakOf(c.code).san ?? 99))) return void g.victory.push(c.code)
 	i.discard.push({ uid: c.uid, code: c.code })
 	if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
 }
@@ -2607,11 +2628,13 @@ export function assetSlots(g: Game, code: string): string[] {
 	if (code === ELINA.dawson) return g.elina || (g.lair && !g.lair.dawsonAlly) ? [] : ['ally']
 	return slotsOf(code)
 }
+/** Charlie Kane: 2 additional ally slots. */
+const slotLimit = (i: Investigator, slot: string) => (SLOT_LIMIT[slot] ?? 1) + (slot === 'ally' && i.play.some((x) => x.code === COBC.charlie) ? 2 : 0)
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
 	const slots = (code: string) => assetSlots(g, code)
 	for (const slot of new Set(slots(played.code))) {
 		const used = i.play.flatMap((x) => slots(x.code)).filter((s) => s === slot).length
-		if (used <= (SLOT_LIMIT[slot] ?? 1)) continue
+		if (used <= slotLimit(i, slot)) continue
 		const opts = i.play.filter((x) => x.uid !== played.uid && slots(x.code).includes(slot) && !PCARDS[x.code]?.permanent)
 		if (!opts.length) {
 			discardInPlay(g, i, played)
@@ -2638,6 +2661,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean) {
 		const ip = inPlay(g, c, i.idx)
 		i.play.push(ip)
 		ensureAssetSlots(g, i, ip)
+		if (c.code === COBC.charlie) later(g, { k: 'cobCharlie', inv: i.idx })
 		// "When you play X" etc. and passive text the engine can't read is left to the player
 		const t = (pc.text ?? '').replace(/<[^>]+>/g, '')
 		if (/^(Fast\. )?(When|After) .* (play|enters play)/m.test(t)) later(g, { k: 'manual', inv: i.idx, code: c.code, text: pc.text ?? '' })
@@ -3080,6 +3104,7 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 	say(g, `${i.name} deals ${n} damage to ${nameOf(e.code)}.`)
 	if (g.job) jobDamaged(g, e)
 	if (g.cob && n > 0) strengthGone(g, e)
+	if (g.money && n > 0 && isHoward(e) && e.damage < enemyHp(g, e)) now(g, { k: 'moneyWrath', enemy: e.uid })
 	if (g.mael && isAncient(e)) return n > 0 ? now(g, { k: 'maelEcho', enemy: e.uid, inv: i.idx, n }) : undefined
 	// Apostle of Dagon: when an investigator damages it, 1 curse token
 	if (n > 0 && e.code === LAIR.apostle) addTokens(g, 'curse', 1)
@@ -20394,7 +20419,7 @@ export const COBC = {
 	hunger: '13094', transformation: '13095', rotting: '13096', spawn: '13097', strength: '13098', blighted: '13099', grisly: '13100',
 	moon: '13101', bloodthirst: '13102', child: '13103', hands: '13104', ofNight: '13106', nowhere: '13107', misinformation: '13108',
 	mongrel: '13109', feeder: '13110', grounds: '13111', cultist: '13112', zealot: '13113', rituals: '13114', shadows: '13115', voices: '13116',
-	vermin: '13117', echoing: '13065', civilian: '13027',
+	vermin: '13117', echoing: '13065', civilian: '13027', charlie: '13105',
 }
 /** Treacheries in your threat area that ➤ test Willpower (3) discards. */
 export const COB_THREATS = [COBC.blighted, COBC.voices, COBC.echoing]
@@ -20405,7 +20430,7 @@ const isMonster = (code: string) => hasTrait(code, 'monster')
 /** Blood tokens sealed on an investigator. */
 export const bloodOn = (g: Game, i: Investigator) => g.cob?.sealed[i.idx] ?? 0
 /** Every blood token of the campaign: in the bag and sealed. */
-export const bloodTotal = (g: Game) => inBag(g, 'blood') + (g.cob?.sealed ?? []).reduce((a, b) => a + b, 0)
+export const bloodTotal = (g: Game) => inBag(g, 'blood') + (g.cob?.sealed ?? []).reduce((a, b) => a + b, 0) + Object.values(g.money?.sealed ?? {}).flat().filter((t) => t === 'blood').length
 const cobAsk = (g: Game, p: Prompt) => now(g, { k: 'cobAsk', p })
 /** A choice whose only answer is made at once. */
 function cobPick(g: Game, inv: number, title: string, options: Option[], then: string, data?: unknown, text?: string) {
@@ -20473,6 +20498,7 @@ function cobToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: nu
 	if (tok === 'blood') return { v: -1, note: 'Blood: −1, and reveal another token. If the test fails, one is sealed on you.', again: true }
 	if (g.river) return riverToken(g, tok, hard)
 	if (g.horizon) return horizonToken(g, tok, i, hard)
+	if (g.money) return moneyToken(g, tok, i, hard)
 	return null
 }
 /** Reveal chaos tokens: none comes up twice in a test; blood tokens chain, the Fang and Sanguine Song reveal two. */
@@ -20518,6 +20544,7 @@ function cobReveal(g: Game) {
 	if (blood && (t.sealAll || !t.success)) t.after.push({ k: 'cobSeal', inv: i.idx, n: t.sealAll ? blood : 1 })
 	if (g.river) t.after.push(...seen.flatMap((x) => riverTokenAfter(g, x, t.success!, hard, i)))
 	if (g.horizon) t.after.push(...seen.flatMap((x) => horizonTokenAfter(g, x, t.success!, hard, i)))
+	if (g.money) t.after.push(...seen.flatMap((x) => moneyTokenAfter(g, x, t, hard, i)))
 	g.prompt = { kind: 'result', inv: i.idx }
 }
 
@@ -20543,6 +20570,8 @@ function cobHp(g: Game, e: Enemy) {
 	const hp = (card(e.code) as { hp?: number }).hp ?? 1
 	if (isJulia(e)) return hp + players(g) * (e.code === RIVER.julia.hard ? 2 : 1)
 	if (isBeast(e)) return hp + 3 * players(g)
+	if (isHoward(e)) return hp + 2 * players(g)
+	if (isJuliaBack(e)) return hp + players(g)
 	return hp
 }
 /** Frenzied Hunger: the first draw, move or parley action each round costs 1 more. */
@@ -20554,14 +20583,16 @@ function hungerPaid(g: Game, i: Investigator) {
 	if (n) i.used.push('hunger@round')
 	return n
 }
-/** Actions a move costs on top of the first by leaving where you are (Unvisited Isle: 1). */
+/** Actions a move costs on top of the first by leaving where you are (Unvisited Isle: 1; an Arcane Lock there or ahead: 1). */
 function leaveCost(g: Game, i: Investigator, to: string) {
 	const l = loc(g, i.loc)
-	return l && l.id !== to && RIVER.isles.includes(l.code) ? 1 : 0
+	if (!l || l.id === to) return 0
+	return (RIVER.isles.includes(l.code) ? 1 : 0) + locksAt(g, l.id).length + locksAt(g, to).length
 }
 /** Actions a move costs on top of the first (9 and up: you cannot go there). */
 export function cobMoveCost(g: Game, i: Investigator, to: string) {
 	if (g.horizon && !horizonOpen(g, i, to)) return 99
+	if (g.money && !moneyOpen(g, i, to)) return 99
 	return hungry(g, i) + leaveCost(g, i, to)
 }
 
@@ -20615,7 +20646,7 @@ function foeToward(g: Game, e: Enemy, goals: string[]) {
 	if (!e.loc) return
 	const steps = foeSteps(g, e.loc, goals)
 	if (!steps.length) return
-	if (steps.length === 1 || !isJulia(e)) return foeTo(g, e, steps[0])
+	if (steps.length === 1 || !(isJulia(e) || isJuliaBack(e) || isHoward(e))) return foeTo(g, e, steps[0])
 	cobPick(g, leader(g)?.idx ?? 0, `Which way does ${nameOf(e.code)} go?`, steps.map((id) => cobLoc(loc(g, id)!)), 'cobFoeTo', e.uid)
 }
 const civilianLocs = (g: Game, but?: Enemy) => [...new Set(g.enemies.filter((e) => e !== but && isCivilian(e.code) && e.loc).map((e) => e.loc!))]
@@ -20665,22 +20696,26 @@ function cobElusive(g: Game, e: Enemy) {
 	e.engaged = null
 	e.exhausted = true
 	if (!pool.length) return
-	if (isJulia(e)) return cobPick(g, leader(g)?.idx ?? 0, `${nameOf(e.code)} slips away: to where?`, pool.map((id) => cobLoc(loc(g, id)!)), 'cobFoeTo', e.uid)
+	if (isJulia(e) || g.money) return cobPick(g, leader(g)?.idx ?? 0, `${nameOf(e.code)} slips away: to where?`, pool.map((id) => cobLoc(loc(g, id)!)), 'cobFoeTo', e.uid)
 	foeTo(g, e, pool[pick(pool.length, rng(g))], 'slips away to')
 }
 /** An enemy is defeated, by an investigator or by a predator. */
-function cobDefeated(g: Game, e: Enemy) {
+function cobDefeated(g: Game, e: Enemy, predator = false) {
 	const c = g.cob!
+	const steps: Step[] = []
 	g.enemies = g.enemies.filter((x) => x !== e)
 	for (const a of c.attached.filter((a) => a.enemy === e.uid)) {
 		c.attached = c.attached.filter((x) => x !== a)
-		g.encDiscard.push(a.code)
+		// Sanguine Rebirth, Forced: a Spawn of Zburamoarte in their place; the card is out of the game
+		if (a.code === MONEY.rebirth) steps.push({ k: 'moneyReborn', loc: e.loc })
+		else g.encDiscard.push(a.code)
 	}
-	if (PCARDS[e.code]) g.invs[e.owner ?? 0].discard.push({ uid: e.uid, code: e.code })
+	if (g.money && moneyDefeated(g, e, predator, steps)) {
+		// seen to
+	} else if (PCARDS[e.code]) g.invs[e.owner ?? 0].discard.push({ uid: e.uid, code: e.code })
 	else if (ENC[e.code]?.victory != null) g.victory.push(e.code)
 	else g.encDiscard.push(e.code)
 	if (isCivilian(e.code)) c.lost++
-	const steps: Step[] = []
 	if (/\bDoomed\b/.test(card(e.code).text ?? '')) steps.push({ k: 'cobDoomed', name: nameOf(e.code) })
 	if (isJulia(e)) steps.push({ k: 'riverAct' })
 	if (isBeast(e)) steps.push({ k: 'horizonSlain' })
@@ -20689,7 +20724,12 @@ function cobDefeated(g: Game, e: Enemy) {
 function cobTestDone(g: Game, t: SkillTest): Step[] {
 	const out: Step[] = []
 	const i = g.invs[t.inv]
+	const at = g.money && loc(g, i.loc)
+	// Blood Money, Study, Forced: after you fail an investigation there, draw an encounter card
+	if (at && t.kind === 'investigate' && !t.success && at.code === MONEY.study) out.push({ k: 'mythosDraw', inv: i.idx })
 	if (t.kind !== 'fight' && t.kind !== 'evade') return out
+	// Dining Hall: after you evade an enemy there by 2 or more, you may deal it 1 damage
+	if (at && at.revealed && at.code === MONEY.dining && t.kind === 'evade' && t.success && (t.by ?? 0) >= 2) out.push({ k: 'moneyTrip', inv: i.idx, enemy: t.target })
 	const e = typeof t.target === 'number' ? enemy(g, t.target) : undefined
 	const text = e ? (card(e.code).text ?? '') : ''
 	if (e && t.kind === 'fight' && !t.success && !e.exhausted && /\bRetaliate\b/.test(text)) {
@@ -20741,6 +20781,7 @@ function cobParleyOptions(g: Game, i: Investigator): { code: string; label: stri
 	const cost = 1 + hungry(g, i)
 	return g.enemies.flatMap((e) => {
 		if (!e.loc || e.loc !== i.loc) return []
+		if (g.money) return moneyParleyOptions(g, i, e)
 		const p = COB_PARLEY[e.code]
 		if (!p) return []
 		if (e.code === PLANT.javier && g.cob!.used.includes('keys')) return []
@@ -20760,6 +20801,7 @@ function cobParley(g: Game, i: Investigator, code: string): boolean | void {
 	const opt = cobParleyOptions(g, i).find((o) => o.code === code)
 	const e = enemy(g, Number(code.slice(1)))
 	if (!opt?.ok || !e) return false
+	if (g.money) return void moneyParley(g, i, e)
 	const p = COB_PARLEY[e.code]
 	g.prompt = null
 	spendAction(g, i, 1 + hungerPaid(g, i))
@@ -20773,13 +20815,15 @@ function cobDiscovered(g: Game, i: Investigator, l: Location) {
 		if (l.code === RIVER.main[1]) steps.push({ k: 'riverMainAsk', inv: i.idx })
 	}
 	if (g.horizon) steps.push(...horizonDiscovered(g, i, l))
+	// Blood Money, Kitchen, Forced: after its last clue is discovered, 1 direct horror to everyone there
+	if (g.money && l.code === MONEY.kitchen && l.clues === 0) for (const x of active(g).filter((x) => x.loc === l.id)) steps.push({ k: 'damage', inv: x.idx, dmg: 0, hor: 1, direct: true, src: 'Kitchen' })
 	// Detective Reynolds: after you discover clues, exhaust him and draw an encounter card for one more
 	if (i.play.some((c) => c.code === COBC.reynolds && !c.exhausted)) steps.push({ k: 'cobReynoldsAsk', inv: i.idx })
 	now(g, ...steps)
 }
 /** Discover 1 clue at a location, wherever the investigator stands. */
 function clueFrom(g: Game, i: Investigator, l: Location) {
-	if (!l.clues) return
+	if (!l.clues || officeAsk(g, i, l, 1)) return
 	l.clues--
 	i.clues++
 	say(g, `${i.name} discovers 1 clue at ${nameOf(l.code)}.`)
@@ -20932,6 +20976,23 @@ function cobTreachery(g: Game, i: Investigator, code: string, surge: () => void)
 			}
 			i.threat.push(threatCard(g, code, i.idx))
 			return true
+		case MONEY.lock: {
+			// Limit 1 per location
+			if (!i.loc || locksAt(g, i.loc).length) g.encDiscard.push(code)
+			else {
+				g.cob!.attached.push({ uid: g.uid++, code, loc: i.loc })
+				say(g, `Arcane Lock seals ${cobSpot(loc(g, i.loc)!)}: 1 more action to enter or leave.`)
+			}
+			return true
+		}
+		case MONEY.rebirth: {
+			const at = foesNear(g, i.loc, (e) => hasTrait(e.code, 'cultist'))
+			const deck = [...new Set(g.encDeck.filter((x) => hasTrait(x, 'cultist')))]
+			if (at.length) cobPick(g, leader(g).idx, 'Sanguine Rebirth: attach it to the nearest Cultist', at.map(cobFoe), 'moneyRebirth')
+			else if (deck.length) cobPick(g, i.idx, 'Sanguine Rebirth: draw which Cultist from the encounter deck?', deck.map((x) => ({ id: x, label: nameOf(x), code: x })), 'moneyRebirthDraw')
+			else g.encDiscard.push(code)
+			return true
+		}
 		case RIVER.daylight:
 			if (g.agenda.stage === 1 || g.agenda.stage === 3) {
 				g.encDiscard.push(code)
@@ -21003,7 +21064,7 @@ function cobStep(g: Game, s: Step) {
 			cobFed(g, by)
 			if (chosen.damage < enemyHp(g, chosen)) return
 			say(g, `${nameOf(chosen.code)} is defeated!`)
-			return cobDefeated(g, chosen)
+			return cobDefeated(g, chosen, true)
 		}
 		case 'cobAttacked': {
 			if (!e) return
@@ -21168,6 +21229,29 @@ function cobStep(g: Game, s: Step) {
 		case 'cobClueFrom': {
 			const l = loc(g, s.loc)
 			return l && !isOut(i!) ? clueFrom(g, i!, l) : undefined
+		}
+		// Charlie Kane: after he enters play, play another Ally from your hand for 2 less; without him the ally slots are 1 again
+		case 'cobCharlie': {
+			if (isOut(i!) || !i!.play.some((x) => x.code === COBC.charlie)) return
+			const at = i!.hand.filter((x) => PCARDS[x.code]?.type === 'asset' && hasTrait(x.code, 'ally') && Math.max(0, costOf(g, i!, x.code) - 2) <= i!.resources && playable(g, { ...i!, resources: 99, actions: 9 }, x).ok)
+			if (!at.length) return
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: 'Charlie Kane knows a guy: play another Ally for 2 less?', options: at.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)} (${Math.max(0, costOf(g, i!, x.code) - 2)})`, code: x.code })), then: 'cobCharlied', optional: true })
+		}
+		case 'cobCharlied': {
+			const x = i!.hand.find((x) => x.uid === Number(s.choice))
+			if (!x) return
+			i!.resources -= Math.max(0, costOf(g, i!, x.code) - 2)
+			return now(g, { k: 'playCard', inv: i!.idx, uid: x.uid, paid: true })
+		}
+		case 'cobCharlieGone': {
+			const mine = i!.play.filter((x) => slotsOf(x.code).includes('ally') && !PCARDS[x.code]?.permanent)
+			if (isOut(i!) || mine.length <= slotLimit(i!, 'ally')) return
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: 'Without Charlie Kane there are too many Allies: discard one', options: mine.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })), then: 'cobCharlieLost' })
+		}
+		case 'cobCharlieLost': {
+			const x = i!.play.find((x) => x.uid === Number(s.choice))
+			if (x) discardInPlay(g, i!, x)
+			return now(g, { k: 'cobCharlieGone', inv: i!.idx })
 		}
 		// Fang of Zburamoarte and Sanguine Song: 1 charge reveals two tokens
 		case 'cobCharge': {
@@ -22151,5 +22235,638 @@ function horizonStep(g: Game, s: Step) {
 			const to = connected(g, i!.loc!).filter((id) => horizonOpen(g, i!, id))
 			return cobPick(g, i!.idx, 'Secret Chamber: run to where?', to.map((id) => cobLoc(loc(g, id)!)), 'cobGo')
 		}
+	}
+}
+
+// ================================================================ Blood Money (Children of Blood, Scenario III)
+// Howard Wilkes's party. Act 1: talk to the guests (Codex A: tokens end up sealed on them, or on Priscilla Thomas) and talk
+// Priscilla out of her deal (Codex B). Act 2: 3 clues each open the Master Bedroom. Act 3: Howard Wilkes, hungry; get the
+// guests out by the Foyer. Steps `money*`.
+export const MONEY = {
+	scenario: '13068',
+	agendas: { one: '13069', alive: '13070', defeated: '13071', three: '13072' },
+	acts: ['13073', '13074', '13075'],
+	foyer: '13076', night: '13076b', dining: '13077', study: '13078', bedroom: '13079', kitchen: '13080', office: '13081', balcony: '13082',
+	priscilla: '13083',
+	howard: { easy: '13084', standard: '13085', hard: '13086' },
+	julia: { easy: '13087', standard: '13088', hard: '13089' },
+	guest: '13090', rebirth: '13092', lock: '12157', spawn: '13097',
+	children: ['13091', '13103'],
+}
+const MONEY_SETS = ['blood_money', 'agents_of_zburamoarte', 'blood_blight', 'bloodthirst', 'children_of_blood', 'hunted', 'sanguine_secrets', 'arcane_lock']
+export const isMoney = (g: Game) => g.scenario === 'blood_money'
+export const isHoward = (e: { code: string }) => e.code >= '13084' && e.code <= '13086'
+/** Julia Stern again: no snares this time. */
+export const isJuliaBack = (e: { code: string }) => e.code >= '13087' && e.code <= '13089'
+const partyAt = (g: Game, code: string) => g.locs.find((l) => l.code === code)
+/** Columns and rows: the guide's two rows, with the rooms that come later above them. */
+export const MONEY_AT: Record<string, [number, number]> = { [MONEY.office]: [0, 1], [MONEY.study]: [1.1, 1], [MONEY.dining]: [2.9, 1], [MONEY.kitchen]: [4, 1], [MONEY.foyer]: [2, 2], [MONEY.bedroom]: [2, 0], [MONEY.balcony]: [3.3, 0] }
+/** The symbols printed on the cards. */
+export const MONEY_LINKS: [string, string][] = [
+	[MONEY.foyer, MONEY.dining], [MONEY.foyer, MONEY.study],
+	[MONEY.dining, MONEY.study], [MONEY.dining, MONEY.bedroom], [MONEY.dining, MONEY.kitchen],
+	[MONEY.study, MONEY.bedroom], [MONEY.study, MONEY.office],
+	[MONEY.bedroom, MONEY.balcony],
+]
+/** Which room it is, whichever side of the Foyer is up. */
+const roomOf = (code: string) => (code === MONEY.night ? MONEY.foyer : code)
+function moneyConnected(g: Game, l: Location): string[] {
+	const a = roomOf(l.code)
+	return g.locs.filter((o) => MONEY_LINKS.some(([x, y]) => (x === a && y === roomOf(o.code)) || (y === a && x === roomOf(o.code)))).map((o) => o.id)
+}
+const locksAt = (g: Game, id: string) => g.cob!.attached.filter((a) => a.code === MONEY.lock && a.loc === id)
+/** The Master Bedroom, unseen: 3 clues per investigator, from the investigators where you come from. */
+function moneyOpen(g: Game, i: Investigator, to: string): boolean {
+	const l = loc(g, to)
+	const from = loc(g, i.loc)
+	return !l || l.revealed || l.code !== MONEY.bedroom || (!!from && groupHas(g, from) >= 3 * players(g))
+}
+function moneyEnter(g: Game, i: Investigator, to: string): boolean {
+	const l = loc(g, to)
+	if (!moneyOpen(g, i, to)) {
+		say(g, `${i.name} cannot enter ${cobSpot(l!)} yet: it takes ${3 * players(g)} clues at the place they come from.`)
+		return false
+	}
+	if (l && !l.revealed && l.code === MONEY.bedroom) {
+		groupPay(g, i, loc(g, i.loc)!, 3 * players(g))
+		say(g, `${3 * players(g)} clues spent to get into the Master Bedroom.`)
+	}
+	if (l?.code === MONEY.bedroom && g.act.stage === 2) now(g, { k: 'moneyAct' })
+	return true
+}
+
+function setupMoney(g: Game, s: Setup) {
+	g.cob = newCob(g, s)
+	// 1 cultist token joins the bag for the rest of the campaign
+	g.bag.push('cultist')
+	const level = hardMode(g) ? 'hard' : s.difficulty === 'easy' ? 'easy' : 'standard'
+	const n = players(g)
+	const flag = (f: string) => g.cob!.flags.includes(f)
+	g.money = { howard: MONEY.howard[level], julia: flag('killed_julia_stern') ? null : MONEY.julia[level], slain: flag('defeated_zburamoarte'), sealed: {}, horror: 0, beneath: [] }
+	for (const k of [MONEY.office, MONEY.study, MONEY.dining, MONEY.kitchen, MONEY.foyer]) addLoc(g, k, ...MONEY_AT[k])
+	const foyer = partyAt(g, MONEY.foyer)!
+	foyer.revealed = true
+	for (const i of g.invs) i.loc = foyer.id
+	const enc: string[] = []
+	for (const c of Object.values(ENC)) {
+		if (!['enemy', 'treachery'].includes(c.type) || !(MONEY_SETS.includes(c.set) || (c.set === 'afflicted' && n >= 3))) continue
+		if (isHoward(c) || isJuliaBack(c) || c.code === MONEY.priscilla || c.code === COBC.rituals) continue
+		const out = c.set === 'sanguine_secrets' || c.code === MONEY.rebirth || c.code === MONEY.spawn || MONEY.children.includes(c.code)
+		// Suspicious Guests: 3 begin in play or out of the game, 3 are in the deck
+		for (let k = 0; k < (c.code === MONEY.guest ? c.qty - 3 : c.qty); k++) (out ? g.setAside : enc).push(c.code)
+	}
+	g.encDeck = shuffle(enc, rng(g))
+	const stand = (code: string, at: string) => g.enemies.push({ uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: partyAt(g, at)!.id, keys: [] })
+	stand(MONEY.priscilla, MONEY.dining)
+	for (const at of [MONEY.study, MONEY.office, MONEY.dining].slice(0, n)) stand(MONEY.guest, at)
+	for (const i of g.invs) drawOpening(g, i)
+	say(g, 'Blood Money. The band is good, the champagne is cold, and nobody has seen the host.')
+	g.steps = []
+	g.invs.forEach((i) => later(g, { k: 'mulligan', inv: i.idx }))
+	later(g, { k: 'phase', p: 'investigation' })
+}
+
+function moneyToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: number; note: string; auto?: boolean; again?: boolean } | null {
+	const n = bloodOn(g, i)
+	if (tok === 'skull') return { v: -(n + (hard ? 2 : 1)), note: `${n || 'No'} blood token${n === 1 ? '' : 's'} sealed on you (${hard ? 2 : 1} more).` }
+	if (tok === 'cultist') return { v: hard ? -3 : -2, note: `If ${hard ? 'this is' : 'you fail'} an attack or evasion against a Monster, 1 blood token goes into the chaos bag.` }
+	if (tok === 'tablet') return { v: hard ? -4 : -3, note: 'If you fail and a blood token is sealed on you, place 1 of your clues on your location.' }
+	if (tok === 'elder_thing') return { v: hard ? -5 : -4, note: 'If you fail, the nearest exhausted Monster readies.' }
+	return null
+}
+function moneyTokenAfter(g: Game, tok: string, t: SkillTest, hard: boolean, i: Investigator): Step[] {
+	const e = typeof t.target === 'number' ? enemy(g, t.target) : undefined
+	if (tok === 'cultist' && (hard || !t.success) && (t.kind === 'fight' || t.kind === 'evade') && e && isMonster(e.code)) return [{ k: 'moneyTaint' }]
+	if (tok === 'tablet' && !t.success && bloodOn(g, i)) return [{ k: 'cobDropClue', inv: i.idx }]
+	if (tok === 'elder_thing' && !t.success) return [{ k: 'moneyStir', inv: i.idx }]
+	return []
+}
+
+// ---------------------------------------------------------------- the rooms
+/** "Place clues on each revealed location without Victory X, up to its clue threshold." */
+const topUp = (g: Game) => g.locs.filter((l) => l.revealed && ENC[l.code]?.victory == null && l.clues < clueValue(g, l.code))
+function partyClues(g: Game, n: number) {
+	for (const l of topUp(g)) {
+		l.clues = Math.min(clueValue(g, l.code), l.clues + n)
+		say(g, `${nameOf(l.code)} now has ${l.clues} clue${l.clues > 1 ? 's' : ''}.`)
+	}
+}
+function moneyLocAbilities(g: Game, i: Investigator, l: Location): ReturnType<typeof locAbilities> {
+	const out: ReturnType<typeof locAbilities> = []
+	const here = g.enemies.filter((e) => e.loc === l.id)
+	const guests = here.filter((e) => isCivilian(e.code))
+	if (l.code === MONEY.foyer && topUp(g).length) out.push({ what: 'mingle', label: 'Mingle: place 1 clue on each revealed location without Victory, up to its clue value', action: true, code: l.code })
+	if (l.code === MONEY.night && guests.length) out.push({ what: 'hide', label: 'Get a Civilian out: place them beneath the scenario reference card', action: true, code: l.code })
+	if (g.act.stage === 3 && guests.length) out.push({ what: 'usher', label: `Parley: lead every Civilian here to a connecting location (test Willpower or Intellect (4), or spend ${players(g)} clue${players(g) > 1 ? 's' : ''})`, action: true, cost: 1 + hungry(g, i), code: MONEY.acts[2] })
+	if (l.code === MONEY.balcony && l.revealed && here.some((e) => hasTrait(e.code, 'humanoid'))) out.push({ what: 'shove', label: 'Over the railing: test Intellect (3), then Agility (4), then Combat (5) to defeat a Humanoid here', action: true, code: l.code })
+	if (locksAt(g, l.id).length) out.push({ what: 'unlock', label: 'Break the Arcane Lock: test Willpower or Intellect (4)', action: true, code: MONEY.lock })
+	if (roomOf(l.code) === MONEY.foyer) out.push({ what: 'resign', label: `Resign: ${l.code === MONEY.night ? 'escape with your life' : 'you never were a party person'}`, action: true, code: l.code })
+	return out
+}
+const wiPick = (g: Game, i: Investigator, diff: number): Option[] => (['w', 'i'] as Skill[]).map((s) => ({ id: s, label: `Test ${SKILL_NAME[s]} (${skillValue(g, i, s)} vs ${diff})` }))
+function moneyLocAbility(g: Game, i: Investigator, l: Location, what: string) {
+	if (isOut(i)) return
+	const here = g.enemies.filter((e) => e.loc === l.id)
+	switch (what) {
+		case 'mingle':
+			return partyClues(g, 1)
+		case 'hide':
+			return cobPick(g, i.idx, 'Foyer: who gets out?', here.filter((e) => isCivilian(e.code)).map(cobFoe), 'moneyHide')
+		case 'usher': {
+			hungerPaid(g, i)
+			const pay = i.clues >= players(g) ? [{ id: 'clues', label: `Spend ${players(g)} clue${players(g) > 1 ? 's' : ''}: you succeed` }] : []
+			return cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Bloodbath: lead the guests away from here', options: [...pay, ...wiPick(g, i, 4)], then: 'moneyUsher', data: l.id })
+		}
+		case 'shove':
+			return cobPick(g, i.idx, 'Balcony: who goes over the railing?', here.filter((e) => hasTrait(e.code, 'humanoid')).map(cobFoe), 'moneyShove')
+		case 'unlock':
+			return cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Break the Arcane Lock', options: wiPick(g, i, 4), then: 'moneyUnlock', data: l.id })
+		case 'resign': {
+			i.resigned = true
+			l.clues += i.clues
+			i.clues = 0
+			for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
+			cobGone(g, i)
+			if (i.idx === g.lead && active(g).length) g.lead = active(g)[0].idx
+			say(g, `${i.name} leaves the party (resigned).`)
+			if (active(g).length) return now(g, { k: 'endTurn', inv: i.idx })
+			g.steps = []
+			return later(g, { k: 'end', res: moneyOut(g) })
+		}
+	}
+}
+/** Nobody is left at the party. */
+const moneyOut = (g: Game) => (g.invs.some((i) => i.resigned) ? (g.act.stage >= 3 ? 'R2' : 'no_resolution') : 'investigator_defeat')
+/** Office: when you would discover clues here, take twice that many resources instead (group limit once per game). */
+function officeAsk(g: Game, i: Investigator, l: Location, n: number): boolean {
+	const k = Math.min(n, l.clues)
+	if (!g.money || l.code !== MONEY.office || !k || g.cob!.used.includes('office@game')) return false
+	cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Office: discover the clues, or pocket the money instead?', text: 'The money can only be taken once per game.', options: [{ id: 'clues', label: `Discover ${k} clue${k > 1 ? 's' : ''}` }, { id: 'money', label: `Gain ${2 * k} resources instead` }], then: 'moneyOffice', data: { loc: l.id, n: k } })
+	return true
+}
+/** Master Bedroom: the first treachery drawn there each mythos phase gains surge. A card surges only once. */
+function moneySurge(g: Game, i: Investigator, surge: () => void): () => void {
+	let done = false
+	const once = () => {
+		if (done) return
+		done = true
+		surge()
+	}
+	const l = loc(g, i.loc)
+	if (g.phase === 'mythos' && l?.revealed && l.code === MONEY.bedroom && !g.cob!.used.includes('bedroom@round')) {
+		g.cob!.used.push('bedroom@round')
+		once()
+	}
+	return once
+}
+
+// ---------------------------------------------------------------- the guests
+const GUEST_SYMBOLS = ['skull', 'cultist', 'tablet', 'elder_thing', 'blood', 'auto_fail', 'elder_sign']
+/** An enemy leaves play: the tokens sealed on it go back into the bag. */
+function unseal(g: Game, uid: number): number {
+	const m = g.money!
+	const t = m.sealed[uid] ?? []
+	g.bag.push(...t)
+	delete m.sealed[uid]
+	return t.length
+}
+function sealOn(g: Game, e: Enemy, tok: string) {
+	take(g.bag, tok)
+	const m = g.money!
+	m.sealed[e.uid] = [...(m.sealed[e.uid] ?? []), tok]
+	say(g, `The ${tok.replace('_', ' ')} token is sealed on ${nameOf(e.code)}.`)
+}
+const priscilla = (g: Game) => g.enemies.find((e) => e.code === MONEY.priscilla)
+const slipAway = (e: Enemy) => ((e.exhausted = true), (e.engaged = null))
+const party = (id: string) => GUIDE.blood_money.story[id]?.text ?? ''
+function moneyParleyOptions(g: Game, i: Investigator, e: Enemy): { code: string; label: string; ok: boolean; why?: string }[] {
+	if (e.code === MONEY.guest && g.act.stage === 1 && !e.exhausted) {
+		const ok = i.clues >= 1 || i.resources >= 2
+		return [{ code: `e${e.uid}`, label: 'Parley (free): spend 1 clue or 2 resources, and talk (codex A)', ok, why: ok ? '' : 'Not enough clues or resources' }]
+	}
+	if (e.code !== MONEY.priscilla) return []
+	const cost = 1 + hungry(g, i)
+	const n = players(g)
+	const why = i.actions < cost ? 'Not enough actions' : i.clues < n ? 'Not enough clues' : ''
+	return [{ code: `e${e.uid}`, label: `${'➤'.repeat(cost)} Parley: spend ${n} of your clues (codex B) — ${g.money!.horror} of 4 doubts`, ok: !why, why }]
+}
+function moneyParley(g: Game, i: Investigator, e: Enemy) {
+	g.prompt = null
+	if (e.code === MONEY.guest) {
+		const pay = [...(i.clues ? [{ id: 'clue', label: 'Spend 1 clue' }] : []), ...(i.resources >= 2 ? [{ id: 'money', label: 'Spend 2 resources' }] : [])]
+		if (pay.length === 1) return later(g, { k: 'moneyChat', inv: i.idx, choice: pay[0].id, data: e.uid })
+		return later(g, { k: 'cobAsk', p: { kind: 'choose', inv: i.idx, title: 'Chat up the guest', options: pay, then: 'moneyChat', data: e.uid } })
+	}
+	spendAction(g, i, 1 + hungerPaid(g, i))
+	i.clues -= players(g)
+	later(g, { k: 'moneyDeal', inv: i.idx, enemy: e.uid })
+}
+/** Codex A: reveal tokens until one with a symbol no enemy has sealed on it. */
+function chat(g: Game, i: Investigator, e: Enemy) {
+	const m = g.money!
+	const taken = new Set(Object.values(m.sealed).flat())
+	const tok = shuffle([...g.bag], rng(g)).find((t) => GUEST_SYMBOLS.includes(t) && !taken.has(t))
+	if (!tok) return say(g, 'The chaos bag holds no symbol that isn’t already sealed on an enemy: nothing happens.')
+	const effects = [party(`codex_${tok}_effect`), party(`codex_${tok}_effect_2`)].filter(Boolean).join('\n')
+	say(g, `${i.name} talks to a guest: ${tok.replace('_', ' ')}.`)
+	notice(g, { kind: 'notice', style: 'card', title: `Party Guest: ${tok.replace('_', ' ')}`, code: e.code, text: `${party(`codex_${tok}_story`)}\n\n${effects}` })
+	const her = priscilla(g)
+	switch (tok) {
+		case 'skull':
+		case 'blood':
+			slipAway(e)
+			return sealOn(g, her ?? e, tok)
+		case 'tablet':
+			slipAway(e)
+			sealOn(g, e, tok)
+			return now(g, { k: 'draw', inv: i.idx, n: 1 })
+		case 'elder_thing':
+			slipAway(e)
+			sealOn(g, e, tok)
+			return now(g, { k: 'moneyAway', inv: i.idx })
+		case 'elder_sign': {
+			slipAway(e)
+			i.clues++
+			say(g, `${i.name} gains 1 clue.`)
+			const r = active(g).find((x) => x.play.some((c) => c.code === COBC.reynolds))
+			if (r) (r.clues++, say(g, `Detective Reynolds has heard the same: ${r.name} gains 1 clue.`))
+			return
+		}
+		case 'auto_fail':
+			return now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true }, { k: 'moneyStagger', enemy: e.uid })
+		case 'cultist': {
+			g.enemies = g.enemies.filter((x) => x !== e)
+			unseal(g, e.uid)
+			dropAttached(g, e)
+			g.encDiscard.push(e.code)
+			const code = shuffle(g.setAside.filter((c) => hasTrait(c, 'cultist')), rng(g))[0]
+			if (!code) return her ? sealOn(g, her, tok) : undefined
+			take(g.setAside, code)
+			const x: Enemy = { uid: g.uid++, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [] }
+			g.enemies.push(x)
+			sealOn(g, her ?? x, tok)
+			if (code === COBC.cultist) now(g, { k: 'cobCultist', enemy: x.uid })
+			return engage(g, x, i)
+		}
+	}
+}
+function dropAttached(g: Game, e: Enemy) {
+	for (const a of g.cob!.attached.filter((a) => a.enemy === e.uid)) g.encDiscard.push(a.code)
+	g.cob!.attached = g.cob!.attached.filter((a) => a.enemy !== e.uid)
+}
+
+// ---------------------------------------------------------------- acts, agendas, the end
+/** Damage to an enemy that no investigator deals. */
+function moneyHurt(g: Game, e: Enemy, n: number, by: string) {
+	e.damage += n
+	say(g, `${by} deals ${n} damage to ${nameOf(e.code)}.`)
+	strengthGone(g, e)
+	if (e.damage < enemyHp(g, e)) return isHoward(e) ? now(g, { k: 'moneyWrath', enemy: e.uid }) : undefined
+	say(g, `${nameOf(e.code)} is defeated!`)
+	cobDefeated(g, e)
+}
+/** Where a defeated enemy goes at the party (true: seen to). Agendas 1 and 2 give Allies, Civilians and Cultists Victory 0. */
+function moneyDefeated(g: Game, e: Enemy, predator: boolean, steps: Step[]): boolean {
+	unseal(g, e.uid)
+	if (isHoward(e)) steps.push({ k: 'moneyWon' })
+	if (e.code === MONEY.priscilla) return true
+	if (!isCivilian(e.code) && !hasTrait(e.code, 'cultist')) return false
+	if (g.agenda.stage <= 2) {
+		g.victory.push(e.code)
+		return true
+	}
+	if (!predator) return false
+	say(g, `${nameOf(e.code)} is removed from the game. Something else gets up.`)
+	steps.push({ k: 'moneyRise', loc: e.loc })
+	return true
+}
+function moneyAct(g: Game) {
+	const a = actCard(g)
+	say(g, `The act advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'act', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	if (g.act.stage === 1) {
+		g.act.stage = 2
+		addLoc(g, MONEY.bedroom, ...MONEY_AT[MONEY.bedroom])
+		if (!hardMode(g)) addLoc(g, MONEY.balcony, ...MONEY_AT[MONEY.balcony])
+		partyClues(g, players(g))
+		const into = (c: string) => hasTrait(c, 'cultist') || c === MONEY.rebirth
+		g.encDeck = shuffle([...g.encDeck, ...g.setAside.filter(into)], rng(g))
+		g.setAside = g.setAside.filter((c) => !into(c))
+		for (const uid of Object.keys(g.money!.sealed)) unseal(g, Number(uid))
+		return
+	}
+	if (g.act.stage !== 2) return
+	g.act.stage = 3
+	const m = g.money!
+	const l = partyAt(g, MONEY.bedroom)!
+	notice(g, { kind: 'notice', style: 'card', title: nameOf(m.howard), code: m.howard, text: card(m.howard).text })
+	const steps: Step[] = [{ k: 'moneyParty' }]
+	const e = cobSpawn(g, m.howard, l.id, m.slain)
+	if (m.slain) say(g, 'His god is dead, and it shows: Howard Wilkes is exhausted.')
+	else steps.unshift(...active(g).filter((i) => i.loc === l.id).map((i) => ({ k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })))
+	// (after whatever engaging him sets off)
+	const at = g.steps.findIndex((s) => s.k === 'afterEngage' && s.enemy === e.uid)
+	g.steps.splice(at + 1, 0, ...steps)
+}
+function moneyAgenda(g: Game) {
+	const a = agendaCard(g)
+	clearDoom(g)
+	say(g, `The agenda advances: ${a.backName}.`)
+	notice(g, { kind: 'notice', style: 'agenda', title: a.backName ?? a.name, code: a.code, back: true, text: a.back })
+	const m = g.money!
+	if (g.agenda.stage === 1) {
+		g.agenda.stage = 2
+		const who = m.julia ?? (g.setAside.includes(MONEY.spawn) ? MONEY.spawn : null)
+		if (!m.julia) take(g.setAside, MONEY.spawn)
+		const victim: Step = { k: 'moneyVictim' }
+		now(g, victim, ...(hardMode(g) ? [victim] : []), { k: 'moneyCrowd', left: players(g), been: [] })
+		if (!who) return
+		notice(g, { kind: 'notice', style: 'card', title: nameOf(who), code: who, text: card(who).text })
+		return void cobSpawn(g, who, partyAt(g, MONEY.dining)!.id)
+	}
+	if (g.agenda.stage === 2) {
+		g.agenda.stage = 3
+		const most = Math.max(...g.locs.map((l) => active(g).filter((i) => i.loc === l.id).length))
+		return cobPick(g, leader(g).idx, 'Violent Rebirth: they rise where most of you are', g.locs.filter((l) => active(g).filter((i) => i.loc === l.id).length === most).map(cobLoc), 'moneyFrenzy', a.code === MONEY.agendas.alive)
+	}
+	for (const i of active(g)) {
+		i.defeated = true
+		say(g, `${i.name} is defeated.`)
+		cobGone(g, i)
+	}
+	g.steps = []
+	later(g, { k: 'end', res: moneyOut(g) })
+}
+function moneyEnding(g: Game, res: string) {
+	const lost = g.invs.filter((i) => i.defeated)
+	const out = g.invs.filter((i) => !i.defeated)
+	const win = res === 'R1' || res === 'R2'
+	if (win || res === 'no_resolution') for (const i of out) if (res !== 'R1') (i.physical++, i.mental++)
+	const blight = out.filter((i) => cobEnded(g, i) >= 2)
+	const marked = win && (blight.length > 0 || out.some((i) => (i.start ?? []).includes(BLOOD_BLIGHT)))
+	return cobOver(g, res, {
+		chain: [...(lost.length && res !== 'investigator_defeat' ? ['investigator_defeat'] : []), res],
+		log: [
+			...(res === 'R1' ? ['The investigators stopped the Children of Blood.', '#stopped_the_children_of_blood'] : ['The investigators failed to stop the Children of Blood.', '#failed_to_stop_the_children_of_blood']),
+			...(g.money!.beneath.length && win ? [`Guests who got out: ${g.money!.beneath.length}.`] : []),
+			...lost.flatMap((i) => [`${i.name} was killed.`, `#killed:${i.code}`]),
+			...(marked ? ['The investigators earned Chosen of Zburamoarte.', '#earned_chosen_of_zburamoarte'] : []),
+			...(win ? ['The investigators won the campaign.', '#won_the_campaign'] : ['The investigators lost the campaign.', '#lost_the_campaign']),
+		],
+		blight, blood: 0, bonusXp: win ? g.money!.beneath.length : 0,
+	})
+}
+function moneyStep(g: Game, s: Step) {
+	const m = g.money!
+	const c = g.cob!
+	const i = s.inv != null ? g.invs[s.inv] : undefined
+	const e = s.enemy != null ? enemy(g, s.enemy) : undefined
+	const chosen = s.choice != null ? enemy(g, Number(s.choice)) : undefined
+	const search = (code: string) => {
+		take(g.encDeck.includes(code) ? g.encDeck : g.encDiscard, code)
+		g.encDeck = shuffle(g.encDeck, rng(g))
+	}
+	switch (s.k) {
+		// ------------------------------ the guests
+		case 'moneyChat': {
+			const x = enemy(g, s.data)
+			if (!x || !i || isOut(i)) return
+			if (s.choice === 'clue') i.clues--
+			else i.resources -= 2
+			return chat(g, i, x)
+		}
+		case 'moneyStagger': {
+			if (!e?.loc) return
+			e.engaged = null
+			const all = foeConnected(g, e.loc)
+			const quiet = all.filter((id) => !active(g).some((x) => x.loc === id))
+			return cobPick(g, leader(g)?.idx ?? 0, 'The guest staggers off: to where?', (quiet.length ? quiet : all).map((id) => cobLoc(loc(g, id)!)), 'cobFoeTo', e.uid)
+		}
+		case 'moneyAway': {
+			const to = isOut(i!) ? [] : connected(g, i!.loc!).filter((id) => cobMoveCost(g, i!, id) < 9 && leaveCost(g, i!, id) <= i!.actions)
+			if (!to.length) return
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: 'Make a swift exit: move to a connecting location?', options: to.map((id) => cobLoc(loc(g, id)!)), then: 'moneyAwayTo', optional: true })
+		}
+		case 'moneyAwayTo':
+			if (s.choice === 'skip') return
+			i!.actions -= leaveCost(g, i!, s.choice)
+			return moveTo(g, i!, s.choice)
+		case 'moneyDeal': {
+			if (!e || !i || isOut(i)) return
+			const n = unseal(g, e.uid)
+			const first = !c.used.includes('met')
+			if (first) c.used.push('met')
+			m.horror += n
+			notice(g, { kind: 'notice', style: 'card', title: 'Priscilla Thomas', code: e.code, text: [...(first ? [party('codex_b_1')] : []), party('codex_b_2')].join('\n\n') })
+			if (n) say(g, `What the guests let slip gives Priscilla ${n} doubt${n > 1 ? 's' : ''} (${m.horror} of 4).`)
+			const here = active(g).filter((x) => x.loc === i.loc)
+			return cobAsk(g, { kind: 'choose', inv: i.idx, title: `Convince Priscilla Thomas (${m.horror} of 4): who tests, and how?`, options: here.flatMap((x) => (['w', 'i'] as Skill[]).map((k) => ({ id: `${x.idx}:${k}`, label: `${x.name}: ${SKILL_NAME[k]} (${skillValue(g, x, k)} vs 3)`, code: x.code }))), then: 'moneyConvince', data: e.uid })
+		}
+		case 'moneyConvince': {
+			const [who, k] = (s.choice as string).split(':')
+			return now(g, testStep(g, g.invs[Number(who)], k as Skill, 3, 'other', 'Convince Priscilla Thomas', { parley: true, onWin: [{ k: 'moneyDoubt' }] }), { k: 'moneyLeaves', enemy: s.data })
+		}
+		case 'moneyDoubt':
+			m.horror++
+			return say(g, `Priscilla Thomas is having second thoughts (${m.horror} of 4).`)
+		case 'moneyLeaves':
+			if (!e || m.horror < 4) return
+			g.enemies = g.enemies.filter((x) => x !== e)
+			unseal(g, e.uid)
+			dropAttached(g, e)
+			say(g, 'Priscilla Thomas leaves the party, and the deal with it.')
+			notice(g, { kind: 'notice', style: 'card', title: 'Priscilla Thomas', code: e.code, text: `${party('codex_b_3')}\n\n${party('codex_b_3_effect')}\n${party('codex_b_3_effect_2')}` })
+			return now(g, ...active(g).map((x) => ({ k: 'moneyThanks', inv: x.idx })))
+		case 'moneyThanks':
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: `${i!.name}: a moment to breathe`, options: [...(i!.horror ? [{ id: 'heal', label: `Heal ${Math.min(2, i!.horror)} horror` }] : []), { id: 'gain', label: 'Gain 3 resources' }], then: 'moneyThanked', optional: true })
+		case 'moneyThanked':
+			if (s.choice === 'heal') i!.horror = Math.max(0, i!.horror - 2)
+			if (s.choice === 'gain') i!.resources += 3
+			return
+		// ------------------------------ the rooms
+		case 'moneyHide':
+			if (!chosen) return
+			g.enemies = g.enemies.filter((x) => x !== chosen)
+			unseal(g, chosen.uid)
+			dropAttached(g, chosen)
+			m.beneath.push(chosen.code)
+			return say(g, `${nameOf(chosen.code)} gets out alive (${m.beneath.length} beneath the scenario reference card).`)
+		case 'moneyUsher':
+			if (s.choice === 'clues') {
+				i!.clues -= players(g)
+				return now(g, { k: 'moneyLead', inv: i!.idx, loc: s.data })
+			}
+			return now(g, testStep(g, i!, s.choice as Skill, 4, 'other', 'Lead the guests away', { parley: true, onWin: [{ k: 'moneyLead', inv: i!.idx, loc: s.data }] }))
+		case 'moneyLead':
+			return cobPick(g, i!.idx, 'Lead every Civilian here to where?', connected(g, s.loc).map((id) => cobLoc(loc(g, id)!)), 'moneyLed', s.loc)
+		case 'moneyLed':
+			for (const x of g.enemies.filter((x) => x.loc === s.data && isCivilian(x.code))) foeTo(g, x, s.choice, 'hurries to')
+			return
+		case 'moneyShove':
+			if (!chosen) return
+			return now(g, testStep(g, i!, 'i', 3, 'other', `Balcony: ${nameOf(chosen.code)}`, { onWin: [{ k: 'moneyShove2', inv: i!.idx, enemy: chosen.uid }] }))
+		case 'moneyShove2':
+			return e && now(g, testStep(g, i!, 'a', 4, 'other', `Balcony: ${nameOf(e.code)}`, { onWin: [{ k: 'moneyShove3', inv: i!.idx, enemy: e.uid }] }))
+		case 'moneyShove3':
+			return e && now(g, testStep(g, i!, 'c', 5, 'other', `Balcony: ${nameOf(e.code)}`, { onWin: [{ k: 'moneyFall', enemy: e.uid }] }))
+		case 'moneyFall':
+			if (!e) return
+			say(g, `${nameOf(e.code)} goes over the railing, four floors down. The Balcony is a Crime Scene now.`)
+			if (!c.used.includes('crime')) c.used.push('crime')
+			return cobDefeated(g, e)
+		case 'moneyUnlock':
+			return now(g, testStep(g, i!, s.choice as Skill, 4, 'other', 'Arcane Lock', { onWin: [{ k: 'moneyUnlocked', loc: s.data }] }))
+		case 'moneyUnlocked':
+			for (const a of locksAt(g, s.loc)) {
+				c.attached = c.attached.filter((x) => x !== a)
+				g.encDiscard.push(a.code)
+				say(g, 'The Arcane Lock breaks.')
+			}
+			return
+		case 'moneyOffice': {
+			const l = loc(g, s.data.loc)
+			if (!l) return
+			if (s.choice === 'money') {
+				c.used.push('office@game')
+				i!.resources += 2 * s.data.n
+				return say(g, `Office: ${i!.name} pockets ${2 * s.data.n} resources instead of the clues.`)
+			}
+			const k = Math.min(s.data.n, l.clues)
+			l.clues -= k
+			i!.clues += k
+			say(g, `${i!.name} discovers ${k} clue${k > 1 ? 's' : ''} at ${nameOf(l.code)}.`)
+			return cobDiscovered(g, i!, l)
+		}
+		case 'moneyTrip': {
+			const key = `dining:${i!.idx}@turn`
+			if (!e || isOut(i!) || c.used.includes(key)) return
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: `Dining Hall: deal 1 damage to ${nameOf(e.code)}?`, options: [{ id: 'yes', label: 'Deal 1 damage', code: e.code }], then: 'moneyTripped', data: e.uid, optional: true })
+		}
+		case 'moneyTripped': {
+			const x = enemy(g, s.data)
+			if (s.choice === 'skip' || !x) return
+			c.used.push(`dining:${i!.idx}@turn`)
+			return hitEnemy(g, i!, x.uid, 1)
+		}
+		// ------------------------------ chaos tokens and encounter cards
+		case 'moneyTaint':
+			return void addBlood(g, 1)
+		case 'moneyStir':
+			return cobPick(g, leader(g)?.idx ?? 0, 'The nearest exhausted Monster readies', foesNear(g, i!.loc, (x) => x.exhausted && isMonster(x.code)).map(cobFoe), 'moneyStirred')
+		case 'moneyStirred':
+			if (!chosen) return
+			chosen.exhausted = false
+			say(g, `${nameOf(chosen.code)} readies.`)
+			return engageAll(g)
+		case 'moneyRebirth':
+			if (!chosen) return
+			c.attached.push({ uid: g.uid++, code: MONEY.rebirth, enemy: chosen.uid })
+			return say(g, `Sanguine Rebirth is attached to ${nameOf(chosen.code)}.`)
+		case 'moneyRebirthDraw':
+			search(s.choice)
+			return now(g, { k: 'revealEnc', inv: i!.idx, code: s.choice }, { k: 'moneyRebirthOn', code: s.choice })
+		case 'moneyRebirthOn': {
+			const x = g.enemies.filter((x) => x.code === s.code).sort((a, b) => b.uid - a.uid)[0]
+			if (!x) return void g.encDiscard.push(MONEY.rebirth)
+			return now(g, { k: 'moneyRebirth', choice: String(x.uid) })
+		}
+		case 'moneyReborn':
+			if (!loc(g, s.loc) || !g.setAside.includes(MONEY.spawn)) return
+			take(g.setAside, MONEY.spawn)
+			return void cobSpawn(g, MONEY.spawn, s.loc, true)
+		// ------------------------------ acts and agendas
+		case 'moneyRoundEnds':
+			return !g.over && g.act.stage === 1 && !priscilla(g) ? moneyAct(g) : undefined
+		case 'moneyAct':
+			return g.act.stage === 2 ? moneyAct(g) : undefined
+		case 'moneyParty': {
+			// the rest of Howard's Arrival: clues, the Foyer's other side, and agenda 1 at once
+			partyClues(g, players(g))
+			const f = partyAt(g, MONEY.foyer)
+			if (f) f.code = MONEY.night
+			say(g, 'The screaming starts. Get the guests to the Foyer.')
+			return g.agenda.stage === 1 ? moneyAgenda(g) : undefined
+		}
+		case 'moneyVictim': {
+			const pool = [...g.encDeck, ...g.encDiscard]
+			const opts = [...new Set(pool.filter(isCivilian))].map((x) => ({ id: `c:${x}`, label: `${nameOf(x)} (from the encounter ${g.encDeck.includes(x) ? 'deck' : 'discard pile'})`, code: x }))
+			const there = g.enemies.filter((x) => isCivilian(x.code)).map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)} (${cobSpot(loc(g, x.loc)!)})`, code: x.code }))
+			return cobPick(g, leader(g).idx, 'The Host with the Most: which guest dies? (to the victory display)', [...opts, ...there], 'moneyVictimOf')
+		}
+		case 'moneyVictimOf': {
+			const id = s.choice as string
+			if (chosen) {
+				g.enemies = g.enemies.filter((x) => x !== chosen)
+				unseal(g, chosen.uid)
+				dropAttached(g, chosen)
+			} else search(id.slice(2))
+			g.victory.push(chosen ? chosen.code : id.slice(2))
+			c.lost++
+			return say(g, `${nameOf(g.victory[g.victory.length - 1])} is brought to the ground, and does not get up.`)
+		}
+		case 'moneyCrowd': {
+			const code = [...g.encDeck, ...g.encDiscard].find(isCivilian)
+			const free = g.locs.filter((l) => !s.been.includes(l.id))
+			const quiet = free.filter((l) => !active(g).some((x) => x.loc === l.id))
+			if (!s.left || !code || !free.length) return
+			return cobPick(g, leader(g).idx, `${nameOf(code)} spawns where? (${s.left} to go, each at a different location)`, (quiet.length ? quiet : free).map(cobLoc), 'moneyCrowdAt', { code, left: s.left, been: s.been })
+		}
+		case 'moneyCrowdAt':
+			search(s.data.code)
+			cobSpawn(g, s.data.code, s.choice)
+			return now(g, { k: 'moneyCrowd', left: s.data.left - 1, been: [...s.data.been, s.choice] })
+		case 'moneyFrenzy': {
+			const due = g.victory.filter((x) => ['ally', 'civilian', 'cultist'].some((t) => hasTrait(x, t))).length
+			const kids = g.setAside.filter((x) => MONEY.children.includes(x))
+			g.setAside = g.setAside.filter((x) => !MONEY.children.includes(x))
+			const up = kids.splice(0, due)
+			for (const x of up) cobSpawn(g, x, s.choice, true)
+			if (s.data && due > up.length) addBlood(g, due - up.length)
+			g.encDeck = shuffle([...g.encDeck, ...g.encDiscard, ...kids], rng(g))
+			g.encDiscard = []
+			return
+		}
+		case 'moneyRise': {
+			const at = [...new Set([...g.encDeck, ...g.encDiscard].filter((x) => ENC[x]?.type === 'enemy' && isMonster(x)))]
+			return cobPick(g, leader(g)?.idx ?? 0, 'Under a Blood Moon: which Monster rises in their place?', at.map((x) => ({ id: x, label: nameOf(x), code: x })), 'moneyRisen', s.loc)
+		}
+		case 'moneyRisen':
+			search(s.choice)
+			return void cobSpawn(g, s.choice, s.data, true)
+		// ------------------------------ Howard Wilkes and Julia Stern
+		case 'moneyWrath': {
+			if (!e?.loc) return
+			const hard = e.code === MONEY.howard.hard
+			const woke = e.exhausted
+			if (woke) {
+				e.exhausted = false
+				say(g, 'Howard Wilkes shrugs it off: he readies.')
+			}
+			if (!woke || hard) {
+				const here = active(g).filter((x) => x.loc === e.loc)
+				now(g, ...here.map((x) => (e.code === MONEY.howard.easy ? { k: 'moneyWrathOn', inv: x.idx } : { k: 'damage', inv: x.idx, dmg: 1, hor: 1, direct: false, src: 'Howard Wilkes' })))
+			}
+			return woke ? engageAll(g) : undefined
+		}
+		case 'moneyWrathOn':
+			return cobAsk(g, { kind: 'choose', inv: i!.idx, title: `Howard Wilkes lashes out at ${i!.name}`, options: [{ id: 'd', label: 'Take 1 damage' }, { id: 'h', label: 'Take 1 horror' }], then: 'moneyWrathBy' })
+		case 'moneyWrathBy':
+			return now(g, { k: 'damage', inv: i!.idx, dmg: s.choice === 'd' ? 1 : 0, hor: s.choice === 'h' ? 1 : 0, direct: false, src: 'Howard Wilkes' })
+		case 'moneyEnemyEnds': {
+			const [j, h] = [g.enemies.find(isJuliaBack), g.enemies.find(isHoward)]
+			if (!j || !h || j.loc !== h.loc) return
+			now(g, { k: 'moneyFeud' })
+			return moneyHurt(g, h, j.code === MONEY.julia.hard ? 1 : 2, 'Julia Stern')
+		}
+		case 'moneyFeud': {
+			const [j, h] = [g.enemies.find(isJuliaBack), g.enemies.find(isHoward)]
+			return j && h ? moneyHurt(g, j, 2, 'Howard Wilkes') : undefined
+		}
+		case 'moneyWon':
+			if (g.over) return
+			notice(g, { kind: 'notice', style: 'act', title: actCard(g).backName ?? '', code: actCard(g).code, back: true, text: 'Howard Wilkes is dead.' })
+			g.steps = []
+			g.test = null
+			return later(g, { k: 'end', res: 'R1' })
 	}
 }

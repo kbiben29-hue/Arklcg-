@@ -85,7 +85,7 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   Watchman. The caverns below, the chambers, Zburamoarte in three versions, every encounter card, all resolutions.
 - [x] (2026-12-23) **11e. New Horizons, look and sound.** The meat packing plant: hooks and chains, machines by day, a flashlight in the dark at night; then
   the caves and a slow zoom on Zburamoarte, feeding. Both modes.
-- [ ] **11f. Friends in Low Places and Blood Money, rules.** The interlude as story pages (Charlie Kane's choice; what 12 blood tokens
+- [x] (2026-12-23) **11f. Friends in Low Places and Blood Money, rules.** The interlude as story pages (Charlie Kane's choice; what 12 blood tokens
   do). The party: talking to the guests (Codex A by chaos token, tokens sealed on enemies) and Priscilla Thomas (Codex B), Howard Wilkes
   and Julia Stern by difficulty and by the log, civilians and cultists turning, the balcony, every encounter card, all resolutions.
 - [ ] **11g. Blood Money, look and sound, and the Epilogue.** The penthouse: a jazz band, glasses, laughter; then the blood moon, and the music

@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { bloodOn, isBeast, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { bloodOn, isBeast, isHoward, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -311,7 +311,7 @@ export function botMove(g: Game, r: () => number): Intent {
 			// Children of Blood: talk to civilians (above), use what the places offer, go where the clues and the quarry are
 			if (isCob(g)) {
 				const ok = (x: { action: boolean }) => !x.action || i.actions >= 1
-				for (const [w, p] of [['lair', 1], ['snare', 0.9], ['dagger', 0.7], ['captain', 0.3], ['burn', 0.15], ['help', 0.3], ['slip', 0.05], ['learn', 0.5], ['lockup', 0.6], ['tunnel', 1], ['lab', 0.95], ['locked', 1], ['slay', 1], ['door', 0.1], ['dash', 0.3], ['resign', g.act.stage === 3 && i.hp - i.damage < 3 ? 0.5 : 0.01]] as const) {
+				for (const [w, p] of [['lair', 1], ['snare', 0.9], ['dagger', 0.7], ['captain', 0.3], ['burn', 0.15], ['help', 0.3], ['slip', 0.05], ['learn', 0.5], ['lockup', 0.6], ['tunnel', 1], ['lab', 0.95], ['locked', 1], ['slay', 1], ['door', 0.1], ['dash', 0.3], ['hide', 0.9], ['usher', 0.3], ['shove', 0.2], ['unlock', 0.4], ['mingle', 0.15], ['resign', (g.money || g.act.stage === 3) && i.hp - i.damage < 3 ? 0.5 : 0.01]] as const) {
 					const x = la.find((x) => x.what.startsWith(w) && ok(x))
 					if (x && r() < p) return { t: 'loc', loc: l.id, what: x.what }
 				}
@@ -325,12 +325,19 @@ export function botMove(g: Game, r: () => number): Intent {
 					const hatch = hz && g.act.stage === 1 && clues >= 3 * g.invs.length ? g.locs.filter((x) => plantKey(x.code) === 'storage') : undefined
 					if (hatch?.includes(l)) return { t: 'endTurn' }
 					const lair = hz && g.act.stage === 3 ? g.locs.filter((x) => plantKey(x.code) === 'lair') : undefined
+					// Blood Money: into the Master Bedroom as soon as the clues are there, then after Howard Wilkes
+					const bed = g.money && g.act.stage === 2 && g.locs.find((x) => x.code === '13079')
+					if (bed && connected(g, l.id).includes(bed.id) && 1 + cobMoveCost(g, i, bed.id) <= i.actions) return { t: 'move', loc: bed.id }
+					const wilkes = g.enemies.find(isHoward)
+					if (wilkes && wilkes.loc === i.loc && r() < 0.8) return { t: 'fight', enemy: wilkes.uid }
+					const party = wilkes ? g.locs.filter((x) => x.id === wilkes.loc) : bed && clues >= 3 * g.invs.length ? g.locs.filter((x) => x.code === '13077') : g.money && g.act.stage === 1 && i.clues >= g.invs.length ? g.locs.filter((x) => g.enemies.some((e) => e.code === '13083' && e.loc === x.id)) : undefined
+					if (party?.includes(l) && bed) return { t: 'endTurn' }
 					const beast = g.enemies.find(isBeast)
 					if (beast && beast.loc === i.loc && r() < 0.7) return { t: 'fight', enemy: beast.uid }
 					// under the plant: the two chambers with evidence, or the entrance while there are chambers to find
 					const caves = hz && g.act.stage === 2 && clues ? g.locs.filter((x) => ['lab', 'locked', 'secret'].includes(plantKey(x.code)) && (!x.revealed || la.some((y) => y.what === plantKey(x.code)) || (x.clues > 0 && plantKey(x.code) !== 'secret'))) : []
 					const down = caves.length ? caves : hz && g.act.stage === 2 && clues ? g.locs.filter((x) => plantKey(x.code) === 'entrance') : []
-					const goals = hatch ?? (lair && r() < 0.8 ? lair : null) ?? (down.length && r() < 0.8 ? down : null) ?? (julia && (julia.snares || clues >= g.invs.length) ? g.locs.filter((x) => x.id === julia.loc) : g.river && clues >= 2 * g.invs.length && under.length ? under : g.locs.filter((x) => x.id !== l.id && (!x.revealed || x.clues > 0)))
+					const goals = (party?.length ? party : null) ?? hatch ?? (lair && r() < 0.8 ? lair : null) ?? (down.length && r() < 0.8 ? down : null) ?? (julia && (julia.snares || clues >= g.invs.length) ? g.locs.filter((x) => x.id === julia.loc) : g.river && clues >= 2 * g.invs.length && under.length ? under : g.locs.filter((x) => x.id !== l.id && (!x.revealed || x.clues > 0)))
 					if (goals.length && !goals.includes(l) && r() < (l.clues > 0 && !julia ? 0.2 : 0.9)) {
 						const next = toward(g, l.id, goals.map((x) => x.id))
 						if (next && 1 + cobMoveCost(g, i, next) <= i.actions) return { t: 'move', loc: next }
