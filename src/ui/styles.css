@@ -4125,3 +4125,525 @@ input.search:focus {
 		transition: none !important;
 	}
 }
+
+/* ---------------------------------------------------------------- New Horizons: the packing plant, the tunnels, the lair */
+.plant-scene {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	--floor: 25%;
+	--rail: 8.5%;
+}
+.plant-scene > * {
+	position: absolute;
+}
+.plant-scene .wall {
+	inset: 0;
+	background: linear-gradient(#0006, transparent 30%), repeating-linear-gradient(#0000 0 21px, #0003 21px 23px), linear-gradient(#4a4030, #3a3024 60%, #241c14);
+}
+.plant-scene.over .wall {
+	background: linear-gradient(#0006, transparent 30%), repeating-linear-gradient(#0000 0 21px, #0003 21px 23px), linear-gradient(#3c2e22, #2c2119 60%, #1a120e);
+}
+.plant-scene.night .wall {
+	background: linear-gradient(#0008, transparent 30%), repeating-linear-gradient(#0000 0 21px, #0004 21px 23px), linear-gradient(#0f1721, #0b1018 60%, #06080c);
+}
+.plant-scene .panes {
+	left: 0;
+	top: 9%;
+	width: 100%;
+	height: 38%;
+}
+.plant-scene .glass {
+	fill: #d8b878;
+	opacity: 0.42;
+}
+.plant-scene.over .glass {
+	fill: #c4703a;
+	opacity: 0.4;
+}
+.plant-scene.night .glass {
+	fill: #7f9cc4;
+	opacity: 0.24;
+}
+.plant-scene .lead {
+	fill: none;
+	stroke: #17110b;
+	stroke-width: 5;
+}
+.plant-scene.night .lead {
+	stroke: #05070a;
+}
+/* daylight, or the moon, through the high windows */
+.plant-scene .ray {
+	top: -1%;
+	width: 20%;
+	height: 97%;
+	transform: skewX(-24deg);
+	transform-origin: top;
+	background: linear-gradient(#ffdf9c40, #ffdf9c14 60%, transparent);
+	animation: ray 12s ease-in-out infinite;
+}
+.plant-scene.over .ray {
+	background: linear-gradient(#ff9a5a30, #ff9a5a10 60%, transparent);
+}
+.plant-scene.night .ray {
+	background: linear-gradient(#b4ccf030, #b4ccf010 60%, transparent);
+}
+@keyframes ray {
+	50% { opacity: 0.55; }
+}
+.plant-scene .ground {
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: var(--floor);
+	background: linear-gradient(#0009, transparent 22%), linear-gradient(#5a4a38, #2a2018);
+	border-top: 3px solid #120c08;
+}
+.plant-scene.over .ground {
+	background: linear-gradient(#0009, transparent 22%), linear-gradient(#40301f, #1c1410);
+}
+.plant-scene.night .ground {
+	background: linear-gradient(#0009, transparent 22%), linear-gradient(#151b24, #07090d);
+}
+/* it is hosed down every evening. It doesn't help */
+.plant-scene .wet {
+	position: absolute;
+	left: 26%;
+	top: 26%;
+	width: 52%;
+	height: 60%;
+	background: radial-gradient(38% 34% at 34% 40%, #7a1512cc, transparent 72%), radial-gradient(28% 22% at 66% 62%, #6a0f0ebb, transparent 74%), radial-gradient(12% 14% at 52% 28%, #7a1512aa, transparent 76%);
+}
+.plant-scene .rail {
+	left: 0;
+	right: 0;
+	top: var(--rail);
+	height: 7px;
+	background: linear-gradient(#5c5a56, #1c1a18);
+	box-shadow: 0 3px 5px #0009;
+}
+.plant-scene .line {
+	left: 0;
+	top: var(--rail);
+	width: 200%;
+	height: 60%;
+}
+.plant-scene .line.running {
+	animation: line 64s linear infinite;
+}
+@keyframes line {
+	to { transform: translateX(-50%); }
+}
+.plant-scene .half {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 50%;
+	height: 100%;
+}
+.plant-scene .half + .half {
+	left: 50%;
+}
+.plant-scene .hang {
+	position: absolute;
+	top: 0;
+	width: 92px;
+	margin-left: -46px;
+	transform: scale(var(--s));
+	transform-origin: 50% 0;
+}
+.plant-scene .side {
+	display: block;
+	width: 100%;
+	transform-origin: 50% 0;
+	animation: sway 6s ease-in-out infinite;
+}
+@keyframes sway {
+	0%, 100% { transform: rotate(-1.6deg); }
+	50% { transform: rotate(1.6deg); }
+}
+/* nobody is near that one */
+.plant-scene .brushed .side {
+	animation: brushed 17s ease-in-out infinite;
+}
+@keyframes brushed {
+	0%, 52%, 100% { transform: rotate(0); }
+	55% { transform: rotate(9deg); }
+	60% { transform: rotate(-7.5deg); }
+	65% { transform: rotate(6deg); }
+	70% { transform: rotate(-4.5deg); }
+	76% { transform: rotate(3deg); }
+	83% { transform: rotate(-1.6deg); }
+	91% { transform: rotate(0.7deg); }
+}
+.plant-scene .iron {
+	fill: none;
+	stroke: #8a8680;
+	stroke-width: 4;
+}
+.plant-scene .meat {
+	fill: #6e2a22;
+	stroke: #2a0c0a;
+	stroke-width: 3;
+}
+.plant-scene .fat {
+	fill: #d8b08c;
+	opacity: 0.5;
+}
+.plant-scene .rib {
+	fill: none;
+	stroke: #d8a88c;
+	stroke-width: 3;
+	opacity: 0.5;
+}
+.plant-scene.over .meat {
+	fill: #521d18;
+}
+.plant-scene.night .meat {
+	fill: #1f1318;
+	stroke: #07060a;
+}
+.plant-scene.night .fat {
+	fill: #5a6780;
+	opacity: 0.3;
+}
+.plant-scene.night .rib {
+	stroke: #8a93a8;
+	opacity: 0.18;
+}
+.plant-scene.night .iron {
+	stroke: #39424e;
+}
+/* the line shaft */
+.plant-scene .wheel {
+	right: 3%;
+	top: 34%;
+	width: 150px;
+	fill: none;
+	stroke: #17110b;
+	stroke-width: 8;
+	animation: wheel 5s linear infinite;
+}
+.plant-scene .wheel.small {
+	right: 12.5%;
+	top: 29%;
+	width: 74px;
+	stroke-width: 9;
+	animation-duration: 2.4s;
+}
+@keyframes wheel {
+	to { transform: rotate(360deg); }
+}
+.plant-scene .butcher {
+	bottom: 20%;
+	height: 27%;
+	fill: #1a120c;
+}
+.plant-scene .butcher.l {
+	left: 19%;
+}
+.plant-scene .butcher.r {
+	right: 15%;
+	transform: scaleX(-1);
+}
+.plant-scene .butcher .arm {
+	transform-origin: 128px 92px;
+	animation: chop 1.9s cubic-bezier(0.6, 0, 0.9, 0.4) infinite;
+}
+.plant-scene .butcher.r .arm {
+	animation-duration: 2.5s;
+	animation-delay: -0.8s;
+}
+@keyframes chop {
+	0%, 40%, 100% { transform: rotate(-24deg); }
+	55% { transform: rotate(34deg); }
+	66% { transform: rotate(30deg); }
+}
+.plant-scene .steam {
+	right: 8%;
+	bottom: 24%;
+	width: 210px;
+	height: 210px;
+	border-radius: 50%;
+	background: radial-gradient(closest-side, #f4e8d033, transparent);
+	animation: steam 7s ease-out infinite;
+}
+.plant-scene .steam.s2 {
+	right: 74%;
+	animation-delay: -3.4s;
+}
+@keyframes steam {
+	0% { transform: translateY(40px) scale(0.3); opacity: 0; }
+	20% { opacity: 1; }
+	100% { transform: translateY(-190px) scale(1.5); opacity: 0; }
+}
+/* after dark: the beam of your flashlight, and what it doesn't quite catch */
+.plant-scene .torch {
+	left: 50%;
+	bottom: -6%;
+	width: 560px;
+	height: 112%;
+	margin-left: -280px;
+	transform-origin: 50% 100%;
+	background: conic-gradient(from -20deg at 50% 100%, transparent, #ffeec05c 9deg, #fff4d470 20deg, #ffeec05c 31deg, transparent 40deg);
+	-webkit-mask-image: radial-gradient(100% 100% at 50% 100%, #000c, #0008 50%, transparent 96%);
+	mask-image: radial-gradient(100% 100% at 50% 100%, #000c, #0008 50%, transparent 96%);
+	animation: torch 19s ease-in-out infinite;
+}
+@keyframes torch {
+	0%, 100% { transform: rotate(-31deg); }
+	16% { transform: rotate(-27deg); }
+	38%, 46% { transform: rotate(24deg); }
+	50% { transform: rotate(34deg); }
+	66%, 72% { transform: rotate(5deg); }
+}
+.plant-scene .between {
+	left: 27.5%;
+	top: 47%;
+	display: flex;
+	gap: 9px;
+	animation: watch 13s infinite;
+}
+.plant-scene .between b {
+	width: 7px;
+	height: 5px;
+	border-radius: 50%;
+	background: #ff6a4a;
+	box-shadow: 0 0 10px 3px #ff2a1a88;
+}
+/* the Night Watchman, on his rounds */
+.plant-scene .rounds {
+	bottom: 19%;
+	left: 0;
+	width: 100%;
+	height: 30%;
+	animation: rounds 34s ease-in-out infinite;
+}
+.plant-scene .rounds svg {
+	position: absolute;
+	left: 0;
+	height: 100%;
+	fill: #040508;
+}
+.plant-scene .lantern {
+	position: absolute;
+	left: -96px;
+	bottom: -40px;
+	width: 300px;
+	height: 300px;
+	border-radius: 50%;
+	background: radial-gradient(closest-side, #ff9a5a88, #d0482a33 50%, transparent);
+	animation: swing 1.7s ease-in-out infinite alternate;
+}
+@keyframes rounds {
+	0%, 100% { transform: translateX(15%); }
+	46%, 54% { transform: translateX(84%); }
+}
+@keyframes swing {
+	from { transform: translateX(-9px); opacity: 0.8; }
+	to { transform: translateX(9px); }
+}
+/* the middle stays quiet, so the cards read */
+.plant-scene .hush {
+	inset: 0;
+	background: radial-gradient(64% 54% at 54% 42%, #070605b8, #0706056e 60%, transparent 100%), linear-gradient(#0406088c, transparent 14%, transparent 66%, #0406088c);
+}
+.plant-scene.intro .hush,
+.plant-scene.intro .wall,
+.plant-scene.intro .panes,
+.plant-scene.intro .ground,
+.plant-scene.intro .butcher,
+.plant-scene.intro .wheel {
+	display: none;
+}
+.plant-scene.intro .line {
+	opacity: 0.72;
+}
+/* the plant after dark, and where the watchman is */
+.loc.torchlit .rail-tile img {
+	filter: brightness(0.72) saturate(0.75);
+}
+.loc .watch-glow {
+	position: absolute;
+	inset: -3px;
+	border-radius: 8px;
+	pointer-events: none;
+	box-shadow: 0 0 18px 5px #ff8a4a99, inset 0 0 24px #d0582a77;
+	animation: hunt 2.8s ease-in-out infinite;
+}
+
+/* under the plant */
+.lair-scene.plant-below.tunnels {
+	background: radial-gradient(90% 80% at 50% 40%, #3a261644, #070302d8);
+}
+.lair-scene.plant-below .fangs {
+	fill: #0a0504;
+}
+.plant-below .props {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.plant-below .timber {
+	fill: #1d120a;
+	stroke: #3a2614;
+	stroke-width: 2;
+}
+.plant-below .wire {
+	fill: none;
+	stroke: #0a0705;
+	stroke-width: 3;
+}
+.plant-below .bulb {
+	animation: bulb 9s infinite;
+}
+@keyframes bulb {
+	0%, 61%, 65%, 71%, 100% { opacity: 1; }
+	63%, 68% { opacity: 0.22; }
+}
+.plant-below .veins path {
+	fill: none;
+	stroke: #a01a18;
+	stroke-width: 5;
+	stroke-linecap: round;
+}
+.plant-below .veins {
+	animation: throb 3.2s ease-in-out infinite;
+}
+@keyframes throb {
+	0%, 60%, 100% { opacity: 0.16; }
+	12% { opacity: 0.62; }
+	24% { opacity: 0.26; }
+	34% { opacity: 0.5; }
+}
+.plant-below .hush {
+	position: absolute;
+	inset: 0;
+	background: radial-gradient(56% 50% at 54% 44%, #0503038c, transparent 100%);
+}
+/* the bottom: it beats faster the more blood there is, and the more it is hurt */
+.lair-scene.plant-below.brood {
+	background: radial-gradient(90% 80% at 54% 46%, #3a0c1466, #060103e6);
+}
+.brood-dark,
+.brood-dark > * {
+	position: absolute;
+}
+.brood-dark {
+	inset: 0;
+}
+.brood-dark .pulse {
+	left: 54%;
+	top: 44%;
+	width: 1240px;
+	height: 820px;
+	margin: -410px 0 0 -620px;
+	background: radial-gradient(closest-side, #d0202a55, #8a101c2e 55%, transparent);
+	animation: beat var(--beat) ease-in-out infinite;
+}
+@keyframes beat {
+	0%, 58%, 100% { transform: scale(0.9); opacity: 0.45; }
+	12% { transform: scale(1.06); opacity: 1; }
+	24% { transform: scale(0.95); opacity: 0.6; }
+	34% { transform: scale(1.02); opacity: 0.88; }
+}
+.brood-dark .wing {
+	bottom: 4%;
+	height: 88%;
+	animation: wing 7s ease-in-out infinite;
+}
+.brood-dark .wing.l {
+	left: 13%;
+	transform-origin: 50% 100%;
+}
+.brood-dark .wing.r {
+	right: 4%;
+	scale: -1 1;
+	transform-origin: 50% 100%;
+	animation-delay: -0.4s;
+}
+@keyframes wing {
+	0%, 100% { transform: rotate(-3deg) scaleX(0.94); }
+	45% { transform: rotate(2deg) scaleX(1.04); }
+	52% { transform: rotate(1deg) scaleX(1); }
+	58% { transform: rotate(3deg) scaleX(1.06); }
+}
+.brood-dark .web {
+	fill: #5a1a26;
+	opacity: 0.62;
+}
+.brood-dark .bone {
+	fill: none;
+	stroke: #2c1a34;
+	stroke-width: 11;
+	stroke-linecap: round;
+}
+.brood-dark .shackles {
+	left: 0;
+	bottom: 0;
+	width: 100%;
+	height: 24%;
+	fill: none;
+	stroke: #6a5648;
+	stroke-width: 9;
+	stroke-dasharray: 15 7;
+	stroke-linecap: round;
+	opacity: 0.55;
+}
+.brood-dark .pool {
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 15%;
+	background: linear-gradient(transparent, #7a0c1299);
+}
+.loc .brood-breath {
+	position: absolute;
+	inset: -4px;
+	border-radius: 8px;
+	pointer-events: none;
+	box-shadow: 0 0 26px 8px #d0202a99, inset 0 0 30px #8a101c88;
+	animation: beat 2.6s ease-in-out infinite;
+}
+/* Zburamoarte is shown feeding: the long way in, to the teeth */
+.creep.colossus.brood > * {
+	animation-name: brood-in;
+	transform-origin: 72% 70%;
+}
+@keyframes brood-in {
+	0% { transform: scale(1); filter: brightness(0.05) contrast(1.5); }
+	14% { filter: brightness(0.42) contrast(1.3) saturate(0.7); }
+	18% { filter: brightness(0.16) contrast(1.4) saturate(0.6); }
+	34% { filter: brightness(0.62) contrast(1.2); }
+	100% { transform: scale(1.9); filter: brightness(1) contrast(1.1) saturate(1.15); }
+}
+.fx.gorge {
+	background: radial-gradient(ellipse at 54% 45%, #c01a20a0, transparent 50%, #3a0408e0 100%);
+	animation-name: fxhit;
+}
+.fx.lightsout {
+	background: #020203f2;
+	animation-name: lightsout;
+}
+@keyframes lightsout {
+	0%, 9%, 20% { opacity: 0; }
+	5%, 14%, 26%, 58% { opacity: 1; }
+	100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.plant-scene *,
+	.brood-dark *,
+	.loc .watch-glow,
+	.loc .brood-breath {
+		animation: none !important;
+	}
+	.plant-scene .steam {
+		display: none;
+	}
+	.fx.lightsout {
+		animation-name: fxdread;
+	}
+}

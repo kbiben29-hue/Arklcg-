@@ -215,7 +215,9 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   another; a failed test seals one on you), The Blood Blight, Detective Reynolds and the Fang of Zburamoarte all run by
   themselves. The Waterfront behind the table goes from morning to blood moon, with its own sounds.
   **Scenario II: New Horizons**: search the meat packing plant by day (talk your way in) or after dark (fight your way in), open the
-  hatch in Storage, find the evidence in the caves and bring down Zburamoarte, or get out by the Loading Dock while you can. Its own scene and sounds come next (`ARKHAM-TODO.md`, Part 3).
+  hatch in Storage, find the evidence in the caves and bring down Zburamoarte, or get out by the Loading Dock while you can. By day the line runs
+  behind the table, by night there is only your flashlight and the watchman's lantern; then the tunnels, and what beats at the bottom of them,
+  each with its own sounds. The rest of the campaign comes next (`ARKHAM-TODO.md`, Part 3).
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final

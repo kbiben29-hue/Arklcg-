@@ -2,7 +2,7 @@
 // (shake and red flash on damage, ink flicker on horror, rising water on floods, darkening on monsters).
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { card } from '../data/data'
-import { bloodOn, bloodTotal, COBC, inBag, isJulia, lampLit, riverJulia, riverNight, LAIR, LIGHT, MAEL, maxSan, SANCTUMS, slumbering, totalDoom, type Game } from '../engine/engine'
+import { bloodOn, bloodTotal, COBC, inBag, isBeast, isJulia, PLANT, plantKey, lampLit, riverJulia, riverNight, LAIR, LIGHT, MAEL, maxSan, SANCTUMS, slumbering, totalDoom, type Game } from '../engine/engine'
 import { onSoundChange, play, setHeartbeat, setSoundOn, soundOn, type Sfx } from './sound'
 
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -18,6 +18,12 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		// Children of Blood: Julia, the civilians she hunts, the vermin and the mongrels, the things that feed by night
 		if (isJulia({ code })) return ['hiss', 0, 1.2]
 		if (code === COBC.civilian) return ['steps']
+		// New Horizons: what is chained at the bottom, the manager and his keys, the watchman and his cleaver, the shift, the ones it changed
+		if (isBeast({ code })) return ['zburamoarte', 0, 1.2]
+		if (code === PLANT.javier) return ['keys', 0, 1.8]
+		if (code === PLANT.watchman) return ['cleaver', 0.2, 1.4, 1]
+		if (code === PLANT.worker) return ['steps']
+		if (code === PLANT.blighted) return ['wheeze', 0, 1.4]
 		if (code === COBC.vermin) return ['rats']
 		if (code === COBC.mongrel) return ['howl', 0, 1.4]
 		if (code === COBC.bat) return ['wings']
@@ -659,6 +665,57 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			}
 			if (did('dagger')) play('mirrors', 0.1)
 			if (g.setAside.filter((c) => c === COBC.civilian).length > a.setAside.filter((c) => c === COBC.civilian).length) play('steps', 0.2)
+		}
+
+		// New Horizons: the hatch, the evidence, the way down, the keys, the door, papers taken from the plant, the watchman's rounds, the beast
+		if (g.horizon && a.horizon) {
+			const did = (w: string) => g.cob!.used.includes(w) && !a.cob!.used.includes(w)
+			if (g.act.stage === 2 && a.act.stage === 1) {
+				if (!g.horizon.night) play('shift')
+				play('gate', g.horizon.night ? 0.1 : 1.5)
+				play('throb', g.horizon.night ? 1.5 : 2.8)
+				flash('lightsout', 2600)
+			} else if (g.act.stage === 3 && a.act.stage === 2) {
+				play('rumble', 0.1)
+				play('zburamoarte', 1.6, 0.35)
+				shake(8)
+				flash('dread', 2200)
+			} else if (g.act.stage === 2 && g.act.clues > a.act.clues) {
+				play('page', 0.1)
+				play('whispers', 0.4, 0.6, 2.4)
+				flash('ink', 1300)
+			}
+			if (did('keys')) play('keys', 0.1, 1.8)
+			if (did('permits') || did('symbols')) play('paper', 0.1)
+			if (g.horizon.door && !a.horizon.door) {
+				play('gate', 0.1, 1.2)
+				shake(6)
+			}
+			const at = (x: Game, code: string) => x.enemies.find((e) => e.code === code)
+			const [w, v] = [at(g, PLANT.watchman), at(a, PLANT.watchman)]
+			if (w && v && (w.loc !== v.loc || (v.exhausted && !w.exhausted))) {
+				play('keys', 0.05, 0.9)
+				play('steps', 0.3)
+			}
+			// a chamber dug out of the dark (Hard and Expert find them one by one)
+			if (g.act.stage === a.act.stage && g.locs.length > a.locs.length && g.locs.some((l) => ['lab', 'locked', 'secret'].includes(plantKey(l.code)) && !a.locs.includes(l) && !a.locs.some((x) => x.id === l.id))) play('stone', 0.1, 0.8)
+			const [now, was] = [g.enemies.find(isBeast), a.enemies.find(isBeast)]
+			if (now && !was) {
+				if (!cardFx) play('zburamoarte', 0.1, 1.2)
+				shake(18)
+				flash('gorge', 2600)
+			} else if (now && was && now.damage < was.damage) {
+				play('gorge', 0.2, 1.3)
+				flash('gorge', 1700)
+			} else if (now && was && now.damage > was.damage) {
+				play('zburamoarte', 0.1, 0.5)
+				shake(12)
+			} else if (was && !now) {
+				play('zburamoarte', 0.1, 0.9)
+				play('collapse', 1.6)
+				shake(20)
+				flash('gorge', 2600)
+			}
 		}
 
 		// One Last Job: gunfire when Criminals turn up, a Thompson gun when the hideout is found and the boss's crew comes

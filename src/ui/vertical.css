@@ -633,3 +633,74 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 .vertical .memory-list {
 	grid-template-columns: 1fr;
 }
+
+/* ---------- New Horizons: the line hangs under the bars, the floor shows below the map ---------- */
+.vertical .plant-scene {
+	--rail: 14%;
+	--floor: 42%;
+}
+.vertical .plant-scene .panes {
+	top: 15%;
+	height: 22%;
+}
+.vertical .plant-scene .line {
+	width: 360%;
+}
+.vertical .plant-scene .butcher {
+	bottom: 34%;
+	height: 13%;
+}
+.vertical .plant-scene .butcher.l {
+	left: 4%;
+}
+.vertical .plant-scene .butcher.r {
+	right: 3%;
+}
+.vertical .plant-scene .wheel {
+	right: 4%;
+	top: 36%;
+	width: 120px;
+}
+.vertical .plant-scene .wheel.small {
+	right: 25%;
+	top: 33.5%;
+}
+.vertical .plant-scene .steam {
+	bottom: 38%;
+}
+.vertical .plant-scene .rounds {
+	bottom: 31%;
+	height: 17%;
+}
+.vertical .plant-scene .torch {
+	bottom: 26%;
+	height: 78%;
+}
+.vertical .plant-scene .wet {
+	top: 4%;
+	left: 16%;
+	width: 72%;
+	height: 34%;
+}
+.vertical .plant-scene.intro {
+	--rail: 3%;
+}
+.vertical .plant-scene.intro .torch {
+	bottom: -4%;
+	height: 90%;
+}
+.vertical .brood-dark .wing {
+	bottom: 27%;
+	height: 46%;
+}
+.vertical .brood-dark .wing.l {
+	left: -12%;
+}
+.vertical .brood-dark .wing.r {
+	right: -12%;
+}
+.vertical .brood-dark .shackles,
+.vertical .brood-dark .pool {
+	bottom: 27%;
+	height: 10%;
+}

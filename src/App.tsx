@@ -15,6 +15,7 @@ import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
 import { CobReinforce, Reinforce, TicReinforce } from './ui/Reinforce'
 import { BloodChoice, BloodLog, BloodPrologue } from './ui/Blood'
+import { plantPlace } from './ui/PlantScene'
 import { DrownedLog, DrownedPrologue } from './ui/Drowned'
 import { TicEpilogue } from './ui/Epilogue'
 import { DrownedOffer } from './ui/Offer'
@@ -73,8 +74,8 @@ export default function App() {
 	const lair = game?.scenario === 'into_the_maelstrom' ? (game.agenda.stage === 3 ? 'cataclysm' : game.act.stage === 1 ? 'maelstrom' : 'yhanthlei') : game?.scenario === 'the_lair_of_dagon' ? (game.act.stage === 1 ? 'order' : game.act.stage === 2 ? 'undertow' : 'dagon') : null
 	const traces = game?.scenario === 'traces_to_nowhere'
 	const job = game?.scenario === 'one_last_job'
-	// Children of Blood: River of Blood by day or by night
-	const blood = game?.scenario === 'river_of_blood' ? (game.agenda.stage % 2 ? 'waterfront' : 'bloodmoon') : game?.scenario === 'new_horizons' ? (game.act.stage > 1 ? 'caves' : game.horizon?.night ? 'bloodmoon' : 'waterfront') : null
+	// Children of Blood: River of Blood by day or by night; New Horizons: the plant, the tunnels, the lair, wherever most of you are
+	const blood = game?.scenario === 'river_of_blood' ? (game.agenda.stage % 2 ? 'waterfront' : 'bloodmoon') : game?.scenario === 'new_horizons' ? { floor: game.horizon?.night ? 'afterhours' : game.act.stage > 1 ? 'closing' : 'packing', tunnels: 'burrow', brood: 'brood' }[screen === 'intro' ? 'floor' : plantPlace(game)] as 'packing' | 'afterhours' | 'closing' | 'burrow' | 'brood' : null
 	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
 	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
 	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length

@@ -415,7 +415,12 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   `g.act.clues`); `horizonAct`, `horizonAgenda`, `horizonResign` (R1, R2 in act 3), agenda 2 → R4, the beast slain → R3, `horizonEnding`. The Blight goes to whoever ends with 2 or
   more sealed tokens (3 in River of Blood). Its experience waits in `CobLog.xp` until the interlude; step → `friends_in_low_places` (not built: `NEXT_BUILT` in Blood.tsx,
   `cobNext`). The tests of both scenarios share `cobtest.ts` (fresh, step, settle, bring, playOut). The bot alone rarely gets past act 1; `horizon.test.ts` also plays from the open hatch.
-  Marker `HorizonMarker`, `horizonHint`; its scene and sounds are step 11e (it borrows River of Blood's and the caves' ambiences until then).
+  Marker `HorizonMarker`, `horizonHint`. Behind the table (and, bare, in the intro) `PlantScene` (ui/PlantScene.tsx, `.plant-scene` / `.plant-below` in styles.css): `plantPlace(g)` =
+  where most of the investigators are: `floor` (by day the line runs, butchers, steam; `.over` once the hatch is open and the shift is gone; by night a flashlight, eyes between
+  the sides, the watchman's lantern while he is in play), `tunnels` (`Tunnels`: props, bulbs, veins; its own drawing in vertical mode), `brood` (wings once the beast is there; `--beat` = its pulse,
+  faster with blood tokens and damage). It shares `Caves` with LairScene.tsx. Ambiences `packing` / `afterhours` / `closing` (day, after the hatch) / `burrow` / `brood`, picked in App.tsx by the
+  same `plantPlace`. Sounds `cleaver`, `hooks`, `machine`, `steam`, `shift`, `keys`, `throb`, `gorge` (it heals), `zburamoarte`; flashes `lightsout` (the hatch), `gorge`; tiles `.torchlit`, `.watch-glow`,
+  `.brood-breath`; `.creep.colossus.brood` = the slow zoom on its teeth.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
@@ -640,7 +645,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Children of Blood, step 11e. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Children of Blood, step 11f. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
    investigator came with (`Investigator.start`, `deckCodes` in store.ts), never a count of the table: weakness enemies in play used to go missing. A weakness
    enemy keeps its `owner` and goes to that discard pile. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,

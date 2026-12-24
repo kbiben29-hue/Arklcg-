@@ -130,6 +130,7 @@ import {
 	RIVER,
 	riverJulia,
 	riverNight,
+	isBeast,
 	cobMoveCost,
 	PLANT,
 } from '../engine/engine'
@@ -147,6 +148,7 @@ import { addTrauma, deckCodes, maelApply, gearApply, lairApply, lightApply, OCEI
 import { TicReinforce } from './Reinforce'
 import { BloodEnd, HorizonMarker, horizonHint, riverHint, RiverMarker, Sealed } from './Blood'
 import { RiverScene } from './RiverScene'
+import { PlantScene } from './PlantScene'
 
 type Act = (it: Intent) => void
 const isJuliaCode = (code: string) => code >= '13024' && code <= '13026'
@@ -248,6 +250,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 			{isPit(g) && <FloodTide stage={g.agenda.stage} />}
 			{g.job && <Gangland g={g} />}
 			{g.river && <RiverScene g={g} />}
+			{g.horizon && <PlantScene g={g} />}
 			{g.traces && (g.invs.some((i) => !i.defeated && !i.resigned && isOtherworld(g.locs.find((l) => l.id === i.loc)?.code ?? '')) ? <Ozone /> : <Rain />)}
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river || g.horizon ? openZoom(g.river ? RIVER.scenario : PLANT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
@@ -1053,7 +1056,7 @@ function LocTile({
 	const vessel = g.reef?.vessel === l.id
 	return (
 		<div
-			className={'loc ' + (g.reef ? 'drifts ' : '') + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '') + (g.river && riverNight(g) ? ' moonlit' : '')}
+			className={'loc ' + (g.reef ? 'drifts ' : '') + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '') + (g.river && riverNight(g) ? ' moonlit' : '') + (g.horizon?.night && hasTrait(l.code, 'night') ? ' torchlit' : '')}
 			style={{ left: at.left, top: at.top, width: W, height: H, borderRadius: 6 }}
 		>
 			<div {...press}>
@@ -1066,6 +1069,8 @@ function LocTile({
 				)}
 			</div>
 			{g.river && riverJulia(g)?.loc === l.id && <div className="hunt-glow" aria-hidden />}
+			{g.horizon && g.enemies.some((e) => e.code === PLANT.watchman && e.loc === l.id) && <div className="watch-glow" aria-hidden />}
+			{g.horizon && g.enemies.some((e) => isBeast(e) && e.loc === l.id) && <div className="brood-breath" aria-hidden />}
 			{burning && <div className="fire-glow" aria-hidden />}
 			{g.light && l.code === LIGHT.cells && <div className="cell-bars" aria-hidden />}
 			{g.light && l.code === LIGHT.lantern && <div className="lamp-glow" aria-hidden />}
@@ -1703,7 +1708,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 					<div className="overlay fade-in" onClick={() => act({ t: 'continue' })}>
 						<div className="duo" style={{ display: 'flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
 							<div className={'v-reveal pop' + (c.type === 'enemy' || c.type === 'enemy_location' ? ' monster' : '')} style={{ width: 560, height: 400, borderRadius: 6, overflow: 'hidden', border: '2px solid #2a2117', boxShadow: '0 10px 40px #000', position: 'relative' }}>
-								<div key={p.code} className={'creep ' + c.type + (p.code === LAIR.dagon || p.code === MAEL.dagon || p.code === MAEL.hydra ? ' colossus' : p.code === LAIR.awake || p.code === MAEL.dagonAwake || p.code === MAEL.hydraAwake ? ' colossus awake' : '') + (p.code === MAEL.hydra || p.code === MAEL.hydraAwake ? ' hydra' : '')} style={{ position: 'absolute', inset: 0 }}>
+								<div key={p.code} className={'creep ' + c.type + (isBeast({ code: p.code! }) ? ' colossus brood' : p.code === LAIR.dagon || p.code === MAEL.dagon || p.code === MAEL.hydra ? ' colossus' : p.code === LAIR.awake || p.code === MAEL.dagonAwake || p.code === MAEL.hydraAwake ? ' colossus awake' : '') + (p.code === MAEL.hydra || p.code === MAEL.hydraAwake ? ' hydra' : '')} style={{ position: 'absolute', inset: 0 }}>
 									<Art code={p.code!} style={{ width: '100%', height: '100%' }} onClick={() => openZoom(p.code!)} />
 								</div>
 								<div className="title" style={{ position: 'absolute', top: 0, left: 0, right: 0, textAlign: 'center', fontSize: 30, padding: '6px 0', background: 'linear-gradient(#efe4cbee, #ddcca8dd)', color: '#2a2117' }}>
