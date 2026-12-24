@@ -8,11 +8,11 @@ list). One step per chat.
 
 **Claude:** do only the first unticked step (or the one Kris names), then stop.
 
-1. Read the step, "Next steps" and the "Checklist for a new scenario" in CLAUDE.md. Devil Reef, Horror in High Gear and
+1. Read the step, "Next steps" and the "Checklist for a new scenario" in CLAUDE.md, and the campaign's file in `docs/`. Devil Reef, Horror in High Gear and
    Traces to Nowhere are the models to match.
 2. Look at it before and after at 932×430 and 430×932, early and late in the scenario.
 3. Games already saved must still load. Rules changes get a test. Run `npx tsc --noEmit -p .`, `npm test`, `npm run build`.
-4. In the same commit: change `[ ]` to `[x]` here with the date, and update CLAUDE.md and README.md if they changed.
+4. In the same commit: change `[ ]` to `[x]` here with the date, and update the notes (`docs/`, CLAUDE.md) and README.md if they changed.
    If part of the step is left over, don't tick it: write what is left under it.
 5. Push to main (it publishes), then give Kris the play link and the name of the next step.
 
@@ -42,7 +42,7 @@ list). One step per chat.
   rules and the FAQ. Corrected: the Waveworn Idol outside your own turn, giving keys away in every scenario that has them, Thomas
   Dawson's ally slot in Devil Reef, card moves and the swim cost, Joe Sargent leaving play, "any empty location" in Elina Harper,
   hunters and the Holding Cells, a Hatchling's lost action after your turn. The rulings, and the few points nobody has ruled on,
-  are in CLAUDE.md "Next steps".
+  are in `docs/innsmouth.md`.
 - [x] (2026-12-22) **9. Play Innsmouth through**, start to finish, in both modes: every hand-off between scenarios, the log, the
   decks, experience and the sounds. Two whole campaigns in the browser (sideways and won, upright and lost with a replacement
   investigator). Fixed: The Syzygy crashed when opened from Elina Harper's end screen; tapping a card to choose who takes Elina
@@ -61,13 +61,13 @@ list). One step per chat.
   code. The codex, culprit order, connections, bonus XP, cab, Heavy Rain and the Abductor's arrival were right; Witnesses and Suspects
   rightly don't soak damage. Corrected: ties and searches are now your choice, The Cleaner's doom, the Abductor (only a successful
   fight or evade sends it away), doom at the interlude, Historical Society, blackjack, Bruiser, The Mystery Deepens, Aziza Steer's healing,
-  Ethereal Perch's victory point, abducted cards can be looked at. The list, and the points nobody has ruled on, are in CLAUDE.md "Next steps" 2.
+  Ethereal Perch's victory point, abducted cards can be looked at. The list, and the points nobody has ruled on, are in `docs/traces-to-nowhere.md`.
 
 ## Part 3: Children of Blood
 
 - [x] (2026-12-23) **11. Children of Blood, plan.** Every card and the whole guide are in `src/data/cob.json` (`npm run data`), the home
   screen has a fifth card that opens the campaign guide (`CAMPAIGNS.cob.soon`), and the steps are below. What was read off the
-  cards and what the data file leaves out (map diagrams, connections, difficulty versions) is in CLAUDE.md, "Children of Blood".
+  cards and what the data file leaves out (map diagrams, connections, difficulty versions) is in `docs/children-of-blood.md`.
 
 The campaign: Prologue → I River of Blood → II New Horizons → Interlude, Friends in Low Places → III Blood Money → Epilogue.
 

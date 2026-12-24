@@ -1,0 +1,186 @@
+# The Feast of Hemlock Vale: scenarios in the engine
+
+Moved from CLAUDE.md, word for word. "The very last section" of engine.ts was true when each note was written: search for the function named.
+Read only the section you need. The log, tables and known gaps: `hemlock.md`.
+
+## Welcome to Hemlock Vale! (Day 1 prelude, `isVale`)
+
+  Hemlock Vale lives in the `The Feast of Hemlock Vale` section at the end of engine.ts: `isVale(g)`, `VALE` codes,
+  `VALE_LINKS` (prelude locations connect only by their icons), `g.vale` (day, codex read, residents at locations,
+  relationship levels, tokens added), `parleyOptions`/`parley` (resident Parley costs), `valeLocAbilities`,
+  `readCodex` (story + effects + relationship/resident), `valeToken` (skull = day; cultist wins a parley; elder thing
+  reveals another), `valeAgendaEnds` (everyone resigns → R1, auto-fail added). Steps named `vale*` go to `valeStep`.
+
+## Written in Rock (Day 1, `isRock`)
+
+  Written in Rock is the last section (`isRock(g)`, `ROCK` codes, `g.rock`): act 1 is four caves + the Control
+  Station in a row (scraps on locations, the agenda's ➤ survey ability, the station's clue cost); act 2 (`actTwo`)
+  lays out the rail maze from `RAIL_FIXED`/`RAIL_RANDOM` (rail icons per copy, read from the card pictures — the
+  guide's diagram doesn't match every copy, so the turn b-sides carry its ES/NW corners), `railConnected` (aligned
+  icons), `canShift`/`rockShift*` (slide/swap, picked on the map), the Mine Cart (`cartMoves` → switch prompt,
+  `cartStep`, `faceCart`, `crash`), resident allies (`g.rock.allies`, codex 3 Simeon / 5 River), Prismatic Shard,
+  every encounter card (`rockTreachery`), `rockHunters` (Dangerous Ride: grid adjacency, twice), `rockEnding` (Day 1
+  log: R1 Simeon survived / R3, River, bonus XP). Steps named `rock*` go to `rockStep`. Day 1 only for now.
+
+## The Twisted Hollow (Night 1, `isHollow`)
+
+  The Twisted Hollow (Night 1) is the very last section (`isHollow(g)`, `HOLLOW` codes, `g.hollow`: `dark` level,
+  `woods` deck, `pursuit` enemies (out of play, keep their tokens), `lantern` {boon, lit, owner, loc, exhausted},
+  resident `allies` (Rosa, Bertie, Judith, Theo) with `hurt`, Wall of Thorns `attached`, Poisonblossom `growth`,
+  `peeked` locations, Judith/Theo `extra` actions, `massive` attackers). Setup asks truth/lie (`hollowIntro`: Boon
+  lantern + cultist + Meadow start, or faint lantern + elder thing + random start, Meadow in the deck), then
+  `woodsAround` places 4. `isDark` (unrevealed always Dark; the lit lantern lights its location, with the Boon also
+  connecting ones), `hollowRevealed` (Deepening Dark places woods around every reveal; location forced effects,
+  which the Boon lantern may cancel), `gather` (Gathering Darkness), `hollowAct` (act 1 → codex Σ steps
+  `hollowBear*`, `hollowRemake` puts the Twisted Hollow in the bottom 4; act 2 → `relayout` by `HOLLOW_DIAGRAM`,
+  12 / 13 woods), Back to the Vale! is act 3 + agenda 2 at once. `keyText` drops the other time of day's keywords;
+  `massive`/`engagedWith` (Black Amanita), Elusive/Alert/Retaliate in `hollowTestDone`/`hollowAfterAttack`,
+  `compact` slides a lonely location next to the others. Prompts that must follow a story window go through `ask`
+  (a queued `hollowAsk` step). `hollowEnding` writes the log (`#flag` lines are campaign keys).
+
+## Dawn of the Second Day (Day 2 prelude, `isDawn`)
+
+  Dawn of the Second Day (Day 2 prelude) is the very last section (`isDawn(g)`, `DAWN` codes, `g.dawn`): `isVale` is true
+  for it too, so it reuses the Vale (layout, links, parley, location codex, tokens with day 2); `readCodex` →
+  `dawnCodex` (codex 1, 3–17 from GUIDE.dawn_of_the_second_day: Notes in `dawn.log` = the campaign log's flags, new
+  ones in `dawn.flags`, bonus XP per investigator in `dawn.xp`), `dawnStep` for steps named `dawn*` (`dawnFatigue`,
+  `dawnMeal`, `dawnSetup`, `dawnBoarding` codex 9 — repeatable, extra options cost actions —, `dawnGift` codex 16,
+  `dawnFlip` → codex 17). `crossedOut`/`inLog` read the log (Judith at The Crossroads only if her section exists).
+  Codex 14 (`dawn.store`): no errand → spend 3 for an Item, open again once "running an errand" (codex 10). The act has
+  no objective: `canFlipAct` lets the active investigator tap it (A Mistake → codex 17). `dawnAgendaEnds` → R1
+  (bertie_was_rescued) / R2. Gnawing Hunger is `i.physical` (trauma at the end). The Hemlock Curse (`HEMLOCK_CURSE` in
+  data.ts, a hidden skill weakness in PCARDS) is rules everywhere: `iconsFor` negative, `curseFailed` (hand discarded),
+  `curseTurnEnd` (random discard). In the Vale preludes every drawn weakness is cancelled (`drawPlayer`).
+
+## Hemlock House (Day 2, `isHouse`)
+
+  Hemlock House (Day 2 survey) is the very last section (`isHouse(g)`, `HOUSE` codes, `g.house`). Rooms are a grid:
+  x = column (0–2), y = 4 − floor (`floorOf`; the Cellar is y 4 / floor 0); `houseConnected` = adjacency + Library
+  secret passages (`passages`). Seals are `l.seal`. An enemy-location is the location with its code + 'b' (`isLiving`)
+  plus an Enemy with `site` = the location id (`siteEnemy`): Massive (`massive` covers g.house), no attacks of
+  opportunity (`spendAction` skips "Cannot make attacks of opportunity"), never moves with you; `LIVING_HP` adds the per
+  investigator health. `flipToEnemy` runs the "when revealed" effects; `houseRemoveLoc` (defeated → victory display,
+  `h.defeated`++, the column slides down, everything there moves to the room that slid in or a chosen neighbour, an
+  empty middle column pulls the left one over). `predation` (bag made by agenda 1b: cultist ×2, tablet, elder thing;
+  `pred`/`predAside`), `nearestToMost`/`flipOne`, `houseAgenda` (The Living House, Dark and Stormy — Fire! on the
+  leftmost top room —, The Walls Close In), `houseAct` (→ `act2` 'heart' with the Shapeless Cellar, or 'against'; a
+  tie asks), `houseLocAbilities` (seal, the agenda's ⚡ wake-your-room, Washroom, Parlor, Foyer move/resign, Fire!,
+  Locked Door), `houseTreachery`, `houseToken`/`houseTokenAfter`/`houseFailed` (Retaliate, the Cellar), the residents
+  (`allies`, `houseParleyOpen`, `reunited`, `houseCodex` 4/7 → Σ, Θ with Rosa), `houseEnding` (seal / victory bonus XP).
+  Fungal Rot blanks an asset (`blanked`), Desiccation is a damage cost on `play`, Downpour outside your turn is `h.lose`.
+  Steps named `house*` go to `houseStep`.
+
+## The First Evening (`evening.ts`)
+
+  `evening.ts` is The First Evening (no table, no engine Game): `eveStart(log)`/`eveAnswer(e, id)` step through pages
+  (`story` = a guide story id, `choose` = options, residents' cards as `code`), each investigator decides to eat,
+  then picks a different seat (codex Θ Δ Σ Ω Γ Π; a lone investigator picks two, Π not first); the branches read
+  `EveLog.flags` (simeon_disappeared, the_peters_family_was_reunited, leah_searched_the_pearl_ruins). `eveApply`
+  writes the result into the campaign log: relationships, notes, flags, decks (Worry Rock / Helen Peters),
+  `xpLocked` (prelude bonus XP — spendable only after the next scenario), `step` (the_twisted_hollow or a night survey).
+
+## The Second Evening (`secondevening.ts`)
+
+  `secondevening.ts` is The Second Evening (same pattern: `secStart(log)`/`secAnswer(s, id)`, `secApply`): intro_1 →
+  intro_2 if simeon_survived, else intro_3 + leah_is_searching_for_simeon + `simeon_crossed_out` → intro_4 → each
+  investigator picks a different `DANCES` codex (1–8 residents, 9 alone, Ω Helen, Θ Marquez; a lone investigator picks
+  two). A resident's codex needs `inLog` and not `crossedOut` (tonight's flags count); 3–8 dance only at Relationship
+  3+ (`<key>_shared_a_dance`, `out.dances` = the hidden dance_count), else `<key>_refused`. Codex 2: leah_busy while
+  she searches. Ω: helen_joined → helen_shared_a_dance; the_peters_family_was_reunited → helen_peters_joined_the_survey
+  + Helen (10703) to a chosen deck (or no one); else theo_rejected_his_family. Θ: `out.resources` 2. Resolutions:
+  R1 → (madame_pearls_diary_was_recovered: R2 + The Pearl Diary 10715) → R3 → R4 (bertie_was_rescued) or R5
+  (bertie_had_an_epiphany) → R6 → earn_xp → next: the_longest_night, or a night survey (+tablet, skull, elder thing).
+  `secApply` writes flags (+ 'the_second_evening'), notes, decks, `xpLocked` (+bonus), `counts.dance_count`,
+  `startResources` (for the next scenario's setup, not read yet), `step`/`nextSurvey`.
+
+## The Longest Night (Night 2, `isNight`)
+
+  The Longest Night (Night 2) is the very last section of engine.ts (`isNight(g)`, `NIGHT` codes, `g.night`). A cross
+  of locations (`NIGHT_FARM_AT`/`NIGHT_OUTER_AT`: The Farmhouse at x 3, y 2; `n.spots` names each arm, `spotName`):
+  plain grid adjacency. Setup (`setupNight`): Helen from a deck into play if she shared a dance, `startResources`,
+  trauma, the Ursine Hybrid at the west Outer Fields (wounded), the Enemy deck (`n.enemyDeck`/`enemyDiscard`, 14
+  cards), Fire! ×5 and Ajax set aside. Steps: `nightAskConfront` → `nightConfront` (tokens by `dance_count` — Setup
+  `counts`, else the `_shared_a_dance` flags; faced_the_night_alone) → `nightStartAt` per investigator → `nightDefenses`
+  (decoy, trap, 1 barrier each, clues 2/3) → `nightResidents` (Rosa + dancers, evenly; the others' codex closed).
+  Barriers are `n.barriers[edgeKey(a, b)]`, decoys/traps `n.decoys`/`n.traps` (location ids; not The Farmhouse);
+  `placePrompt`/`nightPlace` (at a location or anywhere; Milkhouse redirect). The enemy phase: `nightMoves` →
+  `keywordStep`/`keywordMove` (Hunter: nearest investigator, lead on ties; Patrol: The Farmhouse; the Ursine Hybrid's
+  Fields all connect; barriers cancel the move, `enters` springs traps/decoys — `ignores()` — and the Vineyard heals;
+  Pasture moves again), `nightCaptives` (ready unengaged enemies at The Farmhouse `maul`: damage + horror), Massive.
+  `n.stalled` (decoys) re-exhaust in upkeep. The Onslaught: `totalDoom` subtracts other doom (`doomInPlay`), each
+  mythos `nightEnemyDraw` (spawn by direction / fewest / most; `cancelDraw` = codex 6). `nightAgenda` (A Final
+  Sacrifice: trauma or a dancer crossed out) → `nightAct` (R1 ≤ 4 damage / R2). `rush` = "readies, moves, engages
+  and attacks" (Incursion, tablet). Codex 2–8 (`nightCodex`, `STOOD`), Θ (`nightTheta`), Ω (`nightOmega`, Barn).
+  `nightEnding`: devoured (`#killed:<code>`), bonus XP by damage (`CAPTIVE_XP`), Madness weakness on R3, `adds`
+  (Ajax, Rosa — both in `STORY_DECK`). Shared with Hemlock House: Downpour, Fungal Rot, Desiccation, Fire! test
+  (`houseUnattach`), via `g.house ?? g.night`. Frozen in Fear (`frozen`/`frozenPay`), Dissonant Voices (`playable`).
+
+## Dawn of the Final Day (Day 3 prelude, `isFinal`)
+
+  Dawn of the Final Day (Day 3 prelude) is placed right after Dawn of the Second Day (`isFinal(g)`, `FINAL` codes,
+  `g.final`; `isVale` is true, and the codex's bonus XP / notes / flags live in `g.dawn` like Day 2 — `relChange`,
+  `xpAll`, `dawnNote`, `hasFlag`, `dawnGift`, `dawnBoarding` (codex 9: William → Mill, Theo → Store, River → Boarding
+  House), `dawnFatigue` are shared). `setupFinal`: the Morning Crossroads / Old Mill (`10690a`/`10691a`, mapped to the
+  Day codes by `valeCode`/`valeLoc` for links and residents), Rachel + Judith at The Crossroads, `gone` = crossed out
+  or never in the log (their codex closed via `FINAL_CLOSED`), doom = players. `finalCodex` (1, 2, 4–11, 13–16) reads
+  the log (`area:<area>` flags come from App's `startFinal`; `<name>_stood_by_you`, `william_took_heart`,
+  `scheme_is_in_motion`, `thing_in_the_depths_was_defeated`, `simeon_plan_is_underway`/`plan_is_underway`).
+  `finalCodexOpen` (9 always; 14 without the plan once per investigator; plan codexes stay open until
+  `finalFirework`). `FIREWORKS` (skills/difficulty per codex), `f.fireworks` tally. Codex 7 spawns `FINAL.shadow`
+  (the House's Miasmatic Shadow rules: `hitEnemy`, `shadowWakes` also run when `g.final`) and Judith goes to
+  `f.allies` (extra fight via `bonusAction`). The Old Mill: `millClue` loc ability with `cost: 2` (loc abilities may
+  cost more than 1 action). Act flip → `finalFlip`/`finalBliss` (2 XP, mental trauma or random basic Madness).
+  `finalAgendaEnds` → R2 if bertie_had_an_epiphany else R1; defeat → no_resolution. `finalEnding`: doom_on_lead,
+  dr_marquez_has_a_hunch (+ dr_marquez_ready_for_fate_of_vale), the_vale_is_full_of_fireworks,
+  `plan_is_underway_count:<n>`. `killedIn(flags)`; reinforced investigators carry `reinforced:<code>`.
+
+## The Silent Heath (Day 3, `isHeath`)
+
+  The Silent Heath (Day 3 survey) is the very last section of engine.ts (`isHeath(g)`, `HEATH` codes, `g.heath`):
+  `HEATH_AT` (Ruins 2,0 · Grove 3,1 · Slope 4,0, linked by their icons; everything else by grid adjacency,
+  `heathConnected`), Mother Rachel at the Slope (codex 1: `heathCodex`), `codex` closed: c2 always, theta1/theta2
+  unless a deck holds Dr. Marquez (10702; `heathDiscovered` → `heathTheta`, act 1 draw 3 / act 2 clear treacheries
+  beneath a location). The cards beneath locations are `heath.beneath[locId]` (top first; `seen` = a top card looked
+  at): act 1b (`heathAct`) puts the 3 set-aside Horrors in the Rock caves (`heath.horrors`) at `HEATH_CAVES_AT` and
+  deals the 3 Lairs + top 3 encounter cards, one beneath each location. `drawBeneath` → Crystal Remains (into
+  `i.play` as an InPlay with an ENC code — `soakOf` gives health/sanity for soaking, assign and the UI) / `lairOut`
+  (`emptyNextTo`, codex Ψ Ω Φ: 1 remains + top 2 encounter cards shuffled beneath it; Larval Tunnel spawns a Colorless
+  Larva) / anything else `revealEnc`. `remainsLost` (defeated, or the investigator is) → beneath the nearest Lair;
+  `toVictory` (Crystal Grove, resigning at the Ruins). `isAloof` (Insects lose aloof in agenda 2 or with the Brood
+  Queen at their location; used by `engageAll`/`fightTargets`), `heathMoves` (Hunter; Patrol to the nearest Cave with
+  clues), `heathShroud` (Brood Soldier +2, Mineral Tunnel), `heathHp`/queen fight in `enemyStat`, `silence` (agenda
+  forced tokens → `broodQueen`, codex Σ), Larva dies after attacking (`heathAfterAttack`), Retaliate/Alert/Iridescent
+  in `heathFailed`, `heathToken`/`heathTokenAfter`, `heathTreachery` (shares the House's Whispers/Mutations/Enervation/
+  Fungal Rot steps and Rock's Chroma/Calcification/Gleam via `(g.rock ?? g.heath)` / `(g.house ?? g.night ?? g.heath)`),
+  `heathAgenda` (Strange Creatures, Swarmed!), `heathRoundEnds` (act 1 objective at the Ruins), `heathOutcome`
+  (remains in the victory display → R1 3 / R2 1–2 / no resolution), `heathEnding` (`over.chain` = the resolutions in
+  order: [no_resolution,] R1|R2 → R3 → R4, or no_resolution → R4; `#` log lines are flags). `Investigator.doom`
+  (doom_on_lead) counts in `totalDoom`. The Day Three set's Otherworldly Visions (10680) is in the encounter deck.
+  Steps named `heath*` go to `heathStep`. Day 3 only for now.
+
+## The Final Evening (Day 3 prelude, `isEve`)
+
+  The Final Evening (Day 3 prelude) is the very last section of engine.ts (`isEve(g)`, `EVE` codes, `g.eve`; `isVale` is
+  true, codex bonus XP / notes / flags live in `g.dawn` like the other preludes — `hasFlag`, `dawnNote`, `xpAll`,
+  `relChange` are shared; `g.dawn.log` = the campaign log flags + `area:<area>` from App's `startEve`). `setupEve` lays
+  the Vale (Crossroads/Old Mill on their Evening sides `10690b`/`10691b`, mapped by `FINAL_BASE`), then `eveIntro`
+  asks believed / lied / interrupted (`g.eve.choice`; no `dr_marquez_has_a_plan` → interrupted; believe/lie need
+  Rachel at 3) and adds the tokens to `v.added`; `eveSetup`: Leah crossed out if `area:north_point_mine` is missing,
+  `d.gone` removed (codex closed), start at the Boarding House (interrupted) or The Crossroads, Rachel (asset) at The
+  Crossroads, Bertie (`10701b`) there if bertie_had_an_epiphany (else codex `omega` closed), `EVE_SPAWN` residents on
+  their asset side above the threshold, else enemy side (`<code>b`, codex closed), William/River in `e.aside`,
+  Frenzied Revelers (Commons, + Chapel at 3–4 players), Dr. Marquez into `e.allies` (interrupted; taken out of her
+  deck, put back by `over.adds`; +1 i/a in `skillValue`; codex `theta` when you discover your location's last clue).
+  Parleys: `eveParleyOptions`/`eveParley` (asset side → `PARLEY`/codex; enemy side `e<uid>` → `EVE_PARLEY` →
+  `eveParleyWon`: set aside into `e.aside`, a Reveler is removed). `eveLocAbilities` (Old Mill → codex 12, Crossroads
+  Parley `exhort` → `eveExhortTo` moves 1 damage via `hitEnemy(…, 'move')`, the Day codex/abilities elsewhere).
+  `eveCodex` (1 lied/plain/believed: Rachel → enemy `10693b` with +2/inv health, or flip every resident + spawn the
+  aside ones + `e.lambs` / agenda stage 2; 2–8 by the log's notes, `eveTakeControl`; 4/5 set the other heir to 0 and
+  spawn them as an enemy; 13 → `eveHashing` / `e.hashing` → truce; 9–16 Evening effects; omega/theta). Lambs: no
+  codex (`eveCodexClosed`), evade a Resident by 2 → `eveLambAsk` → victory display, `eveLambsCheck` (1 + players →
+  R3). `eveTestDone` (Retaliate, Alert, Elusive), Elusive after attacks (`attack`), `eveRedirect` (Bertie soaks
+  Resident damage while ready), `eveRachelHits` (after you hurt her, a different Resident enemy there attacks),
+  `eveDefeated` (Reveler → 1 doom; Bertie → codex Ω; Rachel → R1; residents → victory display), `eveBertie` (Patrol
+  toward Rachel), `eveAgendaEnds` (The Sleep: `eveSleep` trauma choice, defeated → no_resolution; Lambs: resign).
+  `eveEnding`: `over.chain` R1→R4 / no_resolution→R4 / (believed) no_resolution→R2→R3 / R3; `#devoured`. Steps named
+  `eve[A-Z]*` go to `eveStep` (not `evaded`).

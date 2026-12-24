@@ -6,10 +6,10 @@ Goal: Hemlock Vale looks, feels and plays like *The Innsmouth Conspiracy* and *T
 
 **Claude:** do only the first unticked step (or the one Kris names), then stop.
 
-1. Read the step and the "Checklist for a new scenario" in CLAUDE.md. Devil Reef and Traces to Nowhere are the models to match.
+1. Read the step, `docs/hemlock.md` and the "Checklist for a new scenario" in CLAUDE.md. Devil Reef and Traces to Nowhere are the models to match.
 2. Look at it before and after at 932×430 and 430×932, early and late in the scenario, next to Devil Reef or Traces.
 3. Games already saved must still load. Rules changes get a test. Run `npx tsc --noEmit -p .`, `npm test`, `npm run build`.
-4. In the same commit: change `[ ]` to `[x]` here with the date, and update CLAUDE.md and README.md if they changed.
+4. In the same commit: change `[ ]` to `[x]` here with the date, and update the notes (`docs/`, CLAUDE.md) and README.md if they changed.
    If part of the step is left over, don't tick it: write what is left under it.
 5. Push to main (it publishes), then give Kris the play link and the name of the next step.
 

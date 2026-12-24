@@ -7,11 +7,11 @@ Goal: *The Drowned City* plays from start to finish, and looks, feels and sounds
 
 **Claude:** do only the first unticked step (or the one Kris names), then stop.
 
-1. Read the step, "The Drowned City" under Next steps and the "Checklist for a new scenario" in CLAUDE.md. Devil Reef,
+1. Read the step, `docs/drowned-city.md` and the "Checklist for a new scenario" in CLAUDE.md. Devil Reef,
    Horror in High Gear and Traces to Nowhere are the models to match.
 2. Look at it before and after at 932×430 and 430×932, early and late in the scenario.
 3. Games already saved must still load. Rules changes get a test. Run `npx tsc --noEmit -p .`, `npm test`, `npm run build`.
-4. In the same commit: change `[ ]` to `[x]` here with the date, and update CLAUDE.md and README.md if they changed.
+4. In the same commit: change `[ ]` to `[x]` here with the date, and update the notes (`docs/`, CLAUDE.md) and README.md if they changed.
    If part of the step is left over, don't tick it: write what is left under it.
 5. Push to main (it publishes), then give Kris the play link and the name of the next step.
 
