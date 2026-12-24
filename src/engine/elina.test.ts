@@ -391,6 +391,8 @@ test('The Rescue with 2 investigators: both the kidnapper subdued and Elina free
 	const k = g.enemies.find((x) => x.code === e.kidnapper)!
 	g = step(g, { k: 'hitEnemy', inv: 0, enemy: k.uid, n: 99 })
 	g = settle(g)
+	// Roland's own reaction to a defeat comes first
+	if (g.prompt?.kind === 'choose' && g.prompt.then === 'heroDo') g = settle(apply(g, { t: 'choose', id: 'skip' }))
 	assert.ok(g.over)
 	assert.notEqual(g.over!.resolution, 'R1')
 })

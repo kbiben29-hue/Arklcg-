@@ -115,7 +115,7 @@ export function abilities(code: string): Ability[] {
 		const m = line.match(/^((?:\[(?:action|fast|free|reaction)\]\s*)+)(.*)$/)
 		if (!m) continue
 		const marks = m[1]
-		const timing: Ability['timing'] = marks.includes('action') ? 'action' : marks.includes('reaction') ? 'reaction' : 'fast'
+		const timing: Ability['timing'] = marks.includes('[action]') ? 'action' : marks.includes('reaction') ? 'reaction' : 'fast'
 		const actions = (marks.match(/\[action\]/g) ?? []).length
 		let rest = m[2]
 		let condition = ''

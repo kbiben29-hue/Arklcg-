@@ -97,5 +97,14 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
 
 - [ ] **12. More player cards working on their own, part 1: investigator abilities.** Go through every investigator's
   reaction and ⚡ ability and automate the ones still done by hand.
+  - Done 2026-12-24 (`HERO` in engine.ts, `hero.test.ts`), 28 investigator cards: Roland, "Skids", Agnes, Joe (12004), both Dexters, Daniela (08001), Zoey, Rex,
+    Pete, Mark, Yorick, Leo, Ursula, both Carolyns, Rita, Tommy (06001), Trish (07003), Kymani's ⚡, Charlie Kane, Lucius, Harvey, Winifred, André,
+    Marie (60451), Stella, Jenny (90084, the reaction). Tap your portrait for a ⚡ ability; one not automated opens "Do this by hand".
+  - Left, 12b (tokens and tests): Wendy, Mateo (04004, 90081), Jacqueline, Silas, Isabelle, Minh, Darrell, Jim (90049), Sister Mary, Kōhaku, Zoey (90059),
+    Wendy (90037), Rex (90078), both Agathas, "Skids" (90008).
+  - Left, 12c (the rest): Daniela (12001), additional actions that may only be used for one thing (Daisy, Finn, Trish 12007, Alessandra, Miguel, Bob, Tony…), Sefina, Lola, Diana, Mandy, Monterey (both),
+    Vincent, Kymani's reaction, Amina, Kate, Hank and his two Resolute sides, Marion, Michael, Gloria, George, Subject 5U-21, Nathaniel, Tommy (60151),
+    Daisy (90001), Roland (90024), Pete (90046), Jenny's ⚡ (90084), Carson. Also: Ursula and Daniela offer only the basic action, not an Investigate or Fight ability on a card;
+    the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).

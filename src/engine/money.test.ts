@@ -340,7 +340,7 @@ test('the bot plays Blood Money to the end, 1–4 investigators, every difficult
 	const seen: Record<string, number> = {}
 	let far = 0
 	for (let k = 0; k < 40; k++) {
-		const g = fresh({ players: 1 + (k % 4), seed: 700 + k, difficulty: (['easy', 'standard', 'hard', 'expert'] as const)[(k >> 2) % 4], blood: k % 7, flags: k % 3 ? ['killed_julia_stern'] : ['defeated_zburamoarte'], extra: k % 5 ? [] : [COBC.charlie, COBC.reynolds] }, 'blood_money')
+		const g = fresh({ players: 1 + (k % 4), seed: 1900 + k, difficulty: (['easy', 'standard', 'hard', 'expert'] as const)[(k >> 2) % 4], blood: k % 7, flags: k % 3 ? ['killed_julia_stern'] : ['defeated_zburamoarte'], extra: k % 5 ? [] : [COBC.charlie, COBC.reynolds] }, 'blood_money')
 		if (k % 2) for (const i of g.invs) (i.hp = 30), (i.san = 30)
 		// one in three begins with Priscilla Thomas gone and clues in hand, to get to the last act more often
 		if (k % 3 === 0) {

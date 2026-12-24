@@ -154,7 +154,7 @@ import { PartyScene, partyOver } from './PartyScene'
 
 type Act = (it: Intent) => void
 const isJuliaCode = (code: string) => code >= '13024' && code <= '13026'
-type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | { kind: 'maelstrom' } | null
+type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'self' } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | { kind: 'maelstrom' } | null
 
 export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onBlood?: () => void; onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
@@ -575,7 +575,8 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 		counter[s] = k + 1
 		slotCards.push(used[s]?.[k] ?? null)
 	}
-	const press = usePress(undefined, () => openZoom(me.code))
+	const own = g.prompt?.kind === 'turn' && g.prompt.inv === me.idx ? abilityOptions(g, me, 'turn').filter((a) => a.uid === 'inv') : []
+	const press = usePress(() => (own.length ? setPop({ kind: 'self' }) : openZoom(me.code)), () => openZoom(me.code))
 	return (
 		<>
 			<div style={{ position: 'absolute', left: 10, top: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -590,7 +591,7 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 					))}
 			</div>
 			<div className="frame v-portrait" style={{ left: 4, top: 64, width: 196, height: 170, padding: 4, display: 'flex', gap: 4 }}>
-				<div {...press} style={{ flex: 1, cursor: 'pointer', position: 'relative' }}>
+				<div {...press} style={{ flex: 1, cursor: 'pointer', position: 'relative', ...(own.some((a) => a.ok) ? { boxShadow: '0 0 0 2px #e8cf8f, 0 0 14px #e8cf8f' } : {}) }}>
 					<Art code={me.code} crop={CROP.portrait} style={{ width: '100%', height: '100%', borderRadius: 2 }} />
 					<Sealed g={g} i={me} />
 					{(me.doom ?? 0) > 0 && (
@@ -1660,7 +1661,13 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 								{t.autoFailOn && <div style={{ fontSize: 14, color: '#8b1e1e' }}>Revealing {t.autoFailOn.replace('_', ' ')} fails automatically.</div>}
 								{fast.length > 0 && (
 									<div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 8 }}>
-										{fast.map((f) => (
+										{fast.filter((f) => f.uid === 'inv' && f.ok).map((f) => (
+											<div key={`inv-${f.ab}`} style={{ width: 84 }}>
+												<CardView code={f.code} w={84} onClick={() => act({ t: 'ability', uid: 'inv', ab: f.ab })} />
+												<div style={{ fontSize: 12 }}>⚡ Use</div>
+											</div>
+										))}
+										{fast.filter((f) => f.uid !== 'inv').map((f) => (
 											<button key={`${f.uid}-${f.ab}`} className="btn small" disabled={!f.ok} onClick={() => act({ t: 'ability', uid: f.uid, ab: f.ab })}>
 												{card(f.code).name}: {strip(f.label).split(':').slice(1).join(':').slice(0, 40) || 'use'}
 											</button>
@@ -2114,6 +2121,21 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 			</div>,
 		)
 	}
+	// your own ability: the investigator card is the thing to tap
+	let useCard: (() => void) | undefined
+	if (pop.kind === 'self') {
+		code = me.code
+		const own = abilityOptions(g, me, 'turn').filter((a) => a.uid === 'inv')
+		const first = own.find((a) => a.ok)
+		if (first && myTurn) useCard = () => go({ t: 'ability', uid: 'inv', ab: first.ab })
+		info = useCard ? <b className="gold">Tap the card to use: {strip(first!.label).slice(0, 110)}</b> : 'Nothing to use right now.'
+		for (const ab of own.filter((a) => a !== first))
+			buttons.push(
+				<button key={ab.ab} className="btn" style={{ whiteSpace: 'normal', textAlign: 'left', fontSize: 14 }} disabled={!myTurn || !ab.ok} onClick={() => go({ t: 'ability', uid: 'inv', ab: ab.ab })}>
+					{strip(ab.label).slice(0, 90)}
+				</button>,
+			)
+	}
 	if (pop.kind === 'asset') {
 		const c = me.play.find((x) => x.uid === pop.uid)
 		if (!c) return null
@@ -2277,7 +2299,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 	return (
 		<div className="overlay" onClick={close}>
 			<div className="frame pop" style={{ position: 'relative', display: 'flex', gap: 16, padding: 18 }} onClick={(e) => e.stopPropagation()}>
-				<CardView code={code} back={back} w={220} />
+				<CardView code={code} back={back} w={220} onClick={useCard} />
 				<div style={{ width: 300, display: 'flex', flexDirection: 'column', gap: 8 }}>
 					<div className="title gold" style={{ fontSize: 22 }}>
 						{back ? ((card(code) as { backName?: string }).backName ?? (g.rock ? card(code).name : 'Tidal Tunnel')) : card(code).name}
