@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { CLASSES, GUIDE, PCARDS } from '../data/data'
 import { check } from '../data/decks'
 import { changes, isLocked, offers, swap, upgradeCost, upgradeOffers, type Offer } from '../data/upgrade'
-import { loadTicLog, loadTtn, saveTicLog, ticFresh, ticUpgrade, type DeckLog, type TicLog } from '../store'
+import { loadRewards, loadTicLog, saveTicLog, ticFresh, ticUpgrade, type DeckLog, type TicLog } from '../store'
 import { Art, CardView, CROP } from './Card'
 import { ClassIcon } from './icons'
 import { useStage } from './Stage'
@@ -33,7 +33,7 @@ export function Upgrade({ onHome, onNext, book = TIC_BOOK }: { onHome: () => voi
 	const [failed, setFailed] = useState(false)
 	const [leaving, setLeaving] = useState(false)
 	const vertical = useStage().vertical
-	const rewards = useMemo(() => loadTtn().rewards, [])
+	const rewards = useMemo(() => loadRewards(book === TIC_BOOK ? undefined : 'cob'), [book])
 
 	const code = log?.investigators[k] ?? ''
 	const inv = PCARDS[code]

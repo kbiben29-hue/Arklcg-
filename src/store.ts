@@ -5,7 +5,7 @@ import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
 import type { Difficulty, Game, Investigator } from './engine/types'
-import { COB, BLOOD_BLIGHT, COB_STORY, GUIDE, INVESTIGATORS, PCARDS, TIC_STORY, requirements } from './data/data'
+import { CHOSEN, COB, BLOOD_BLIGHT, COB_STORY, GUIDE, INVESTIGATORS, PCARDS, TIC_STORY, requirements } from './data/data'
 import { upgradeCost, upgradeErrors } from './data/upgrade'
 import { settleHideouts, settleReef } from './engine/engine'
 
@@ -747,4 +747,16 @@ export const loadCobLog = (): CobLog | null => {
 	const l = read<(Partial<CobLog> & { investigators: string[] }) | null>('ark.cob', null)
 	return l?.investigators ? cobSettle(l) : null
 }
-export const saveCobLog = (l: CobLog) => write('ark.cob', cobSettle(l))
+export const saveCobLog = (l: CobLog) => {
+	// a new campaign writes over the log: what the last one earned stays earned
+	const old = read<{ flags?: string[] } | null>('ark.cob', null)
+	if ([l, old].some(chosenEarned)) write('ark.rewards', [...new Set([...read<string[]>('ark.rewards', []), CHOSEN])])
+	return write('ark.cob', cobSettle(l))
+}
+const chosenEarned = (l: { flags?: string[] } | null) => !!l?.flags?.includes('earned_chosen_of_zburamoarte')
+/** Campaign reward cards that decks may take: Aziza Steer (Traces to Nowhere) and Chosen of Zburamoarte (Children of Blood, for
+ * the other campaigns only). A campaign won before `ark.rewards` existed counts too: its log says so. */
+export const loadRewards = (campaign?: string): string[] => [
+	...loadTtn().rewards,
+	...(campaign !== 'cob' && (read<string[]>('ark.rewards', []).includes(CHOSEN) || chosenEarned(read<{ flags?: string[] } | null>('ark.cob', null))) ? [CHOSEN] : []),
+]

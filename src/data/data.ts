@@ -196,6 +196,15 @@ for (const code of COB_STORY) {
 	const blight = code === BLOOD_BLIGHT
 	PCARDS[code] = { code, name: e.name, sub: e.sub, type: blight ? 'treachery' : 'asset', cls: 'neutral', pack: 'cob', qty: 1, cost: e.cost ?? null, slot: e.slot, traits: e.traits, text: e.text, hp: e.hp, san: e.san, icons: e.icons, unique: e.hp ? 1 : undefined, hidden: 1, story: 'deck', ...(blight ? { permanent: 1, subtype: 'weakness' } : {}) } as PCard
 }
+/** Chosen of Zburamoarte, the reward for winning Children of Blood with The Blood Blight in a deck: a permanent player card
+ * (hidden until it is earned, see `loadRewards`) with two sides, Fighting the Hunger and Compelled to Feed. */
+export const CHOSEN = '13093a'
+export const CHOSEN_FED = '13093b'
+for (const code of [CHOSEN, CHOSEN_FED]) {
+	const e = CB.cards[code]
+	if (!e || PCARDS[code]) continue
+	PCARDS[code] = { code, name: e.name, sub: e.sub, type: 'asset', cls: 'neutral', pack: 'cob', qty: 1, limit: 1, cost: null, traits: e.traits, text: e.text, permanent: 1, hidden: 1, story: 'deck' } as PCard
+}
 export const GUIDE: Record<string, ScenarioGuide> = { ...T.scenarios, ...F.scenarios, ...TT.scenarios, ...TD.scenarios, ...CB.scenarios }
 export const BAGS = T.bags
 export const RULES = T.rules

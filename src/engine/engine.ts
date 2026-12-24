@@ -1,6 +1,6 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
-import { BAGS, BLOOD_BLIGHT, COB, COB_STORY, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
+import { BAGS, BLOOD_BLIGHT, CHOSEN, CHOSEN_FED, COB, COB_STORY, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
 import type { Abducted, Car, CobState, GearState, JobState, LairState, LightState, MaelState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
@@ -287,6 +287,9 @@ function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 
 // ---------------------------------------------------------------- set up
 export function newGame(s: Setup): Game {
+	return chosenBegins(setUp(s))
+}
+function setUp(s: Setup): Game {
 	const g: Game = {
 		v: 1,
 		seed: s.seed,
@@ -819,6 +822,7 @@ function exec(g: Game, s: Step) {
 			if (s.k.startsWith('traces')) return tracesStep(g, s)
 			if (s.k.startsWith('job')) return jobStep(g, s)
 			if (s.k === 'cobGo') return moveTo(g, i!, s.choice)
+			if (s.k.startsWith('chosen')) return chosenStep(g, s)
 			if (s.k.startsWith('cob')) return cobStep(g, s)
 			if (s.k.startsWith('river')) return riverStep(g, s)
 			if (s.k.startsWith('horizon')) return horizonStep(g, s)
@@ -1700,6 +1704,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	const ip = c as InPlay
 	if (ab.spend && (ip.uses ?? 0) < ab.spend.n) return false
 	if (ab.resources && i.resources < ab.resources) return false
+	if (c.code === CHOSEN_FED) return chosenFeeds(g, i, ip)
 	if (COB_STORY.includes(c.code)) return cobAbility(g, i, ip)
 	const limitKey = `${c.code}#${idx}@${ab.limit === 'phase' ? 'phase' : ab.limit === 'game' ? 'game' : 'round'}`
 	if (ab.limit && i.used.includes(limitKey)) return false
@@ -2533,6 +2538,11 @@ function checkDefeat(g: Game) {
 		if (g.gear) gearOut(g, i)
 		if (g.light) g.light.captured = g.light.captured.filter((x) => x !== i.idx)
 		if (g.cob) cobGone(g, i)
+		if (g.chosen?.owner === i.idx) {
+			chosenRelease(g, g.chosen.sealed)
+			const c = chosenCard(g)
+			if (c) c.code = CHOSEN
+		}
 	}
 	if (g.gear && active(g).length) now(g, { k: 'gearCheckAct' })
 	if (g.lair && active(g).length) now(g, { k: 'lairCheck' })
@@ -2876,6 +2886,7 @@ function commitIntent(g: Game, it: Intent): boolean | void {
 
 export function tokenValue(g: Game, tok: string, i: Investigator, parley = false): { v: number; note: string; auto?: boolean; win?: boolean; again?: boolean } {
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
+	if (tok === 'blood' && !g.cob) return { v: -1, note: `Blood: −1, and reveal another token.${g.chosen && !isOut(g.invs[g.chosen.owner]) ? ` After the test it is sealed on ${g.invs[g.chosen.owner].name}.` : ''}`, again: true }
 	if (isVale(g)) return valeToken(g, tok, i, parley, hard)
 	if (isRock(g)) return rockToken(g, tok, i, parley, hard)
 	if (isHollow(g)) return hollowToken(g, tok, i, hard)
@@ -2967,14 +2978,23 @@ function revealToken(g: Game) {
 	let autoWin = !!tv.win
 	let chained: string[] = []
 	// with curse and bless tokens about, revealed tokens wait outside the bag until the test ends: none comes up twice
-	const strict = !!g.lair || !!g.deep
+	const strict = !!g.lair || !!g.deep || !!g.chosen
 	const left = [...g.bag]
 	take(left, tok)
+	// Hunting Nightgaunt doubles, and a token that ends the test at once counts, whatever its place in the chain (Chosen of Zburamoarte)
+	const chain = (x: string) => {
+		const xv = tokenValue(g, x, i, !!g.chosen && t.parley)
+		if (!g.chosen) return xv
+		if (g.elina && t.kind === 'evade' && typeof t.target === 'number' && enemy(g, t.target)?.code === ELINA.nightgaunt && xv.v < 0) xv.v *= 2
+		if (xv.win) autoWin = true
+		if (t.autoFailOn === x) xv.auto = true
+		return xv
+	}
 	const drawToken = () => (strict ? left.splice(pick(left.length, rng(g)), 1)[0] : g.bag[pick(g.bag.length, rng(g))])
 	// Hemlock Vale: the elder thing during a parley reveals another token (its value is added)
 	if (tv.again && (!strict || left.length)) {
 		const tok2 = drawToken()
-		const tv2 = tokenValue(g, tok2, i, false)
+		const tv2 = chain(tok2)
 		t.token2 = tok2
 		t.tokenValue += tv2.v
 		t.tokenNote = `${tv.note} Second token: ${tok2.replace('_', ' ')} (${tv2.v >= 0 ? '+' : ''}${tv2.v}).${tv2.note ? ' ' + tv2.note : ''}`
@@ -2984,7 +3004,7 @@ function revealToken(g: Game) {
 		const seen = [tok2]
 		while (more && (strict ? left.length > 0 : seen.length < 12)) {
 			const x = drawToken()
-			const xv = tokenValue(g, x, i, false)
+			const xv = chain(x)
 			seen.push(x)
 			t.tokenValue += xv.v
 			t.tokenNote += ` Then: ${x.replace('_', ' ')} (${xv.v >= 0 ? '+' : ''}${xv.v}).${xv.note ? ' ' + xv.note : ''}`
@@ -3011,24 +3031,28 @@ function revealToken(g: Game) {
 	// scenario token effects
 	const hard = g.difficulty === 'hard' || g.difficulty === 'expert'
 	const l = loc(g, i.loc)
-	if (isRock(g)) t.after.push(...rockTokenAfter(g, tok, t.success!, hard, i))
-	else if (isHollow(g)) t.after.push(...hollowTokenAfter(g, tok, t.success!, hard, i))
-	else if (isHouse(g)) t.after.push(...houseTokenAfter(g, tok, t.success!, hard, i))
-	else if (isNight(g)) t.after.push(...nightTokenAfter(g, tok, t.success!, hard, i))
-	else if (isHeath(g)) t.after.push(...heathTokenAfter(g, tok, t.success!, hard, i))
-	else if (isElina(g)) t.after.push(...elinaTokenAfter(g, tok, t.success!, hard, i))
+	// Chosen of Zburamoarte: every token of the chain has its effect, not only the first
+	const all = g.chosen ? t.seen : [tok]
+	const blood = g.chosen ? t.seen.filter((x) => x === 'blood').length : 0
+	if (blood) t.after.push({ k: 'chosenSeal', n: blood })
+	if (isRock(g)) t.after.push(...all.flatMap((x) => rockTokenAfter(g, x, t.success!, hard, i)))
+	else if (isHollow(g)) t.after.push(...all.flatMap((x) => hollowTokenAfter(g, x, t.success!, hard, i)))
+	else if (isHouse(g)) t.after.push(...all.flatMap((x) => houseTokenAfter(g, x, t.success!, hard, i)))
+	else if (isNight(g)) t.after.push(...all.flatMap((x) => nightTokenAfter(g, x, t.success!, hard, i)))
+	else if (isHeath(g)) t.after.push(...all.flatMap((x) => heathTokenAfter(g, x, t.success!, hard, i)))
+	else if (isElina(g)) t.after.push(...all.flatMap((x) => elinaTokenAfter(g, x, t.success!, hard, i)))
 	else if (isDeep(g)) t.after.push(...t.seen.flatMap((x) => deepTokenAfter(g, x, t.success!, i)))
-	else if (isReef(g)) t.after.push(...reefTokenAfter(g, tok, t.success!, hard, i))
-	else if (isGear(g)) t.after.push(...gearTokenAfter(g, tok, t.success!, hard, i))
+	else if (isReef(g)) t.after.push(...all.flatMap((x) => reefTokenAfter(g, x, t.success!, hard, i)))
+	else if (isGear(g)) t.after.push(...all.flatMap((x) => gearTokenAfter(g, x, t.success!, hard, i)))
 	else if (isLight(g)) t.after.push(...[tok, ...chained].flatMap((x) => lightTokenAfter(g, x, t.success!, hard, i)))
 	else if (isLair(g)) t.after.push(...t.seen.flatMap((x) => lairTokenAfter(x, t.success!, hard, i)))
 	else if (isMael(g)) t.after.push(...t.seen.flatMap((x) => maelTokenAfter(g, x, t.success!, i)))
-	else if (isTraces(g)) t.after.push(...tracesTokenAfter(g, tok, t.success!, hard, i))
-	else if (isJob(g)) t.after.push(...jobTokenAfter(g, tok, t.success!, hard, i))
+	else if (isTraces(g)) t.after.push(...all.flatMap((x) => tracesTokenAfter(g, x, t.success!, hard, i)))
+	else if (isJob(g)) t.after.push(...all.flatMap((x) => jobTokenAfter(g, x, t.success!, hard, i)))
 	else {
-		if (tok === 'cultist' && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
-		if (tok === 'tablet' && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
-		if (tok === 'elder_thing' && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
+		if (all.includes('cultist') && (hard || !t.success) && l && l.flood > 0) t.after.push({ k: 'tokenDamage', inv: i.idx, dmg: 1 })
+		if (all.includes('tablet') && (hard || !t.success) && i.keys.length) t.after.push({ k: 'tokenDamage', inv: i.idx, hor: 1 })
+		if (all.includes('elder_thing') && (hard || !t.success) && g.depths) t.after.push({ k: 'elderFail', inv: i.idx })
 	}
 	for (const x of t.seen) if (x === 'curse' || x === 'bless') take(g.bag, x)
 	g.prompt = { kind: 'result', inv: i.idx }
@@ -3228,7 +3252,8 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 				!(ab.resources && i.resources < ab.resources) &&
 				!(ab.limit && i.used.includes(limitKey)) &&
 				!(ab.timing === 'action' && i.actions < Math.max(1, ab.actions)) &&
-				!(COB_STORY.includes(c.code) && !cobAbilityOk(g, i, c.code))
+				!(COB_STORY.includes(c.code) && !cobAbilityOk(g, i, c.code)) &&
+				!(c.code === CHOSEN_FED && !chosenOk(g, i))
 			out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok })
 		})
 	return out
@@ -10232,7 +10257,7 @@ function silence(g: Game) {
 	const n = insectsInVictory(g)
 	if (!n) return
 	const toks = Array.from({ length: n }, () => g.bag[pick(g.bag.length, rng(g))])
-	const hit = toks.some((t) => (g.agenda.stage === 1 ? t === 'skull' || t === 'auto_fail' : isNaN(Number(t))))
+	const hit = toks.some((t) => (g.agenda.stage === 1 ? t === 'skull' || t === 'auto_fail' : (t !== 'blood' && isNaN(Number(t)))))
 	say(g, `${agendaCard(g).name}: ${n} token${n > 1 ? 's' : ''} for the Insects in the victory display — ${toks.map((t) => t.replace('_', ' ')).join(', ')}.`)
 	notice(g, {
 		kind: 'notice', style: 'card', title: `${agendaCard(g).name}: the silence breaks?`, code: agendaCard(g).code,
@@ -20409,6 +20434,71 @@ function maelStep(g: Game, s: Step) {
 	}
 }
 
+// ================================================================ Chosen of Zburamoarte, in the other campaigns
+// The reward for winning Children of Blood: 5 blood tokens in the bag for this game. Each one revealed during a test is −1 and
+// reveals another; after the test it is sealed on the owner, whoever took the test and whether or not it failed. The card has no
+// limit of 3 (that rule belongs to the campaign). `g.chosen` is only there when somebody has it. Steps named `chosen*`.
+function chosenBegins(g: Game): Game {
+	const has = g.invs.filter((i) => i.play.some((c) => c.code === CHOSEN))
+	if (!has.length) return g
+	// there is one copy in the box, and Children of Blood has blood tokens and rules of its own: there it stays in the box
+	for (const i of g.cob ? has : has.slice(1)) {
+		i.play = i.play.filter((c) => c.code !== CHOSEN)
+		say(g, g.cob ? `${nameOf(CHOSEN)} is a reward for other campaigns: ${i.name} plays without it.` : `There is only one ${nameOf(CHOSEN)}: ${i.name} plays without it.`)
+	}
+	if (g.cob) return g
+	g.chosen = { owner: has[0].idx, sealed: 0 }
+	for (let k = 0; k < 5; k++) g.bag.push('blood')
+	say(g, `${nameOf(CHOSEN)} (${has[0].name}): 5 blood tokens are added to the chaos bag for this game.`)
+	return g
+}
+const chosenCard = (g: Game) => (g.chosen ? g.invs[g.chosen.owner].play.find((c) => c.code === CHOSEN || c.code === CHOSEN_FED) : undefined)
+function chosenRelease(g: Game, n: number) {
+	const k = Math.min(n, g.chosen!.sealed)
+	g.chosen!.sealed -= k
+	for (let x = 0; x < k; x++) g.bag.push('blood')
+	if (k) say(g, `${k} blood token${k > 1 ? 's are' : ' is'} released from ${g.invs[g.chosen!.owner].name}.`)
+}
+const chosenPrey = (g: Game, i: Investigator) => g.enemies.filter((e) => e.loc === i.loc)
+const chosenOk = (g: Game, i: Investigator) => bloodOn(g, i) > 0 && (chosenPrey(g, i).length > 0 || i.damage > 0)
+function chosenFeeds(g: Game, i: Investigator, c: InPlay): boolean | void {
+	if (!g.chosen || !chosenOk(g, i)) return false
+	g.prompt = null
+	c.exhausted = true
+	say(g, `${i.name} feeds (${nameOf(CHOSEN)}).`)
+	chosenRelease(g, 1)
+	const prey = chosenPrey(g, i)
+	if (prey.length > 1) g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(CHOSEN)}: feed on which enemy?`, options: prey.map(cobFoe), then: 'chosenBite' }
+	else now(g, { k: 'chosenBite', inv: i.idx, choice: String(prey[0]?.uid ?? '') })
+}
+function chosenStep(g: Game, s: Step) {
+	if (!g.chosen) return
+	const i = g.invs[g.chosen.owner]
+	const c = chosenCard(g)
+	if (isOut(i) || !c) return
+	if (s.k === 'chosenSeal') {
+		let n = 0
+		while (n < s.n && g.bag.includes('blood')) take(g.bag, 'blood'), n++
+		if (!n) return
+		g.chosen.sealed += n
+		say(g, `${n} blood token${n > 1 ? 's are' : ' is'} sealed on ${i.name} (${g.chosen.sealed}).`)
+		if (c.code === CHOSEN) {
+			c.code = CHOSEN_FED
+			say(g, `${nameOf(CHOSEN)} flips: Compelled to Feed (+1 Combat, +1 Agility).`)
+		}
+	} else if (s.k === 'chosenBite') {
+		if (i.damage > 0) {
+			i.damage--
+			say(g, `${i.name} heals 1 damage.`)
+		}
+		if (!g.chosen.sealed) {
+			c.code = CHOSEN
+			say(g, `No blood is left on ${i.name}: ${nameOf(CHOSEN)} flips back to Fighting the Hunger.`)
+		}
+		if (s.choice) hitEnemy(g, i, Number(s.choice), 1, CHOSEN)
+	}
+}
+
 // ================================================================ Children of Blood: what every scenario shares
 // Blood tokens (−1, reveal another; on a failed test one is sealed on you: 3 at most on an investigator, 12 in all), the
 // keywords Predator, Doomed, Elusive, Patrol, Retaliate and Alert, The Blood Blight and the other story cards, and the
@@ -20428,7 +20518,7 @@ export const isCob = (g: Game) => g.campaign === 'cob'
 const isCivilian = (code: string) => hasTrait(code, 'civilian')
 const isMonster = (code: string) => hasTrait(code, 'monster')
 /** Blood tokens sealed on an investigator. */
-export const bloodOn = (g: Game, i: Investigator) => g.cob?.sealed[i.idx] ?? 0
+export const bloodOn = (g: Game, i: Investigator) => g.cob?.sealed[i.idx] ?? (g.chosen?.owner === i.idx ? g.chosen.sealed : 0)
 /** Every blood token of the campaign: in the bag and sealed. */
 export const bloodTotal = (g: Game) => inBag(g, 'blood') + (g.cob?.sealed ?? []).reduce((a, b) => a + b, 0) + Object.values(g.money?.sealed ?? {}).flat().filter((t) => t === 'blood').length
 const cobAsk = (g: Game, p: Prompt) => now(g, { k: 'cobAsk', p })

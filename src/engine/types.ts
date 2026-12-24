@@ -792,6 +792,8 @@ export interface Game {
 	horizon?: HorizonState
 	/** Children of Blood: what all its scenarios share */
 	cob?: CobState
+	/** Chosen of Zburamoarte (a Children of Blood reward) in another campaign: whose it is, and the blood tokens sealed on them */
+	chosen?: { owner: number; sealed: number }
 	/** River of Blood (Children of Blood, Scenario I) */
 	river?: RiverState
 	/** Traces to Nowhere (side story) */

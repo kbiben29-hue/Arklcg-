@@ -97,7 +97,7 @@ function Summary({ log, saved, buttons }: { log: CobLog; saved: boolean; buttons
 				{log.flags.includes('earned_chosen_of_zburamoarte') && (
 					<div>
 						<span className="dot" />
-						<span><b>Chosen of Zburamoarte.</b> Its blood is still in you.</span>
+						<span><b>Chosen of Zburamoarte.</b> Its blood is still in you. Decks in the other campaigns may take it now: look in the deck builder.</span>
 					</div>
 				)}
 			</div>

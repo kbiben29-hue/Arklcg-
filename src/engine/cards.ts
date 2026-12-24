@@ -157,7 +157,7 @@ export function boosts(code: string): Boost[] {
 	const out: Boost[] = []
 	for (const line of (c?.text ?? '').split('\n')) {
 		if (/^\s*\[/.test(line)) continue
-		for (const m of strip(line).matchAll(/You get \+(\d) (\[\w+\])(?: and \+(\d) (\[\w+\]))?( while (investigating|attacking|evading))?\./g)) {
+		for (const m of strip(line).matchAll(/You get \+(\d) (\[\w+\])(?:,? and \+(\d) (\[\w+\]))?( while (investigating|attacking|evading))?\./g)) {
 			const when = m[6] === 'investigating' ? 'investigate' : m[6] === 'attacking' ? 'fight' : m[6] === 'evading' ? 'evade' : undefined
 			const s1 = skillOf(m[2])
 			if (s1) out.push({ skill: s1, n: Number(m[1]), when })

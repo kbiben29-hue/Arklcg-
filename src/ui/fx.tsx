@@ -618,6 +618,13 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 			if (g.mael.stalled.length > a.mael.stalled.length) play('gate', 0.1)
 		}
 
+		// Chosen of Zburamoarte in another campaign: its blood is sealed, its owner feeds
+		if (g.chosen && a.chosen) {
+			if (g.chosen.sealed > a.chosen.sealed) {
+				play('blood', 0.1, 1.2)
+				flash('bloodseal', 1500)
+			} else if (g.chosen.sealed < a.chosen.sealed) play('feed', 0.1)
+		}
 		// Children of Blood: a token sealed on somebody, blood going into the bag, a predator feeding on whoever was nearest
 		if (g.cob && a.cob) {
 			const sealed = g.invs.some((i) => bloodOn(g, i) > bloodOn(a, a.invs[i.idx]))

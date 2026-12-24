@@ -201,7 +201,7 @@ export function Sealed({ g, i, size = 24 }: { g: Game; i: Investigator; size?: n
 	const n = bloodOn(g, i)
 	if (!n) return null
 	return (
-		<div className="sealed-blood" title={`${n} blood token${n > 1 ? 's' : ''} sealed on ${i.name} (3 at most)`}>
+		<div className="sealed-blood" title={`${n} blood token${n > 1 ? 's' : ''} sealed on ${i.name}${g.cob ? ' (3 at most)' : ''}`}>
 			{Array.from({ length: n }, (_, k) => (
 				<BloodToken key={k} size={size} />
 			))}

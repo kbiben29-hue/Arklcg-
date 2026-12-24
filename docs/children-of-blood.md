@@ -94,6 +94,17 @@ What to do next: `ARKHAM-TODO.md`, Part 3.
   read, and the home screen then opens the summary ("How it ended"). Pages: failed → intro_1; stopped → intro_2 if Zburamoarte is dead, else intro_3. **A guess:** the data leaves out when intro_4 (Julia
   on Water Street) is read; we show it after intro_2 if she was spared. Check it against the printed guide.
 
+## The reward: Chosen of Zburamoarte in the other campaigns
+
+  `CHOSEN` / `CHOSEN_FED` (data.ts: 13093a Fighting the Hunger, 13093b Compelled to Feed) are hidden permanent player cards, limit 1. `loadRewards(campaign)` (store.ts) = the
+  reward cards the builder and Upgrade decks offer: Aziza Steer and, except in Children of Blood, this one. `ark.rewards` keeps it when a new campaign overwrites `ark.cob`; a log with
+  `earned_chosen_of_zburamoarte` counts by itself. `pool` adds rewards that aren't in player.json (Aziza never showed up before this).
+  Engine: the section "Chosen of Zburamoarte" before the Children of Blood ones, steps `chosen*`, `g.chosen` (`owner`, `sealed`; absent in every other game, `g.cob` stays Children of Blood's own).
+  `newGame` = `setUp` + `chosenBegins` (5 blood tokens). In `revealToken` a game with `g.chosen` draws without putting back, and every token of the chain has its scenario effect (`all`).
+  Our readings, no ruling known: no limit of 3 sealed tokens (that rule is the campaign's); only one copy per game (the first investigator who has it); in Children of Blood itself it stays in the box;
+  the owner heals; when the owner is out, sealed tokens go back into the bag and later ones are only −1 and reveal another; outside a test a blood token does nothing. Fate of the Vale (manual table) knows nothing of it.
+  Tests: `chosen.test.ts` (the bot plays 17 scenarios with it), `cobcampaign.test.ts` (the whole campaign through the log, won and as the bot plays it).
+
 ## Campaign log, screens, tables and sound
 
 - `ark.cob` (`CobLog` in store.ts, a `DeckLog` like Innsmouth's, so `Upgrade` (prop `book`), `ticUpgrade`, `ticReinforce` and `ticDecks` work on both):

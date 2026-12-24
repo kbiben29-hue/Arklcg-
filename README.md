@@ -209,7 +209,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   sounds: rain, a streetcar, a speakeasy, a cop's whistle and gunfire a few blocks off. Then **Interlude I: An Offer
   You Can't Refuse**: each investigator takes a Task (tap its card), then you accept or refuse Tillinghast. The rest comes next
   (`DROWNED-TODO.md`).
-- **Children of Blood** (being built): the Prologue (5 experience each on Hard and Expert, spent on the Upgrade decks screen),
+- **Children of Blood** (complete): the Prologue (5 experience each on Hard and Expert, spent on the Upgrade decks screen),
   the campaign log, and **Scenario I: River of Blood**, two days and two nights in the Waterfront District. Julia Stern hides
   beneath a Lair by day and hunts civilians by night: find her, snare her, and decide her fate. Blood tokens (−1, reveal
   another; a failed test seals one on you), The Blood Blight, Detective Reynolds and the Fang of Zburamoarte all run by
@@ -221,6 +221,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   guests at Howard Wilkes's party, talk Priscilla Thomas out of her deal, find the host in his bedroom, and kill him or get the guests out by the Foyer.
   A jazz band, glasses and laughter behind the table, until the blood moon rises and the music stops. Then the **Epilogue**, which follows your log, with the
   whole campaign on one page.
+  Win it with The Blood Blight in a deck and **Chosen of Zburamoarte** joins the deck builder for the other campaigns, 5 blood tokens and all.
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final

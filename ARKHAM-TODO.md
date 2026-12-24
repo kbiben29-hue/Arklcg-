@@ -90,7 +90,7 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   and Julia Stern by difficulty and by the log, civilians and cultists turning, the balcony, every encounter card, all resolutions.
 - [x] (2026-12-23) **11g. Blood Money, look and sound, and the Epilogue.** The penthouse: a jazz band, glasses, laughter; then the blood moon, and the music
   stops. The Epilogue as parchment pages with a summary of the campaign, then the title screen.
-- [ ] **11h. The reward, and playing it through.** Chosen of Zburamoarte as a reward for decks in the other campaigns (its blood tokens
+- [x] (2026-12-24) **11h. The reward, and playing it through.** Chosen of Zburamoarte as a reward for decks in the other campaigns (its blood tokens
   work there too). Then the whole campaign start to finish, in both modes, by day and by night. Fix what is small, add a step here for anything big.
 
 ## Part 4: Player cards
