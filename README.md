@@ -213,7 +213,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
   the campaign log, and **Scenario I: River of Blood**, two days and two nights in the Waterfront District. Julia Stern hides
   beneath a Lair by day and hunts civilians by night: find her, snare her, and decide her fate. Blood tokens (−1, reveal
   another; a failed test seals one on you), The Blood Blight, Detective Reynolds and the Fang of Zburamoarte all run by
-  themselves. New Horizons comes next (`ARKHAM-TODO.md`, Part 3).
+  themselves. The Waterfront behind the table goes from morning to blood moon, with its own sounds. New Horizons comes next (`ARKHAM-TODO.md`, Part 3).
 - **The table**: investigator panel, actions, hand (tap a card to play it, hold any card to read it), your assets and
   threat area, enemies on locations, deck and discard piles, chaos bag, phase track and log.
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final

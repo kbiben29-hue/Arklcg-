@@ -128,6 +128,8 @@ import {
 	COBC,
 	COB_THREATS,
 	RIVER,
+	riverJulia,
+	riverNight,
 } from '../engine/engine'
 import { beneathApply, beneathPages, elinaHolders, KEY_REWARD, KEY_XP, keysKept } from '../engine/beneath'
 import { Art, CardView, CROP, openZoom, strip, usePress } from './Card'
@@ -1046,7 +1048,7 @@ function LocTile({
 	const vessel = g.reef?.vessel === l.id
 	return (
 		<div
-			className={'loc ' + (g.reef ? 'drifts ' : '') + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '')}
+			className={'loc ' + (g.reef ? 'drifts ' : '') + (pick ? 'pick' : can ? 'can' : here ? 'here' : '') + (ahead ? ' ahead ' + ahead : '') + (g.hollow ? (dark ? ' dark' : ' lit') : '') + (site ? ' living' + (site.exhausted ? ' sleeping' : '') : '') + (l.seal ? ' sealed' : '') + (g.river && riverNight(g) ? ' moonlit' : '')}
 			style={{ left: at.left, top: at.top, width: W, height: H, borderRadius: 6 }}
 		>
 			<div {...press}>
@@ -1058,6 +1060,7 @@ function LocTile({
 					<CardView code={l.code} back={!l.revealed} w={W} zoom={false} />
 				)}
 			</div>
+			{g.river && riverJulia(g)?.loc === l.id && <div className="hunt-glow" aria-hidden />}
 			{burning && <div className="fire-glow" aria-hidden />}
 			{g.light && l.code === LIGHT.cells && <div className="cell-bars" aria-hidden />}
 			{g.light && l.code === LIGHT.lantern && <div className="lamp-glow" aria-hidden />}

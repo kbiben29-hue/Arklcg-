@@ -3892,3 +3892,236 @@ input.search:focus {
 	background: radial-gradient(circle at 38% 34%, #ffd6c2, #c9432f 55%, #6a1512 100%);
 	box-shadow: 0 0 40px 10px #e0442f55, 0 0 160px 60px #b01a1a33;
 }
+
+/* River of Blood: the Waterfront. --t is how far the day or the night has gone (0 … 1) */
+.waterfront {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	--horizon: 27%;
+}
+.waterfront > * {
+	position: absolute;
+}
+.waterfront .sky-day,
+.waterfront .sky-night {
+	inset: 0;
+	transition: opacity 3s ease;
+}
+.waterfront .sky-day {
+	background: linear-gradient(#1b3440, #3d5a5c 38%, #8a7a58 66%, #c08a4e 74%);
+	filter: brightness(calc(0.95 - var(--t) * 0.3)) saturate(calc(0.9 + var(--t) * 0.6));
+}
+.waterfront .sky-night {
+	background: radial-gradient(60% 60% at calc(18% + var(--t) * 64%) 14%, #4a1a2055, transparent 70%), linear-gradient(#05070f, #0e0d1c 45%, #2a1018 74%);
+}
+.waterfront.last .sky-night {
+	background: radial-gradient(80% 80% at calc(18% + var(--t) * 64%) 14%, #8a14186e, transparent 72%), linear-gradient(#0a040a, #1c0810 45%, #4a0f14 74%);
+}
+.waterfront.day .sky-night,
+.waterfront.night .sky-day {
+	opacity: 0;
+}
+.waterfront .orb {
+	left: calc(16% + var(--t) * 66%);
+	border-radius: 50%;
+	transition: left 2.5s ease, top 2.5s ease, opacity 2.5s ease;
+}
+.waterfront .sun {
+	top: calc(12% + var(--t) * var(--t) * 34%);
+	width: 74px;
+	height: 74px;
+	margin: 0 0 0 -37px;
+	background: radial-gradient(circle, #ffe9b8, #f3b563 62%, #e08a3a 100%);
+	box-shadow: 0 0 60px 26px #ffc46a44, 0 0 180px 90px #ff9c3a1f;
+	opacity: 0.6;
+}
+.waterfront .moon {
+	top: calc(17% - sin(var(--t) * 3.14159rad) * 9%);
+	width: 92px;
+	height: 92px;
+	margin-left: -46px;
+	background: radial-gradient(circle at 60% 30%, #0001 0 8%, transparent 9%), radial-gradient(circle at 34% 62%, #0002 0 12%, transparent 13%), radial-gradient(circle at 38% 34%, #fff6e6, #e2cba8 58%, #9a7d62 100%);
+	box-shadow: 0 0 46px 12px #ffe0b044, 0 0 170px 70px #d8a07022;
+	opacity: 0.75;
+}
+.waterfront.last .moon {
+	background: radial-gradient(circle at 60% 30%, #0002 0 8%, transparent 9%), radial-gradient(circle at 34% 62%, #0003 0 12%, transparent 13%), radial-gradient(circle at 38% 34%, #ffc4ac, #c7402c 56%, #64110f 100%);
+	box-shadow: 0 0 56px 16px #e0402a66, 0 0 220px 90px #b0181844;
+}
+.waterfront.day .moon {
+	top: 60%;
+	opacity: 0;
+}
+.waterfront.night .sun {
+	top: 72%;
+	opacity: 0;
+}
+.waterfront .skyline {
+	left: 0;
+	width: 100%;
+	bottom: var(--horizon);
+	height: 34%;
+}
+.waterfront .skyline .far {
+	fill: #0c1719;
+	opacity: 0.55;
+}
+.waterfront .skyline .near {
+	fill: #060c0e;
+}
+.waterfront .skyline .bridge {
+	fill: #091214;
+	stroke: #091214;
+}
+.waterfront .skyline .rig {
+	stroke: #060c0e;
+}
+.waterfront .panes rect {
+	fill: #ffcf7a;
+	opacity: 0.05;
+	transition: opacity 2.5s;
+}
+.waterfront.night .panes rect {
+	opacity: 0.16;
+}
+.waterfront.night .panes rect.late {
+	opacity: 0.75;
+	animation: pane 13s infinite;
+}
+@keyframes pane {
+	0%, 82%, 100% { opacity: 0.75; }
+	86%, 94% { opacity: 0.06; }
+}
+.waterfront .lamps circle {
+	fill: #ffd890;
+	opacity: 0;
+	transition: opacity 2.5s;
+	filter: drop-shadow(0 0 5px #ffc060);
+}
+.waterfront.night .lamps circle {
+	opacity: 0.8;
+}
+.waterfront .river {
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: var(--horizon);
+	overflow: hidden;
+	background: linear-gradient(#24383a, #0c1a1d 60%, #071013);
+	transition: background 2s;
+}
+.waterfront.night .river {
+	background: linear-gradient(#1c1420, #0a0a14 60%, #05060c);
+}
+.waterfront.last .river {
+	background: linear-gradient(#46101a, #1c070e 60%, #0b0408);
+}
+/* the light on the water, under the sun or the moon */
+.waterfront .river .path {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc(16% + var(--t) * 66%);
+	width: 190px;
+	margin-left: -95px;
+	background: radial-gradient(50% 100% at 50% 0, #ffcf8a4d, transparent);
+	transition: left 2.5s ease;
+}
+.waterfront.night .river .path {
+	background: radial-gradient(50% 100% at 50% 0, #ffe4c04a, transparent);
+}
+.waterfront.last .river .path {
+	background: radial-gradient(50% 100% at 50% 0, #ff5a4a66, transparent);
+}
+.waterfront .river i {
+	position: absolute;
+	height: 1.5px;
+	border-radius: 2px;
+	background: linear-gradient(90deg, transparent, #ffe2b0, transparent);
+	opacity: 0;
+	animation: glint 4s ease-in-out infinite;
+}
+.waterfront.last .river i {
+	background: linear-gradient(90deg, transparent, #ff8a78, transparent);
+}
+@keyframes glint {
+	0%, 100% { opacity: 0; transform: scaleX(0.4); }
+	50% { opacity: 0.4; transform: scaleX(1); }
+}
+/* she is out there, on a roof by the river */
+.waterfront .watcher {
+	right: 9%;
+	bottom: calc(var(--horizon) + 24%);
+	display: flex;
+	gap: 7px;
+	animation: watch 11s infinite;
+}
+.waterfront .watcher b {
+	width: 6px;
+	height: 4px;
+	border-radius: 50%;
+	background: #ff5a44;
+	box-shadow: 0 0 9px 3px #ff2a1a99;
+}
+@keyframes watch {
+	0%, 8%, 62%, 100% { opacity: 0; transform: none; }
+	12%, 30%, 34%, 58% { opacity: 1; }
+	32% { opacity: 0; }
+	58% { transform: translateX(-26px); }
+}
+/* the middle stays quiet, so the cards read */
+.waterfront .hush {
+	inset: 0;
+	background: radial-gradient(62% 52% at 54% 42%, #050a0c99, #050a0c55 60%, transparent 100%), linear-gradient(transparent 60%, #04080a88);
+}
+
+.waterfront.day .hush {
+	opacity: 0.7;
+}
+.vertical .waterfront {
+	--horizon: 38%;
+}
+.vertical .waterfront .skyline {
+	height: 22%;
+}
+/* the streets after dark, and wherever Julia Stern is */
+.loc.moonlit .rail-tile img {
+	filter: brightness(0.66) saturate(0.7) hue-rotate(-14deg);
+	transition: filter 2.5s;
+}
+.loc .hunt-glow {
+	position: absolute;
+	inset: -3px;
+	border-radius: 8px;
+	pointer-events: none;
+	box-shadow: 0 0 16px 4px #d8261c99, inset 0 0 22px #a0101066;
+	animation: hunt 2.4s ease-in-out infinite;
+}
+@keyframes hunt {
+	50% { opacity: 0.35; }
+}
+.fx.bloodseal {
+	background: radial-gradient(ellipse at center, transparent 40%, #8a0a12b0 100%);
+	animation-name: fxdread;
+}
+.fx.dusk {
+	background: linear-gradient(#0a0408, #5a1018cc 60%, #a02a1c99);
+	animation-name: fxdread;
+}
+.fx.dawn {
+	background: linear-gradient(#ffd89a22, #ffbf6a77 60%, #ffe6b8aa);
+	animation-name: fxdread;
+}
+.fx.blaze {
+	background: radial-gradient(90% 70% at 50% 100%, #ff9a3acc, #d0401a66 45%, transparent 75%);
+	animation-name: fxink;
+}
+@media (prefers-reduced-motion: reduce) {
+	.waterfront *,
+	.loc .hunt-glow {
+		animation: none !important;
+		transition: none !important;
+	}
+}

@@ -494,6 +494,10 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   UI in `ui/Blood.tsx`: `BloodPrologue`, `BloodLog`, `Sealed` (tokens on the portrait), `RiverMarker`, `riverHint` (the act's line), `BloodEnd` (every
   scenario's end screen: nothing is saved before "Record it in the log"). App.tsx: `startBlood(scenario)`, `cobNext`. `BloodToken` in icons.tsx is drawn.
   One-way connections show an arrow (`OneWay` in Table.tsx).
+  River of Blood's table: `RiverScene` (ui/RiverScene.tsx, `.waterfront` in styles.css): `day` / `night` / `last` classes fade the sky, `--t` (doom so far)
+  moves the sun and the moon, the skyline's windows and lamps come on after dark, `.watcher` = Julia's eyes while she hunts. Tiles: `.moonlit`, `.hunt-glow`.
+  Ambiences `waterfront` / `bloodmoon` (also the Prologue and Upgrade decks); sounds `hooves`, `scream`, `hiss` (Julia), `feed`, `blood` (the token);
+  flashes `bloodseal`, `dusk`, `dawn`, `blaze`.
 - `PCARDS` also holds Hemlock Vale story assets that the campaign adds to decks (`STORY_DECK` in data.ts: Worry Rock,
   Helen Peters, the heirlooms) with `story: 'deck'` and `hidden` — playable, never in the deckbuilding pool.
 - Card art: ArkhamDB first, then arkham.build's bucket (`imgBuild`); Written in Rock's and The Twisted Hollow's
@@ -627,7 +631,7 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. The notes below are background for its steps.
 1. Innsmouth replaces the killed or insane: `ticSettle` (store.ts, run on every `ark.tic` load and save) flags
    `killed:`/`insane:` when trauma reaches health/sanity, `ticReinforce` (no trauma, experience or story assets) and
-   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Children of Blood, step 11c. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
+   `TicReinforce` (ui/Reinforce.tsx) come before the next scenario or interlude. Next up: Children of Blood, step 11d. (Step 9: The Pit's experience goes straight to `spendable`, as Elina Harper's setup says; "Play again" on a scenario that isn't in the log yet replays it through `ticNext`. An end screen that opens an interlude is a wrapper around its log screen, `ElinaEnd` / `ElinaEndLog`: never return early above hooks. A choice made of cards needs `onClick` on the `CardView` itself, or the tap zooms.) What goes back into the log is the deck an
    investigator came with (`Investigator.start`, `deckCodes` in store.ts), never a count of the table: weakness enemies in play used to go missing. A weakness
    enemy keeps its `owner` and goes to that discard pile. The log, `ark.tic`, has (memories, flags such as
    `made_it_safely_to_their_vehicles`, `innsmouth_was_consumed_by_the_rising_tide`, `teachings:<id>`, story assets,

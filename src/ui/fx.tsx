@@ -2,7 +2,7 @@
 // (shake and red flash on damage, ink flicker on horror, rising water on floods, darkening on monsters).
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { card } from '../data/data'
-import { inBag, lampLit, LAIR, LIGHT, MAEL, maxSan, SANCTUMS, slumbering, totalDoom, type Game } from '../engine/engine'
+import { bloodOn, bloodTotal, COBC, inBag, isJulia, lampLit, riverJulia, riverNight, LAIR, LIGHT, MAEL, maxSan, SANCTUMS, slumbering, totalDoom, type Game } from '../engine/engine'
 import { onSoundChange, play, setHeartbeat, setSoundOn, soundOn, type Sfx } from './sound'
 
 const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -15,6 +15,13 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 	// Hemlock House: a room comes alive
 	if (c.type === 'enemy_location') return ['groan']
 	if (c.type === 'enemy') {
+		// Children of Blood: Julia, the civilians she hunts, the vermin and the mongrels, the things that feed by night
+		if (isJulia({ code })) return ['hiss', 0, 1.2]
+		if (code === COBC.civilian) return ['steps']
+		if (code === COBC.vermin) return ['rats']
+		if (code === COBC.mongrel) return ['howl', 0, 1.4]
+		if (code === COBC.bat) return ['wings']
+		if (code === COBC.feeder || code === COBC.child) return ['hiss']
 		if (name.includes('rat')) return ['rats']
 		if (tr.includes('nightgaunt')) return ['wings']
 		// under the lighthouse: the brood slithers and croaks, its nurse hums to it
@@ -49,6 +56,14 @@ export function cardSound(code: string): [Sfx, ...number[]] | null {
 		return ['growl', 0, tr.includes('elite') ? 1 : 0]
 	}
 	if (c.type === 'treachery') {
+		if (code === COBC.moon || code === COBC.blighted || code === COBC.bloodthirst) return ['blood', 0, 1.3]
+		if (code === COBC.grisly || code === COBC.transformation || code === COBC.hunger) return ['feed']
+		if (code === COBC.aerial) return ['wings']
+		if (code === COBC.grounds) return ['scream', 0, 1.6]
+		if (code === COBC.ofNight || code === COBC.shadows) return ['scratch']
+		if (code === COBC.voices || code === COBC.echoing) return ['whispers', 0, 0.8, 2.4]
+		if (code === COBC.herring || code === COBC.misinformation || code === COBC.suspicions) return ['paper']
+		if (code === '13028') return ['bell', 0, 146.8, 4]
 		if (name === 'cave-in') return ['rumble']
 		if (code === LIGHT.lullaby) return ['lullaby', 0, 1.3]
 		if (code === LIGHT.kiss) return ['splash']
@@ -96,6 +111,7 @@ const tokenSound: Record<string, Sfx> = {
 	elder_thing: 'creepy',
 	curse: 'creepy',
 	bless: 'chime',
+	blood: 'blood',
 }
 
 export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer: RefObject<HTMLDivElement | null>) {
@@ -587,6 +603,62 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 				shake(12)
 			}
 			if (g.mael.stalled.length > a.mael.stalled.length) play('gate', 0.1)
+		}
+
+		// Children of Blood: a token sealed on somebody, blood going into the bag, a predator feeding on whoever was nearest
+		if (g.cob && a.cob) {
+			const sealed = g.invs.some((i) => bloodOn(g, i) > bloodOn(a, a.invs[i.idx]))
+			if (sealed) {
+				play('blood', 0.1, 1.2)
+				flash('bloodseal', 1500)
+			} else if (bloodTotal(g) > bloodTotal(a)) {
+				play('blood', 0.1)
+				play('whispers', 0.4, 0.4, 2)
+			}
+			if (g.cob.lost > a.cob.lost) {
+				play('scream', 0, 2.4)
+				play('feed', 0.7)
+				flash('hit', 900)
+			}
+		}
+		// River of Blood: dusk and dawn, the snares, the captain, the fire and the ritual, a civilian who gets home
+		if (g.river && a.river) {
+			if (riverNight(g) !== riverNight(a)) {
+				if (riverNight(g)) {
+					play('bell', 0.1, 98, 4)
+					play('howl', 1.4, 0.7)
+					flash('dusk', 3200)
+				} else {
+					play('bell', 0.1, 146.8, 3)
+					play('gull', 1, 0.9)
+					flash('dawn', 3200)
+				}
+			}
+			const [now, was] = [riverJulia(g), riverJulia(a)]
+			if (now && was && (now.snares ?? 0) > (was.snares ?? 0)) play('chains', 0.1)
+			if (now && was && (now.snares ?? 0) < (was.snares ?? 0)) {
+				play('snap', 0.05)
+				play('hiss', 0.25, 0.9)
+				shake(8)
+			}
+			if (was && !now && !g.over) play('whoosh', 0.2)
+			if (g.river.hired && !a.river.hired) {
+				play('hull', 0.1)
+				play('foghorn', 0.8, 0.5)
+			}
+			const did = (w: string) => g.cob!.used.includes(w) && !a.cob!.used.includes(w)
+			if (did('burned')) {
+				play('crackle', 0, 1.6)
+				play('collapse', 1.1)
+				shake(10)
+				flash('blaze', 2600)
+			}
+			if (did('cleansed')) {
+				play('chant', 0.1)
+				play('chime', 1.4)
+			}
+			if (did('dagger')) play('mirrors', 0.1)
+			if (g.setAside.filter((c) => c === COBC.civilian).length > a.setAside.filter((c) => c === COBC.civilian).length) play('steps', 0.2)
 		}
 
 		// One Last Job: gunfire when Criminals turn up, a Thompson gun when the hideout is found and the boss's crew comes
