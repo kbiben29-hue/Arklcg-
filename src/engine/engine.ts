@@ -238,13 +238,13 @@ export function enemyDmg(g: Game, e: Enemy) {
 }
 export function maxSan(g: Game, i: Investigator) {
 	// Innsmouth Look: -1 sanity
-	return i.san - i.threat.filter((t) => t.code === DREAMS || t.code === ELINA.look || t.code === COBC.blighted).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
+	return i.san - i.threat.filter((t) => t.code === DREAMS || t.code === ELINA.look || t.code === COBC.blighted).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0) + tomesOf(i)
 }
 export function maxHp(g: Game, i: Investigator) {
 	return i.hp + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
 }
 export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest['kind']): number {
-	let v = i.skills[s]
+	let v = i.skills[s] + (s === 'w' ? tomesOf(i) : 0)
 	for (const c of i.play) if (!blanked(g, c.uid)) for (const b of boosts(c.code)) if (b.skill === s && (!b.when || b.when === kind)) v += b.n
 	for (const t of i.threat) {
 		if (t.code === DREAMS && s === 'w') v -= 1
@@ -273,7 +273,7 @@ function drawPlayer(g: Game, i: Investigator, n = 1, cont = false) {
 	if (!cont && g.hollow) spores(g, i)
 	if (!i.deck.length) {
 		if (!i.discard.length) return
-		i.deck = shuffle(i.discard, rng(g))
+		i.deck = shuffle(i.discard.filter((c) => c.code !== MEND), rng(g))
 		i.discard = []
 		steps.push({ k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Empty deck' })
 	}
@@ -371,11 +371,14 @@ function setUp(s: Setup): Game {
 			mental: 0,
 			mulligan: false,
 		}
+		// Lola (90087) begins in the Neutral role
+		if (p.code === HERO.lolaDeck) i.role = 'neutral'
 		const deck = p.deck.map((code) => ({ uid: g.uid++, code }))
 		// permanent cards start in play
 		for (const pc of deck.filter((x) => PCARDS[x.code]?.permanent)) i.play.push(inPlay(g, pc, idx))
 		i.deck = shuffle(
-			deck.filter((x) => !PCARDS[x.code]?.permanent),
+			// Vincent's On the Mend begins set aside
+			deck.filter((x) => !PCARDS[x.code]?.permanent && x.code !== MEND),
 			rng(g),
 		)
 		g.invs.push(i)
@@ -523,7 +526,9 @@ function setUp(s: Setup): Game {
 }
 
 function drawOpening(g: Game, i: Investigator, aside: PlayerCard[] = []) {
-	while (i.hand.length < 5 && i.deck.length) {
+	// Sefina Rousseau draws 13 and chooses among them (`heroSefina`)
+	const n = i.code === HERO.sefina && !i.beneath ? 13 : 5
+	while (i.hand.length < n && i.deck.length) {
 		const c = i.deck.shift()!
 		if (PCARDS[c.code]?.subtype) aside.push(c)
 		else i.hand.push(c)
@@ -656,6 +661,7 @@ function handle(g: Game, it: Intent): boolean | void {
 			drawOpening(g, i, back)
 			if (back.length) say(g, `${i.name} redraws ${back.length} card${back.length > 1 ? 's' : ''}.`)
 			g.prompt = null
+			if (i.code === HERO.lola) now(g, { k: 'heroRole', inv: i.idx })
 			return
 		}
 		case 'pickInv':
@@ -700,6 +706,8 @@ function exec(g: Game, s: Step) {
 	const i = s.inv != null ? g.invs[s.inv] : undefined
 	switch (s.k) {
 		case 'mulligan':
+			// Sefina cannot mulligan: she chooses her opening hand instead
+			if (g.invs[s.inv].code === HERO.sefina) return now(g, { k: 'heroSefina', inv: s.inv })
 			if (g.invs[s.inv].hand.length) g.prompt = { kind: 'mulligan', inv: s.inv }
 			return
 		case 'phase':
@@ -925,6 +933,8 @@ function turnStart(g: Game, i: Investigator) {
 	i.actions = 3 + i.used.filter((u) => u === 'hero-action@round').length
 	i.used = i.used.filter((u) => u !== 'hero-action@round')
 	hero(g, i, 'turn')
+	// Lola: the other Lola switches her role now; this one chooses it if she never has (a kept hand, an older saved game)
+	if (i.code === HERO.lolaDeck || (i.code === HERO.lola && !i.role)) now(g, { k: 'heroRole', inv: i.idx })
 	if (g.hollow) g.hollow.extra[i.idx] = []
 	if (g.final) g.final.extra[i.idx] = []
 	if (g.eve) g.eve.extra[i.idx] = []
@@ -982,6 +992,7 @@ function loseAction(g: Game, i: Investigator, ahead: number[]) {
 function endTurn(g: Game, i: Investigator) {
 	if (g.outOfTurn) return void (i.actions = 0)
 	if (i.turnDone) return
+	i.used = i.used.filter((u) => u !== IMPROV)
 	// Agatha Crane, when her turn ends: whatever the event does comes before the end
 	if (AGATHAS.includes(i.code) && !isOut(i) && i.used.includes('tokens@round') && !i.used.includes('heroEnd@round')) {
 		i.used.push('heroEnd@round')
@@ -1427,6 +1438,7 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 	const pc = PCARDS[c.code]
 	const fast = isFast(c.code)
 	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
+	if (offRole(i, c.code)) return { ok: false, why: `Not your role (${i.role})`, fast }
 	// Dissonant Voices: you cannot play assets or events
 	if (i.threat.some((t) => t.code === NIGHT.voices)) return { ok: false, why: 'Dissonant Voices', fast }
 	if (costOf(g, i, c.code) - (aminaCan(i, c.code) ? 3 : 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
@@ -1748,7 +1760,7 @@ function payAndPlay(g: Game, i: Investigator, c: PlayerCard, off = 0) {
 	later(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true })
 }
 
-function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, duringTest: boolean): boolean | void {
+function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, duringTest: boolean, free = false): boolean | void {
 	const c = uid === 'inv' ? { code: i.code, uid: -1, exhausted: false } : i.play.find((x) => x.uid === uid)
 	if (!c) return false
 	const ab = abilities(c.code)[idx]
@@ -1756,9 +1768,18 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	if (uid === 'inv') {
 		if (heroReacts(i.code, ab.timing) || HERO_TEST.includes(i.code)) return false
 		if (ab.timing === 'fast' && HERO_FAST[i.code]) return heroFast(g, i, duringTest ? 'test' : 'turn')
+		const own = heroOwn(g, i)
+		if (own != null) {
+			if (!own || duringTest || (ab.timing === 'action' && i.actions < 1)) return false
+			g.prompt = null
+			// Sefina's action provokes no attacks of opportunity
+			if (ab.timing === 'action') spendAction(g, i, 1, i.code !== HERO.sefina)
+			return void later(g, { k: 'heroOwn', inv: i.idx })
+		}
 	}
+	if (i.code === HERO.lola && uid !== 'inv' && offRole(i, c.code)) return false
 	if (duringTest && ab.timing === 'action') return false
-	if (ab.timing === 'action' && i.actions < Math.max(1, ab.actions)) return false
+	if (ab.timing === 'action' && !free && i.actions < Math.max(1, ab.actions)) return false
 	if (uid === 'inv' && i.code === HERO.carson && !carsonOthers(g, i).length) return false
 	if (ab.exhaust && c.exhausted) return false
 	const ip = c as InPlay
@@ -1789,7 +1810,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 		return
 	}
 	g.prompt = null
-	if (ab.timing === 'action') {
+	if (ab.timing === 'action' && !free) {
 		const fightLike = ab.effects.some((e) => e.k === 'fight' || e.k === 'evade')
 		spendAction(g, i, Math.max(1, ab.actions), !fightLike)
 	}
@@ -1812,6 +1833,7 @@ const HERO = {
 	mary: '07001', kohaku: '10012', mateoDeck: '90081', zoeyDeck: '90059', wendyDeck: '90037', rexDeck: '90078', jacqueline: '60401', agatha: '11007', agathaMystic: '11008',
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
+	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
 } as const
 const AGATHAS: string[] = [HERO.agatha, HERO.agathaMystic]
 const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> = {
@@ -1858,10 +1880,10 @@ const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> =
 }
 /** Abilities used in the skill test window itself: before the token (`heroTests`), or on it. */
 const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, HERO.minh, HERO.jacqueline]
-/** ⚡ abilities the engine runs: in your turn, or during your skill test. */
-const HERO_FAST: Record<string, 'turn' | 'test'> = {
+/** ⚡ abilities the engine runs: in your turn, during your skill test, or both. */
+const HERO_FAST: Record<string, 'turn' | 'test' | 'both'> = {
 	[HERO.skids]: 'turn', [HERO.pete]: 'turn', [HERO.dexterOld]: 'turn', [HERO.kymani]: 'turn', [HERO.skidsOld]: 'turn', [HERO.charlie]: 'test', [HERO.winifred]: 'test',
-	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test',
+	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test', [HERO.jenny]: 'turn', [HERO.tomeDaisy]: 'turn', [HERO.lola]: 'both',
 }
 /** Does this reaction on an investigator card come up by itself? (then it is not offered as a button) */
 const heroReacts = (code: string, timing: string) => timing === 'reaction' && !!HERO_WHEN[code]
@@ -1968,6 +1990,211 @@ function heroPlay(g: Game, i: Investigator, uid: number, off = 0) {
 	i.resources -= Math.max(0, costOf(g, i, c.code) - off)
 	const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
 	now(g, ...(desic ? [{ k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' }] : []), { k: 'playCard', inv: i.idx, uid, paid: true })
+}
+
+// ---- Daisy (90001), Vincent, Sefina, Lola, Tommy (60151), Jenny's Talents
+const tomesOf = (i: Investigator) => (i.code === HERO.tomeDaisy ? i.play.filter((c) => hasTrait(c.code, 'tome')).length : 0)
+const isGun = (c: PlayerCard) => hasTrait(c.code, 'firearm') && PCARDS[c.code]?.type === 'asset'
+/** Lola: is this card of another class than her role? (no role yet: anything goes) */
+const classesOf = (code: string) => [PCARDS[code]?.cls, PCARDS[code]?.cls2, PCARDS[code]?.cls3].filter(Boolean) as string[]
+const offRole = (i: Investigator, code: string) => !!i.role && classesOf(code).length > 0 && !classesOf(code).some((c) => c === 'neutral' || c === i.role)
+const ROLES = ['guardian', 'seeker', 'rogue', 'mystic', 'survivor', 'neutral']
+/** Improvisation: the next card of her role costs 3 less this turn */
+const IMPROV = 'heroImprov@round'
+const improvised = (i: Investigator, code: string) => i.used.includes(IMPROV) && classesOf(code).includes(i.role ?? '')
+/** Lola's events: Improvisation, and the ones that replace it. */
+const IMPROVISATION = '03018'
+const LEADING = ['90088', '90089', '90090', '90091', '90092']
+const CRISIS = '03019'
+const SAMUEL = '90093'
+/** Vincent's On the Mend: one for each investigator; those not in a hand, a deck or a test are set aside. */
+const MEND = '09006'
+const mendAside = (g: Game) => players(g) - [...g.invs.flatMap((x) => [...x.hand, ...x.deck]), ...(g.test?.committed ?? [])].filter((c) => c.code === MEND).length
+const mendable = (g: Game, x: Investigator) => !isOut(x) && mendAside(g) > 0 && !x.hand.some((c) => c.code === MEND)
+function mend(g: Game, x: Investigator) {
+	if (!mendable(g, x)) return
+	x.hand.push({ uid: g.uid++, code: MEND })
+	say(g, `${x.name} takes On the Mend into their hand.`)
+}
+/** Vincent's elder sign: whom or what at his location he can heal. */
+const vincentHeals = (g: Game, i: Investigator): Option[] => g.invs.filter((x) => !isOut(x) && x.loc === i.loc).flatMap((x) => [
+	...(x.damage ? [{ id: `inv:${x.idx}`, label: `Heal ${x.name}`, code: x.code }] : []),
+	...x.play.filter((c) => c.damage && hasTrait(c.code, 'ally')).map((c) => ({ id: `${x.idx}:${c.uid}`, label: `Heal ${nameOf(c.code)}`, code: c.code })),
+])
+/** Tommy (60151): the Firearms he can play, and what he can give for one (a resource, or a Firearm in play). */
+const gunPays = (g: Game, i: Investigator, c: PlayerCard): Option[] => [
+	...(heroPlayable(g, i, c, -1) ? [{ id: 'yes', label: 'Spend 1 resource', code: i.code }] : []),
+	...heroCards(i.play.filter((x) => isGun(x) && !PCARDS[x.code].permanent && heroPlayable(g, i, c)), (x) => `Discard ${nameOf(x.code)}`),
+]
+const gunsToPlay = (g: Game, i: Investigator) => i.hand.filter((c) => isGun(c) && gunPays(g, i, c).length)
+/** ➤ and by-hand abilities on the card itself that the engine runs: can it be used? (null: not one of them) */
+function heroOwn(g: Game, i: Investigator): boolean | null {
+	if (i.code === HERO.gunTommy) return gunsToPlay(g, i).length > 0
+	// older saved games: her events are still beneath her by hand
+	if (i.code === HERO.sefina && i.beneath) return i.beneath.length > 0
+	if (i.code === HERO.vincent) return g.invs.some((x) => mendable(g, x))
+	return null
+}
+/** Jenny (90084): Talents to sell, 5 resources a round at most. */
+const jennySold = (i: Investigator) => i.used.filter((u) => u === 'heroSold@round').length
+const jennySells = (i: Investigator) => (jennySold(i) >= 5 ? [] : i.play.filter((c) => hasTrait(c.code, 'talent') && !PCARDS[c.code]?.permanent && !PCARDS[c.code]?.subtype && (PCARDS[c.code]?.cost ?? 0) > 0))
+/** Daisy (90001): the ➤ abilities on her Tomes, each Tome once. */
+const daisyReads = (g: Game, i: Investigator, done: number[]) => abilityOptions(g, { ...i, code: '', actions: 9 }, 'turn').filter((a) => a.ok && a.uid !== 'inv' && !done.includes(a.uid) && hasTrait(a.code, 'tome') && abilities(a.code)[a.ab].timing === 'action')
+/** Lola cannot switch while Samuel Blake is in her hand. */
+const roleHeld = (i: Investigator) => i.hand.some((c) => c.code === SAMUEL)
+function setRole(g: Game, i: Investigator, role: string) {
+	i.role = role
+	say(g, `${i.name} is now in the ${key(role)} role.`)
+}
+
+function heroOwnStep(g: Game, i: Investigator, s: Step): void {
+	if (isOut(i)) return
+	const ch = s.choice as string
+	const choose = (title: string, options: Option[], then: string, optional = false, data?: unknown) => {
+		if (options.length) g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, ...(optional ? { optional } : {}) }
+	}
+	switch (s.k) {
+		case 'heroOwn':
+			if (i.code === HERO.gunTommy) return choose('Play which Firearm, with 2 more ammo?', heroCards(gunsToPlay(g, i), (c) => `Play ${nameOf(c.code)} (${costOf(g, i, c.code)})`), 'heroGun')
+			if (i.code === HERO.sefina) return choose('Draw which event from beneath Sefina?', heroCards(i.beneath ?? []), 'heroBeneath')
+			return choose('Your card effect healed damage from whom? They take On the Mend.', g.invs.filter((x) => mendable(g, x)).map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), 'heroMend', true)
+		case 'heroGun': {
+			const c = i.hand.find((x) => x.uid === Number(ch))
+			return c && choose(`${nameOf(c.code)}: spend 1 resource, or discard a Firearm?`, gunPays(g, i, c), 'heroGunPlay', false, c.uid)
+		}
+		case 'heroGunPlay': {
+			const uid = s.data as number
+			if (ch === 'yes') i.resources--
+			now(g, { k: 'heroAmmo', inv: i.idx, choice: String(uid), n: 2 })
+			heroPlay(g, i, uid)
+			const old = i.play.find((x) => x.uid === Number(ch))
+			if (old) discardInPlay(g, i, old)
+			return
+		}
+		case 'heroAmmo': {
+			const c = i.play.find((x) => x.uid === Number(ch))
+			if (!c || c.useKind !== 'ammo') return
+			const n = s.n ?? 1
+			c.uses += n
+			return say(g, `${nameOf(c.code)}: ${n} more ammo.`)
+		}
+		case 'heroLoad':
+			return choose('Elder sign: place 1 ammo on which asset?', heroCards(i.play.filter((c) => c.useKind === 'ammo')), 'heroAmmo', false)
+		case 'heroMend':
+			return ch === 'skip' ? undefined : mend(g, g.invs[Number(ch)])
+		case 'heroHeal':
+			return choose('Elder sign: heal 1 damage from whom?', vincentHeals(g, i), 'heroHealDo', true)
+		case 'heroHealDo': {
+			if (ch === 'skip') return
+			const [a, b] = ch.split(':')
+			const x = g.invs[Number(a === 'inv' ? b : a)]
+			const c = a === 'inv' ? x : x.play.find((y) => y.uid === Number(b))
+			if (!c?.damage) return
+			c.damage--
+			say(g, `${i.name} heals 1 damage from ${a === 'inv' ? x.name : nameOf(c.code)}.`)
+			return mend(g, x)
+		}
+		// Sefina's opening hand: up to 5 of the 13 cards beneath her, 8 kept, the rest discarded
+		case 'heroSefina': {
+			if (i.hand.length <= 8 && !i.beneath) i.beneath = []
+			if (i.beneath && s.data == null) return
+			const under = (i.beneath ??= [])
+			const c = i.hand.find((x) => x.uid === Number(ch))
+			if (c) {
+				i.hand = i.hand.filter((x) => x !== c)
+				under.push(c)
+			}
+			const events = i.hand.filter((x) => PCARDS[x.code]?.type === 'event' && !PCARDS[x.code].subtype && !/Cannot be placed beneath/.test(PCARDS[x.code].text ?? ''))
+			if (ch !== 'skip' && under.length < 5 && events.length) return choose(`Place an event beneath Sefina (${under.length} of up to 5)`, heroCards(events), 'heroSefina', true, 1)
+			if (i.hand.length > 8) g.prompt = { kind: 'pickHand', inv: i.idx, title: `Keep 8 cards: discard ${i.hand.length - 8}`, count: i.hand.length - 8, then: 'heroSefinaKeep' }
+			return
+		}
+		case 'heroSefinaKeep': {
+			const gone = i.hand.filter((c) => (s.uids as number[]).includes(c.uid))
+			i.hand = i.hand.filter((c) => !gone.includes(c))
+			i.discard.push(...gone)
+			return
+		}
+		case 'heroBeneathAsk':
+			return choose('Elder sign: draw an event from beneath Sefina?', heroCards(i.beneath ?? []), 'heroBeneath', true)
+		case 'heroBeneath': {
+			const c = i.beneath?.find((x) => x.uid === Number(ch))
+			if (!c) return
+			i.beneath = i.beneath!.filter((x) => x !== c)
+			i.hand.push(c)
+			return say(g, `${i.name} draws ${nameOf(c.code)} from beneath her card.`)
+		}
+		// Lola's role. `data`: only these classes; `optional`: she may keep the one she has
+		case 'heroRole': {
+			if (roleHeld(i)) return say(g, `Samuel Blake is in ${i.name}'s hand: she cannot switch roles.`)
+			const inHand = (r: string) => i.hand.filter((c) => classesOf(c.code).includes(r)).length
+			return choose(i.role ? `Your role is ${key(i.role)}. Switch to:` : 'Choose your role', ((s.data as string[]) ?? ROLES.filter((r) => r !== i.role)).map((r) => ({ id: r, label: `${key(r)}: ${inHand(r)} in hand`, code: i.code })), 'heroRoleDo', !!s.optional, s.fast)
+		}
+		case 'heroRoleDo':
+			if (ch === 'skip') return
+			if (s.data) i.used.push('heroFast@round')
+			setRole(g, i, ch)
+			if (i.play.some((c) => c.code === SAMUEL)) now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: nameOf(SAMUEL) })
+			return
+		case 'heroImprov':
+			i.used.push(IMPROV)
+			return void now(g, { k: 'draw', inv: i.idx, n: 1 })
+		// Leading Lady and the rest: a card of any role; the one of its own class does more (by hand)
+		case 'heroLead': {
+			const free = { ...i, role: undefined }
+			return choose('Play a card of any role', heroCards(i.hand.filter((c) => !(roleHeld(i) && offRole(i, c.code)) && heroPlayable(g, free, c)), (c) => `Play ${nameOf(c.code)} (${costOf(g, i, c.code)})`), 'heroLeadDo', true, s.code)
+		}
+		case 'heroLeadDo': {
+			const c = i.hand.find((x) => x.uid === Number(ch))
+			if (!c) return
+			const text = PCARDS[s.data as string].text ?? ''
+			if (classesOf(c.code).some((r) => text.includes(`[${r}]`))) later(g, { k: 'manual', inv: i.idx, code: s.data, text })
+			const role = i.role
+			i.role = undefined
+			heroPlay(g, i, c.uid)
+			i.role = role
+			return
+		}
+		case 'heroCrisis': {
+			if (i.role) for (const c of i.play.filter((x) => classesOf(x.code).includes(i.role!) && !PCARDS[x.code]?.permanent)) discardInPlay(g, i, c)
+			const top = i.deck.shift()
+			if (!top) return
+			if (top.code !== MEND) i.discard.push(top)
+			say(g, `${i.name} discards ${nameOf(top.code)} from the top of her deck.`)
+			const to = PCARDS[top.code]?.subtype ? ['neutral'] : classesOf(top.code)
+			if (to.length > 1) return void now(g, { k: 'heroRole', inv: i.idx, data: to })
+			return setRole(g, i, to[0] ?? 'neutral')
+		}
+		// Daisy: one ➤ ability on each Tome, without its action
+		case 'heroRead': {
+			const done = (s.data as number[]) ?? []
+			return choose('Read which Tome, without its action?', daisyReads(g, i, done).map((a) => ({ id: `${a.uid}:${a.ab}`, label: `${nameOf(a.code)}: ${a.label.replace(/^\[action\]:?\s*/, '').slice(0, 60)}`, code: a.code })), 'heroReadDo', true, done)
+		}
+		case 'heroReadDo': {
+			if (ch === 'skip') return
+			const [uid, ab] = ch.split(':').map(Number)
+			if (!i.used.includes('heroRead@game')) i.used.push('heroRead@game')
+			useAbility(g, i, uid, ab, false, true)
+			return void later(g, { k: 'heroRead', inv: i.idx, data: [...(s.data as number[]), uid] })
+		}
+		case 'heroTome':
+			return choose('Elder sign: return a Tome to your hand?', heroCards(i.discard.filter((c) => PCARDS[c.code]?.type === 'asset' && hasTrait(c.code, 'tome'))), 'heroTomeDo', true)
+		case 'heroTomeDo': {
+			const c = i.discard.find((x) => x.uid === Number(ch))
+			if (!c) return
+			i.discard = i.discard.filter((x) => x !== c)
+			i.hand.push(c)
+			return say(g, `${nameOf(c.code)} returns to ${i.name}'s hand.`)
+		}
+		case 'heroSell': {
+			const c = i.play.find((x) => x.uid === Number(ch))
+			if (!c) return
+			const n = Math.min(PCARDS[c.code].cost ?? 0, 5 - jennySold(i))
+			for (let k = 0; k < n; k++) i.used.push('heroSold@round')
+			now(g, { k: 'heroGain', inv: i.idx, n })
+			return discardInPlay(g, i, c)
+		}
+	}
 }
 const heroCards = (cs: PlayerCard[], label = (c: PlayerCard) => nameOf(c.code)): Option[] => cs.map((c) => ({ id: String(c.uid), label: label(c), code: c.code }))
 
@@ -2221,6 +2448,8 @@ function heroStep(g: Game, s: Step) {
 	const i = g.invs[s.inv]
 	if (!i) return
 	switch (s.k) {
+		default:
+			return heroOwnStep(g, i, s)
 		case 'heroTry':
 			return heroTry(g, i, s)
 		case 'heroDo':
@@ -2521,6 +2750,9 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (i.code === HERO.kohaku) return [{ k: 'heroTokens', inv: i.idx, bless: 1, curse: 1 }]
 	if (i.code === HERO.mateoDeck) return [{ k: 'heroSealAsk', inv: i.idx }]
 	if (i.code === HERO.rexDeck && curses) return [{ k: 'draw', inv: i.idx, n: curses }]
+	if (i.code === HERO.jenny && t.success) return [{ k: 'heroGain', inv: i.idx, n: 3 }]
+	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole' }[i.code as string]
+	if (ask) return [{ k: ask, inv: i.idx, optional: true }]
 	return []
 }
 /** Father Mateo (the bless deck): whom he can seal a bless token on. */
@@ -2644,7 +2876,7 @@ const heroNear = (g: Game, i: Investigator) => g.enemies.filter((e) => e.loc && 
 
 /** Can the investigator's own ⚡ ability be used right now? */
 function heroFastOk(g: Game, i: Investigator, during: 'turn' | 'test'): boolean {
-	if (HERO_FAST[i.code] !== during || i.used.includes('heroFast@round') || i.used.includes('heroFast@test')) return false
+	if (![during, 'both'].includes(HERO_FAST[i.code]) || i.used.includes('heroFast@round') || i.used.includes('heroFast@test')) return false
 	if (during === 'turn' && (g.active !== i.idx || !!g.outOfTurn)) return false
 	switch (i.code) {
 		case HERO.skids:
@@ -2663,6 +2895,12 @@ function heroFastOk(g: Game, i: Investigator, during: 'turn' | 'test'): boolean 
 			return sealable(g, i).length > 0
 		case HERO.zoeyDeck:
 			return g.test?.inv === i.idx && g.test.kind === 'fight' && inBag(g, 'bless') >= 3
+		case HERO.jenny:
+			return jennySells(i).length > 0
+		case HERO.tomeDaisy:
+			return !i.used.includes('heroRead@game') && daisyReads(g, i, []).length > 0
+		case HERO.lola:
+			return !roleHeld(i)
 		case HERO.winifred:
 			return g.test?.inv === i.idx && new Set(g.test.committed.filter((c) => (c.owner ?? i.idx) === i.idx && !PCARDS[c.code]?.subtype).map((c) => nameOf(c.code))).size >= 2
 	}
@@ -2701,6 +2939,12 @@ function heroFast(g: Game, i: Investigator, during: 'turn' | 'test'): boolean | 
 			g.test!.extraDamage++
 			say(g, `${i.name}: this attack deals +1 damage.`)
 			return void now(g, { k: 'heroCommit', inv: i.idx })
+		case HERO.jenny:
+			return choose('Discard which Talent for its cost in resources?', heroCards(jennySells(i), (c) => `${nameOf(c.code)}: +${Math.min(PCARDS[c.code].cost ?? 0, 5 - jennySold(i))}`), 'heroSell')
+		case HERO.tomeDaisy:
+			return void now(g, { k: 'heroRead', inv: i.idx, data: [] })
+		case HERO.lola:
+			return void now(g, { k: 'heroRole', inv: i.idx, optional: true, fast: true }, ...(during === 'test' ? [{ k: 'heroCommit', inv: i.idx }] : []))
 		case HERO.winifred:
 			i.used.push('heroFast@test')
 			say(g, `${i.name} draws 1 card.`)
@@ -3332,7 +3576,10 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 		engage(g, e, i)
 		return
 	}
-	switch (c.name) {
+	switch (code === CRISIS ? CRISIS : c.name) {
+		case CRISIS:
+			i.discard.push({ uid, code })
+			return now(g, { k: 'heroCrisis', inv: i.idx })
 		case 'Amnesia':
 			i.discard.push({ uid, code })
 			now(g, { k: 'amnesia', inv: i.idx })
@@ -3605,11 +3852,13 @@ function discover(g: Game, i: Investigator, n: number, investigating = false) {
 // ---------------------------------------------------------------- playing cards
 function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 	i.hand = i.hand.filter((x) => x.uid !== c.uid)
-	i.discard.push({ uid: c.uid, code: c.code })
+	if (c.code !== MEND) i.discard.push({ uid: c.uid, code: c.code })
 	if (g.house || g.final || g.heath) shadowWakes(g, i)
 }
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
+	// Daisy (90001): a Tome gone is 1 sanity less
+	if (i.code === HERO.tomeDaisy && hasTrait(c.code, 'tome')) later(g, { k: 'checkDefeat' })
 	// Diving Suit: when it leaves play, it is out of the game
 	if (c.code === MAEL.suit) return
 	// Joe Sargent: the same
@@ -3657,6 +3906,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean) {
 	const pc = PCARDS[c.code]
 	if (!paid) i.resources -= pc.cost ?? 0
 	i.hand = i.hand.filter((x) => x !== c)
+	if (improvised(i, c.code)) i.used = i.used.filter((u) => u !== IMPROV)
 	say(g, `${i.name} plays ${pc.name}.`)
 	if (pc.type === 'asset') {
 		const ip = inPlay(g, c, i.idx)
@@ -3671,6 +3921,8 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean) {
 	}
 	// events
 	i.discard.push({ uid: c.uid, code: c.code })
+	if (i.role && c.code === IMPROVISATION) return later(g, { k: 'heroRole', inv: i.idx }, { k: 'heroImprov', inv: i.idx })
+	if (i.role && LEADING.includes(c.code)) return later(g, { k: 'heroLead', inv: i.idx, code: c.code })
 	const ev = eventEffects(c.code)
 	for (const e of ev.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
 	if (!ev.effects.length) later(g, { k: 'manual', inv: i.idx, code: c.code, text: pc.text ?? '' })
@@ -3706,6 +3958,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			i.damage -= d
 			i.horror -= h
 			if (h) hero(g, i, 'healed')
+			if (d && i.code === HERO.vincent) mend(g, i)
 			say(g, `${i.name} heals ${[d && `${d} damage`, h && `${h} horror`].filter(Boolean).join(' and ') || 'nothing'}.`)
 			return
 		}
@@ -3866,7 +4119,8 @@ export function testTotal(g: Game): number {
 
 export function canCommit(g: Game, i: Investigator, c: PlayerCard): boolean {
 	const t = g.test
-	if (!t || isOut(i) || !iconsFor(c.code, t.skill)) return false
+	if (!t || isOut(i) || !iconsFor(c.code, t.skill) || offRole(i, c.code)) return false
+	if (c.code === MEND && i.idx !== t.inv) return false
 	if (i.idx === t.inv) return true
 	return i.loc === g.invs[t.inv].loc && !t.committed.some((x) => x.owner === i.idx)
 }
@@ -4115,7 +4369,7 @@ function testDone(g: Game) {
 			if (b.draw) draws.push({ k: 'draw', inv: owner, n: b.draw })
 			if (t.kind === 'investigate') t.extraClues += b.clues
 			if (t.kind === 'fight') t.extraDamage += b.dmg
-			if (b.manual && PCARDS[c.code]?.type === 'skill') steps.push({ k: 'manualEff', inv: owner, code: c.code, text: PCARDS[c.code].text ?? '' })
+			if (b.manual && c.code !== MEND && PCARDS[c.code]?.type === 'skill') steps.push({ k: 'manualEff', inv: owner, code: c.code, text: PCARDS[c.code].text ?? '' })
 		}
 		for (const s of t.onWin) {
 			if (s.k === 'investigated') steps.push({ ...s, extra: t.extraClues })
@@ -4148,7 +4402,7 @@ function testDone(g: Game) {
 	for (const c of t.committed) {
 		const o = g.invs[c.owner ?? t.inv]
 		if (c.bound) o.deck = shuffle([...o.deck, { uid: c.uid, code: c.code }], rng(g))
-		else o.discard.push({ uid: c.uid, code: c.code })
+		else if (c.code !== MEND) o.discard.push({ uid: c.uid, code: c.code })
 	}
 	steps.push(...t.after, ...signSteps(i, t, false))
 	if (HERO_WHEN[i.code]?.on.includes('test')) steps.push({ k: 'heroTry', inv: i.idx, when: 'test', kind: t.kind, ok: !!t.success, by: t.by ?? 0 })
@@ -4312,10 +4566,12 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 	for (const c of list)
 		if (c.uid === 'inv' || !blanked(g, c.uid))
 		abilities(c.code).forEach((ab, idx) => {
+			const own = c.uid === 'inv' && ab.timing !== 'fast' ? heroOwn(g, i) : null
+			if (own != null && during === 'turn') return void out.push({ uid: 'inv', ab: idx, code: c.code, label: ab.text, ok: own && (ab.timing !== 'action' || i.actions > 0) })
 			if (c.uid === 'inv') {
 				if (heroReacts(c.code, ab.timing) || HERO_TEST.includes(c.code)) return
 				if (ab.timing === 'fast' && HERO_FAST[c.code]) {
-					if (HERO_FAST[c.code] === during) out.push({ uid: 'inv', ab: idx, code: c.code, label: ab.text, ok: heroFastOk(g, i, during) })
+					if ([during, 'both'].includes(HERO_FAST[c.code])) out.push({ uid: 'inv', ab: idx, code: c.code, label: ab.text, ok: heroFastOk(g, i, during) })
 					return
 				}
 			}
@@ -4330,6 +4586,7 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 				!(ab.limit && i.used.includes(limitKey)) &&
 				!(ab.timing === 'action' && i.actions + (heroExtraUses(g, i, c.uid, c.code, ab) ? 1 : 0) < Math.max(1, ab.actions)) &&
 				!(c.uid === 'inv' && i.code === HERO.carson && !carsonOthers(g, i).length) &&
+				!(i.code === HERO.lola && c.uid !== 'inv' && offRole(i, c.code)) &&
 				!(COB_STORY.includes(c.code) && !cobAbilityOk(g, i, c.code)) &&
 				!(c.code === CHOSEN_FED && !chosenOk(g, i))
 			out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok })
@@ -18233,7 +18490,7 @@ function jobStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
 }
 /** Easttown: while you are there, each Ally asset you play costs 2 less. */
 export function costOf(g: Game, i: Investigator, code: string) {
-	const c = PCARDS[code]?.cost ?? 0
+	const c = Math.max(0, (PCARDS[code]?.cost ?? 0) - (improvised(i, code) ? 3 : 0))
 	if (g.job && loc(g, i.loc)?.code === JOB.easttown && loc(g, i.loc)?.revealed && hasTrait(code, 'ally')) return Math.max(0, c - 2)
 	return c
 }

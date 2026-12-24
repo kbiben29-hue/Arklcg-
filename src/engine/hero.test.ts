@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, heroExtra, heroTests, inBag, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxSan, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -908,6 +908,179 @@ test('whole games with the investigators of 12c', () => {
 			for (let m = 0; m < 8000 && !g.over; m++) {
 				const own = g.prompt?.kind === 'turn' && g.prompt.inv === 0 ? abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv' && a.ok) : undefined
 				const x = apply(g, own && r() < 0.4 ? { t: 'ability', uid: 'inv', ab: own.ab } : botMove(g, r))
+				g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
+				for (const i of g.invs) assert.ok(i.actions >= 0 && i.resources >= 0, `${code}: ${i.actions} actions, ${i.resources} resources`)
+			}
+			assert.ok(g.over, `${code} in ${scenario} is stuck on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
+		}
+})
+
+// ---------------------------------------------------------------- 12d, first half
+const isPc = (code: string, f: (c: (typeof PCARDS)[string]) => boolean) => f(PCARDS[code])
+const kept = (code: string) => ['the_pit_of_despair'].map(() => newGame({ investigators: [{ code, deck: starterDeck(INVESTIGATORS.find((x) => x.code === code)!, weaknessPool()[0], 1) }], difficulty: 'standard', seed: 5, scenario: 'the_pit_of_despair' }))[0]
+const sign = (g: Game) => settle(reveal(testing(g), ['elder_sign'], 9))
+const GUN = '01516'
+
+test('Jenny sells Talents, 5 resources a round at most; her elder sign pays 3', () => {
+	const t3 = cardOf((c) => c.type === 'asset' && /Talent/.test(c.traits ?? '') && c.cost === 3 && !c.permanent && !c.subtype)
+	let g = put(put(start('90084'), t3), t3)
+	g = use(g)
+	assert.deepEqual(opts(g).map((o) => o.code), [t3, t3])
+	g = use(pickOf(g, opts(g)[0].id))
+	assert.equal(g.invs[0].resources, 12)
+	g = pickOf(g, opts(g)[0].id)
+	assert.equal(g.invs[0].resources, 14)
+	assert.equal(g.invs[0].actions, 3)
+	g = put(g, t3)
+	assert.ok(!abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok)
+	assert.equal(sign(start('90084')).invs[0].resources, 12)
+})
+
+test('Tommy (60151): a Firearm with 2 more ammo, for a resource or another Firearm', () => {
+	let g = hand(start('60151'), GUN)
+	const cost = PCARDS[GUN].cost!
+	const a = pickOf(use(g), String(g.invs[0].hand[0].uid))
+	assert.deepEqual(opts(a).map((o) => o.id), ['yes'])
+	const b = settle(pickOf(a, 'yes'))
+	const gun = b.invs[0].play.find((c) => c.code === GUN)!
+	assert.ok(gun.uses === 6 && b.invs[0].resources === 9 - cost - 1 && b.invs[0].actions === 2)
+	// no resource to spare: the Firearm in play goes
+	g = edit(put(g, GUN, 0, 1), (x) => (x.invs[0].resources = cost))
+	const c = pickOf(use(g), String(g.invs[0].hand[0].uid))
+	assert.equal(opts(c).length, 1)
+	const d = settle(pickOf(c, opts(c)[0].id))
+	assert.ok(d.invs[0].play.filter((x) => x.code === GUN).length === 1 && d.invs[0].resources === 0 && d.invs[0].discard.some((x) => x.code === GUN))
+	assert.ok(!abilityOptions(edit(g, (x) => (x.invs[0].resources = 0)), { ...g.invs[0], resources: 0 }, 'turn').find((x) => x.uid === 'inv')!.ok)
+	const e = sign(b)
+	assert.equal(pickOf(e, String(gun.uid)).invs[0].play.find((x) => x.uid === gun.uid)!.uses, 7)
+})
+
+test('Daisy (90001): stronger for each Tome, and one reading of them all', () => {
+	const g0 = start('90001')
+	let g = put(put(g0, '01531'), '01535')
+	assert.equal(skillValue(g, g.invs[0], 'w'), skillValue(g0, g0.invs[0], 'w') + 2)
+	assert.equal(maxSan(g, g.invs[0]), maxSan(g0, g0.invs[0]) + 2)
+	g = use(foe(g))
+	assert.equal(opts(g).length, 2)
+	quiet(pickOf(g, 'skip'))
+	assert.ok(abilityOptions(pickOf(g, 'skip'), g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok, 'not used up by looking')
+	g = settle(pickOf(g, opts(g)[0].id))
+	assert.equal(opts(g).length, 1)
+	g = settle(pickOf(g, opts(g)[0].id))
+	quiet(g)
+	assert.ok(g.invs[0].actions === 3 && g.invs[0].damage + g.invs[0].horror === 0, 'no action, no attack of opportunity')
+	assert.ok(!abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok)
+})
+
+test('Vincent: On the Mend is set aside, comes with healing, and goes back aside', () => {
+	const MEND = '09006'
+	let g = edit(start('09004', ['01501']), (x) => ((x.invs[0].damage = 3), (x.invs[1].damage = 3)))
+	const all = (x: Game) => x.invs.flatMap((i) => [...i.hand, ...i.deck, ...i.discard]).filter((c) => c.code === MEND).length
+	assert.equal(all(g), 0)
+	g = step(g, { k: 'eff', inv: 0, eff: { k: 'heal', dmg: 1, hor: 0 }, src: '01501' })
+	assert.ok(g.invs[0].hand.some((c) => c.code === MEND) && g.invs[0].damage === 2)
+	// by hand, for Roland; then none is left
+	g = use(g)
+	assert.deepEqual(opts(g).map((o) => o.id), ['1'])
+	g = pickOf(g, '1')
+	assert.equal(all(g), 2)
+	assert.ok(!abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok)
+	const mine = g.invs[0].hand.find((c) => c.code === MEND)!.uid
+	const his = g.invs[1].hand.find((c) => c.code === MEND)!.uid
+	const t = testing(g)
+	assert.equal(apply(t, { t: 'commit', uid: his }).test!.committed.length, 0, 'only to a test of his own')
+	g = apply(t, { t: 'commit', uid: mine })
+	assert.equal(g.test!.committed.length, 1)
+	g = settle(reveal(g, ['elder_sign'], 9))
+	assert.ok(opts(g).some((o) => o.id === 'inv:1'))
+	g = settle(pickOf(g, 'inv:0'))
+	// the copy committed was still in the test then; now it is aside, not in the discard pile
+	assert.ok(g.invs[0].damage === 1 && all(g) === 1)
+	assert.deepEqual(opts(use(g)).map((o) => o.id), ['0'])
+})
+
+test('Sefina: 13 cards, up to 5 events beneath her, 8 kept', () => {
+	let g = settle(kept('03003'))
+	assert.equal(g.invs[0].hand.length, 13)
+	let n = 0
+	while (g.prompt?.kind === 'choose') {
+		assert.ok(opts(g).every((o) => isPc(o.code!, (c) => c.type === 'event' && c.name !== 'The Painted World')))
+		g = pickOf(g, opts(g)[0].id)
+		n++
+	}
+	assert.ok(n > 0 && n <= 5 && g.invs[0].beneath!.length === n)
+	if (g.prompt?.kind === 'pickHand') g = apply(g, { t: 'pickHand', uids: g.invs[0].hand.slice(0, g.prompt.count).map((c) => c.uid) })
+	g = toTurn(settle(g))
+	assert.equal(g.invs[0].hand.length, 8)
+	assert.equal(g.invs[0].discard.length, 5 - n)
+	const h = foe(g)
+	const a = use(h)
+	const b = pickOf(a, opts(a)[0].id)
+	quiet(b)
+	assert.ok(b.invs[0].hand.length === 9 && b.invs[0].beneath!.length === n - 1 && b.invs[0].actions === 2 && b.invs[0].damage === 0)
+	// a game saved before: nothing tracked, the ability is done by hand
+	const old = use(edit(g, (x) => void delete x.invs[0].beneath))
+	assert.equal(old.prompt?.kind, 'manual')
+})
+
+test('Lola: a role after her opening hand; only its cards and neutral ones', () => {
+	let g = settle(apply(kept('03006'), { t: 'mulligan', uids: [] }))
+	assert.equal(opts(g).length, 6)
+	g = toTurn(pickOf(g, 'seeker'))
+	assert.equal(g.invs[0].role, 'seeker')
+	const of = (cls: string, type = 'asset') => cardOf((c) => c.type === type && c.cls === cls && !c.cls2 && !c.subtype && !c.permanent && !c.unique && (type !== 'asset' || c.cost === 3) && (type !== 'skill' || (c.icons?.w ?? 0) > 0))
+	const [S, R] = [of('seeker'), of('rogue')]
+	g = edit(hand(g, S, R, of('mystic', 'skill')), (x) => (x.invs[0].resources = 9))
+	const ok = (x: Game) => x.invs[0].hand.map((c) => playable(x, x.invs[0], c).ok)
+	assert.deepEqual(ok(g).slice(0, 2), [true, false])
+	const t = testing(g)
+	const sk = g.invs[0].hand[2].uid
+	assert.equal(apply(t, { t: 'commit', uid: sk }).test!.committed.length, 0)
+	// ⚡ in the middle of a test
+	const m = pickOf(use(t), 'mystic')
+	assert.equal(m.prompt?.kind, 'commit')
+	assert.equal(apply(m, { t: 'commit', uid: sk }).test!.committed.length, 1)
+	g = pickOf(use(g), 'rogue')
+	assert.deepEqual(ok(g).slice(0, 2), [false, true])
+	assert.ok(!abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok, 'once per round')
+	// Improvisation: a new role, 3 less for its next card, 1 card
+	let h = edit(g, (x) => x.invs[0].hand.push({ uid: x.uid++, code: '03018' }))
+	h = pickOf(settle(apply(h, { t: 'play', uid: h.invs[0].hand.at(-1)!.uid })), 'seeker')
+	assert.ok(costOf(h, h.invs[0], S) === 0 && costOf(h, h.invs[0], R) === 3 && h.invs[0].hand.length === 4)
+	h = settle(apply(h, { t: 'play', uid: h.invs[0].hand[0].uid }))
+	assert.ok(h.invs[0].resources === 9 && costOf(h, h.invs[0], S) === 3)
+	// Crisis of Identity: her Seeker cards go, and the top card of the deck says what she is
+	h = edit(h, (x) => x.invs[0].deck.unshift({ uid: x.uid++, code: R }))
+	h = settle(step(h, { k: 'weakness', inv: 0, uid: 99999, code: '03019' }))
+	assert.ok(h.invs[0].role === 'rogue' && !h.invs[0].play.some((c) => c.code === S))
+	// a game saved before has no role yet: nothing is barred
+	assert.deepEqual(ok(edit(g, (x) => void delete x.invs[0].role)).slice(0, 2), [true, true])
+})
+
+test('Lola (90087): neutral at first, a new role each turn; Leading Lady plays any class', () => {
+	let g = toTurn(kept('90087'))
+	assert.deepEqual(opts(g).map((o) => o.id), ['guardian', 'seeker', 'rogue', 'mystic', 'survivor'])
+	g = pickOf(g, 'mystic')
+	quiet(g)
+	const G = cardOf((c) => c.type === 'asset' && c.cls === 'guardian' && !c.cls2 && c.cost === 2 && !c.unique && !c.permanent && !c.subtype)
+	g = edit(hand(g, G, '90088'), (x) => (x.invs[0].resources = 9))
+	assert.ok(!playable(g, g.invs[0], g.invs[0].hand[0]).ok)
+	g = apply(g, { t: 'play', uid: g.invs[0].hand[1].uid })
+	g = pickOf(g, opts(g)[0].id)
+	assert.ok(g.invs[0].play.some((c) => c.code === G) && g.invs[0].resources === 9 - 2 - (PCARDS['90088'].cost ?? 0))
+	assert.equal(g.invs[0].role, 'mystic')
+	assert.equal(g.prompt?.kind, 'manual', 'its Guardian bonus is done by hand')
+})
+
+test('whole games with the investigators of 12d', () => {
+	for (const [n, code] of ['90084', '60151', '90001', '09004', '03003', '03006', '90087'].entries())
+		for (const [k, scenario] of (['the_pit_of_despair', 'the_vanishing_of_elina_harper', 'river_of_blood'] as Game['scenario'][]).entries()) {
+			const r = rand(n * 30 + k + 7)
+			let g = start2(code, '01501', scenario, n * 10 + k)
+			for (let m = 0; m < 8000 && !g.over; m++) {
+				const at = g.prompt?.kind === 'turn' && g.prompt.inv === 0 ? 'turn' : g.prompt?.kind === 'commit' && g.test!.inv === 0 ? 'test' : null
+				const own = at ? abilityOptions(g, g.invs[0], at).find((a) => a.uid === 'inv' && a.ok) : undefined
+				const x = apply(g, own && r() < 0.3 ? { t: 'ability', uid: 'inv', ab: own.ab } : botMove(g, r))
 				g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
 				for (const i of g.invs) assert.ok(i.actions >= 0 && i.resources >= 0, `${code}: ${i.actions} actions, ${i.resources} resources`)
 			}

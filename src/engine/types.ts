@@ -61,6 +61,10 @@ export interface Investigator {
 	mulligan: boolean
 	/** doom on the investigator card (The Silent Heath: Dawn of the Final Day ended without a resolution) */
 	doom?: number
+	/** the events beneath Sefina Rousseau; missing in games saved before December 24, 2026 */
+	beneath?: PlayerCard[]
+	/** Lola Hayes' role (a class, or neutral); missing until she has chosen one */
+	role?: string
 }
 
 export interface Location {

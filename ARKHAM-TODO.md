@@ -114,8 +114,13 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     Amina, Nathaniel, Michael, Marion (and her 1 hand slot fewer). Charlie Kane (09018) has his 3 more ally slots.
     Guesses (ArkhamDB's rulings could not be opened): an event with "Evade." or "Parley." can be played with that additional action; the additional action is used before the other three;
     Kymani always adds their intellect, and may then discard the enemy or not.
-  - Left, 12d (the rest): Vincent (his On the Mend skills), Tony (bounties), Bob (assets from other hands), Sefina, Lola, Diana, Mandy, Hank and his two Resolute sides, Kate, Gloria,
-    George, Subject 5U-21, Tommy (60151), Daisy (90001), Roland (90024), Pete (90046), Jenny's ⚡ (90084). Also: Ursula and Daniela (12001) offer only the basic action, not an
+  - Done 2026-12-24 (12d, first half; `heroOwn` / `heroOwnStep` in engine.ts), 6 more, 64 in all: Vincent, Sefina, both Lolas (with Improvisation, Crisis of Identity, Leading Lady and the
+    like, Samuel Blake), Tommy (60151), Daisy (90001); and Jenny's ⚡ (90084). Their elder signs too. `Investigator.beneath` (Sefina) and `.role` (Lola) are missing in older saved
+    games: then Sefina is done by hand as before and Lola chooses a role at her next turn. Healing done by hand: tap Vincent's portrait to hand out On the Mend.
+    Guesses: Vincent has one On the Mend for each investigator, and a copy committed to a test is not set aside until the test is over; Daisy may stop reading before every Tome is done.
+    By hand still: The Painted World, the bonus of Leading Lady and the like. Sefina with a hand kept from a Hemlock Vale prelude has nothing beneath her (by hand).
+  - Left, 12e (the rest): Tony (bounties), Bob (assets from other hands), Mandy, Kate, Gloria, George, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
+    and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).

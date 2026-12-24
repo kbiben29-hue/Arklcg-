@@ -585,7 +585,7 @@ function InvPanel({ g, me, setView, setPop }: { g: Game; me: Investigator; setVi
 	return (
 		<>
 			<div style={{ position: 'absolute', left: 10, top: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
-				<ClassIcon cls={c.cls} size={52} />
+				<ClassIcon cls={me.role ?? c.cls} size={52} />
 				{g.invs.length > 1 &&
 					g.invs.map((i) => (
 						<div key={i.idx} onClick={() => setView(i.idx)} style={{ cursor: 'pointer', opacity: i.idx === me.idx ? 1 : 0.55, position: 'relative' }} title={i.name}>
@@ -1903,7 +1903,10 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 								) : o.code && !o.disabled ? (
 									<div key={o.id} style={{ textAlign: 'center', width: 130 }}>
 										<CardView code={o.code} back={o.back} w={130} onClick={() => act({ t: 'choose', id: o.id })} />
-										<div style={{ fontSize: 14, marginTop: 4 }}>{o.label}</div>
+										<div style={{ fontSize: 14, marginTop: 4 }}>
+											{p.then === 'heroRoleDo' && <ClassIcon cls={o.id} size={22} style={{ verticalAlign: 'middle', marginRight: 5 }} />}
+											{o.label}
+										</div>
 									</div>
 								) : (
 									<button key={o.id} className="btn" disabled={o.disabled} onClick={() => act({ t: 'choose', id: o.id })}>
@@ -2162,6 +2165,14 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		const first = own.find((a) => a.ok)
 		if (first && myTurn) useCard = () => go({ t: 'ability', uid: 'inv', ab: first.ab })
 		info = useCard ? <b className="gold">Tap the card to use: {strip(first!.label).slice(0, 110)}</b> : 'Nothing to use right now.'
+		if (me.beneath || me.role)
+			info = (
+				<>
+					{info}
+					{me.role && <div>Role: {me.role[0].toUpperCase() + me.role.slice(1)}</div>}
+					{me.beneath && <div>Beneath: {me.beneath.map((x) => card(x.code).name).join(', ') || 'nothing'}</div>}
+				</>
+			)
 		for (const ab of own.filter((a) => a !== first))
 			buttons.push(
 				<button key={ab.ab} className="btn" style={{ whiteSpace: 'normal', textAlign: 'left', fontSize: 14 }} disabled={!myTurn || !ab.ok} onClick={() => go({ t: 'ability', uid: 'inv', ab: ab.ab })}>
