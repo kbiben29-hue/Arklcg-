@@ -859,7 +859,7 @@ export function useGameFx(g: Game, root: RefObject<HTMLDivElement | null>, layer
 
 		// chaos token pulled
 		const tok = g.test?.token
-		if (tok && !a.test?.token) {
+		if (tok && (!a.test?.token || (g.test!.again ?? 0) > (a.test.again ?? 0))) {
 			play('rattle')
 			const s = tokenSound[tok]
 			if (s) play(s, 0.4)

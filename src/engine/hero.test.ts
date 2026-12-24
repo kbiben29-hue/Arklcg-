@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { INVESTIGATORS, PCARDS } from '../data/data'
 import { starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, newGame, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, heroTests, newGame, testTotal, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities } from './cards'
-import { bring, last, pickOf, put, rand, settle, step, toTurn } from './cobtest'
+import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
 
 function start(code: string, others: string[] = [], seed = 5): Game {
 	let g = toTurn(newGame({
@@ -303,3 +303,181 @@ test('whole games with these investigators play to the end', () => {
 function start2(a: string, b: string, scenario: Game['scenario'], seed: number) {
 	return newGame({ investigators: [a, b].map((c) => ({ code: c, deck: starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1) })), difficulty: 'standard', seed: seed + 1, scenario, ...(scenario === 'river_of_blood' ? { cob: { flags: [], blood: 5 } } : {}) } as Parameters<typeof newGame>[0])
 }
+
+// ---------------------------------------------------------------- on the skill test itself
+const SKILL = cardOf((c) => c.type === 'skill' && !c.subtype && (c.icons?.w ?? 0) === 1 && !c.icons?.x)
+const edit = (g: Game, f: (x: Game) => void) => ((g = structuredClone(g)), f(g), g)
+const help = (g: Game, inv = 0) => apply(g, { t: 'hero', inv })
+const helps = (g: Game) => heroTests(g).map((h) => h.inv)
+/** A willpower 3 test at base `base`, its token still to come. */
+const at = (g: Game, base: number, bag: string[]) => ((g = structuredClone(testing(g))), (g.test!.base = base), (g.bag = bag), g)
+/** The bag as it will be if the token is cancelled. */
+const next = (g: Game, bag: string[]) => ((g = structuredClone(g)), (g.test!.before!.bag = bag), g)
+const commit = (g: Game, uid: number) => apply(g, { t: 'commit', uid })
+
+test('Wendy: a discarded card cancels the token for a new one, once per test; Skip keeps the token', () => {
+	let g = apply(at(hand(start('01505'), ASSET, ALLY), 3, ['-4', '-4']), { t: 'reveal' })
+	assert.equal(g.test!.success, false)
+	assert.deepEqual(helps(g), [0])
+	const kept = pickOf(help(g), 'skip')
+	assert.equal(kept.prompt?.kind, 'result')
+	assert.equal(kept.test!.token, '-4')
+	assert.deepEqual(opts(help(g)).map((o) => o.code), [ASSET, ALLY])
+	g = pickOf(help(next(g, ['+1'])), opts(help(g))[0].id)
+	assert.equal(g.prompt?.kind, 'result')
+	assert.equal(g.test!.token, '+1')
+	assert.equal(g.test!.success, true)
+	assert.equal(g.invs[0].hand.length, 1)
+	assert.deepEqual(g.bag, ['+1'])
+	assert.deepEqual(helps(g), [])
+	assert.equal(apply(g, { t: 'hero', inv: 0 }).test!.token, '+1')
+	g = settle(g)
+	quiet(g)
+	assert.deepEqual(helps(apply(at(g, 3, ['0']), { t: 'reveal' })), [0], 'again in the next test')
+	assert.deepEqual(helps(apply(at(hand(g), 3, ['0']), { t: 'reveal' })), [], 'nothing to discard')
+})
+
+test('Wendy: only the last token of a chain is cancelled, and nothing of the first reveal is kept (Children of Blood)', () => {
+	let g = toTurn(fresh({ players: 1 }))
+	g = structuredClone(g)
+	g.invs[0].code = '01505'
+	g.invs[0].hand = [{ uid: g.uid++, code: ASSET }]
+	g = apply(at(g, 3, ['-2']), { t: 'reveal' })
+	const after = g.test!.after.length
+	g.test!.before!.bag = ['0']
+	g = pickOf(help(g), String(g.invs[0].hand[0].uid))
+	assert.deepEqual(g.test!.draws, ['0'])
+	assert.equal(g.test!.after.length, after)
+	assert.equal(g.test!.success, true)
+})
+
+test('Father Mateo: an auto-fail becomes an elder sign, once per game; his own succeeds and gives a choice', () => {
+	let g = apply(at(start('04004'), 0, ['auto_fail']), { t: 'reveal' })
+	assert.equal(g.test!.success, false)
+	g = help(g)
+	assert.equal(g.test!.token, 'elder_sign')
+	assert.equal(g.test!.success, true)
+	assert.equal(g.test!.autoFail, false)
+	g = settle(g)
+	assert.deepEqual(opts(g).map((o) => o.id), ['card', 'action'])
+	const { resources, actions } = g.invs[0]
+	const cards = g.invs[0].hand.length
+	const c = pickOf(g, 'card')
+	assert.deepEqual([c.invs[0].hand.length, c.invs[0].resources], [cards + 1, resources + 1])
+	assert.equal(pickOf(g, 'action').invs[0].actions, actions + 1)
+	assert.deepEqual(helps(apply(at(c, 0, ['auto_fail']), { t: 'reveal' })), [])
+	// on somebody else's test it is their elder sign
+	const two = apply(at(start('01501', ['04004']), 1, ['auto_fail']), { t: 'reveal' })
+	assert.deepEqual(helps(two), [1])
+	const r = help(two, 1)
+	assert.equal(r.test!.token, 'elder_sign')
+	assert.equal(r.test!.after.some((s) => s.k === 'heroMateo'), false)
+})
+
+test('Silas: a committed skill comes back, and the same token is weighed without it', () => {
+	let g = at(hand(start('07005'), SKILL, ASSET), 3, ['0'])
+	g = commit(g, g.invs[0].hand[0].uid)
+	assert.equal(testTotal(g), 4)
+	g = help(apply(g, { t: 'reveal' }))
+	assert.deepEqual(opts(g).map((o) => o.code), [SKILL])
+	g = pickOf(g, opts(g)[0].id)
+	assert.deepEqual([g.test!.token, g.test!.total, g.test!.success, g.test!.committed.length], ['0', 3, true, 0])
+	assert.ok(g.invs[0].hand.some((c) => c.code === SKILL))
+	g = settle(g)
+	assert.ok(!g.invs[0].discard.some((c) => c.code === SKILL))
+	g = at(g, 3, ['0'])
+	g = apply(commit(g, g.invs[0].hand.find((c) => c.code === SKILL)!.uid), { t: 'reveal' })
+	assert.deepEqual(helps(g), [], 'once per round')
+})
+
+test('Isabelle: 1 direct horror commits a skill from the discard pile, which goes into her deck', () => {
+	let g = edit(start('12013'), (x) => x.invs[0].discard.push({ uid: x.uid++, code: SKILL }, { uid: x.uid++, code: ASSET }))
+	const uid = g.invs[0].discard.find((c) => c.code === SKILL)!.uid
+	const horror = g.invs[0].horror
+	g = help(at(g, 3, ['0']))
+	assert.deepEqual(opts(g).map((o) => o.code), [SKILL])
+	g = pickOf(g, String(uid))
+	assert.equal(g.prompt?.kind, 'commit')
+	assert.equal(g.invs[0].horror, horror + 1)
+	assert.equal(testTotal(g), 4)
+	assert.equal(commit(g, uid).test!.committed.length, 1, 'it cannot be taken to hand')
+	assert.deepEqual(helps(g), [])
+	g = settle(g)
+	assert.ok(g.invs[0].deck.some((c) => c.uid === uid))
+	assert.ok(!g.invs[0].discard.some((c) => c.uid === uid))
+})
+
+test('Minh: a card committed at her location gains a wild icon, once per investigator each round', () => {
+	let g = at(hand(start('01501', ['03002']), SKILL, SKILL), 3, ['0'])
+	assert.deepEqual(helps(g), [])
+	const [a, b] = g.invs[0].hand.map((c) => c.uid)
+	g = commit(g, a)
+	assert.deepEqual(helps(g), [1])
+	g = pickOf(help(g, 1), String(a))
+	assert.equal(g.prompt?.kind, 'commit')
+	assert.equal(testTotal(g), 5)
+	assert.deepEqual(helps(commit(g, b)), [])
+	// taken back: the icon goes, and she may use it on another
+	const back = commit(g, a)
+	assert.equal(testTotal(back), 3)
+	assert.deepEqual(helps(commit(back, b)), [1])
+	g = settle(g)
+	assert.ok(g.invs[0].discard.some((c) => c.uid === a))
+	const apart = commit(at(edit(start('01501', ['03002']), (x) => { x.invs[1].loc = x.locs.find((l) => l.id !== x.invs[0].loc)!.id; x.invs[0].hand = [{ uid: 9999, code: SKILL }] }), 3, ['0']), 9999)
+	assert.deepEqual(helps(apart), [])
+})
+
+test('Jim (90049): a skull gives a charge back, never above what the card starts with', () => {
+	const SPELL = cardOf((c) => c.type === 'asset' && !c.subtype && /Uses \(\d charges\)/.test(c.text ?? ''))
+	const play = (uses: number) => edit(start('90049'), (x) => x.invs[0].play.push({ uid: 9999, code: SPELL, owner: 0, exhausted: false, uses, useKind: 'charge', damage: 0, horror: 0, doom: 0 } as never))
+	const go = (g: Game, tok: string) => settle(reveal(testing(g), [tok], 9))
+	const g = go(play(1), 'skull')
+	assert.deepEqual(opts(g).map((o) => o.code), [SPELL])
+	const h = pickOf(g, '9999')
+	assert.equal(h.invs[0].play.find((c) => c.uid === 9999)!.uses, 2)
+	quiet(go(h, 'skull'))
+	quiet(go(play(1), '0'))
+	quiet(go(play(9), 'skull'))
+})
+
+test('"Skids" (90008): stakes up to 3 resources on a base 3 test for twice as many, once per round', () => {
+	const g = use(start('90008'))
+	assert.deepEqual(opts(g).map((o) => o.id), ['1', '2', '3'])
+	const t = pickOf(g, '3')
+	assert.deepEqual([t.test!.base, t.test!.diff, t.test!.skill, t.invs[0].resources], [3, 3, 'a', 6])
+	const won = settle(reveal(t, ['0']))
+	assert.equal(won.invs[0].resources, 12)
+	const lost = settle(reveal(t, ['-1']))
+	assert.equal(lost.invs[0].resources, 6)
+	quiet(lost)
+	assert.ok(!abilityOptions(lost, lost.invs[0], 'turn').some((a) => a.uid === 'inv' && a.ok))
+	assert.equal(pickOf(g, 'skip').invs[0].resources, 9)
+})
+
+test('a game saved with a token on the table (before this version) goes on', () => {
+	const g = structuredClone(apply(at(hand(start('01505'), ASSET), 3, ['0']), { t: 'reveal' }))
+	delete g.test!.before
+	delete g.test!.draws
+	assert.deepEqual(helps(g), [])
+	quiet(settle(g))
+})
+
+test('whole games with the test abilities used whenever they can be', () => {
+	for (const [n, code] of ['01505', '04004', '07005', '12013', '03002', '90049', '90008'].entries()) {
+		let used = 0
+		for (let seed = 0; seed < 12; seed++) {
+			const r = rand(n * 20 + seed + 1)
+			let g = edit(start(code, ['01501'], 20 + seed), (x) => x.invs[0].discard.push({ uid: x.uid++, code: SKILL }))
+			for (let k = 0; k < 6000 && !g.over; k++) {
+				const h = heroTests(g)
+				if (h.length && r() < 0.7) {
+					g = help(g, h[0].inv)
+					if (g.prompt?.kind === 'choose') g = pickOf(g, opts(g)[0].id)
+					used++
+				} else g = apply(g, botMove(g, r))
+			}
+			assert.ok(g.over, `${code} ends`)
+		}
+		if (!['90049', '90008'].includes(code)) assert.ok(used, `${code} used it`)
+	}
+})

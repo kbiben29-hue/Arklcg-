@@ -33,7 +33,7 @@ Play link (give it after every update): https://kbiben29-hue.github.io/Arklcg-/
   (`gasping`/`breathed`), act/agenda, `tokenValue`. Encounter cards are scripted in `revealEncounter`.
   `cards.ts` reads player card text (`abilities`, `boosts`, `eventEffects`, `skillBonus`, `usesOf`, `slotsOf`);
   unknown text becomes a `manual` prompt ("Do this by hand"). Investigators' own abilities: `HERO` in engine.ts
-  (`hero(g, i, when)` where something happens → `heroTry` asks with cards → `heroDo`; ⚡ in `heroFast`; `hero.test.ts`). `bot.ts` answers every prompt for tests.
+  (`hero(g, i, when)` where something happens → `heroTry` asks with cards → `heroDo`; ⚡ in `heroFast`; in the skill test window `heroTests`/`heroTestUse`, intent `hero`: a cancelled or changed token plays the reveal again from `test.before` with `heroReplay`; `hero.test.ts`). `bot.ts` answers every prompt for tests.
 - `src/ui/` — `Evening.tsx` (The First Evening: the Commons at dusk, parchment story windows, choices as cards, the
   running tally on the left; progress is saved as `ark.eve` so a reload resumes), `SecondEvening.tsx` (The Second
   Evening: the Commons by night, `.lamps` swaying on ribbons, `.dancers` shadows (one out of step), faint rain; dance

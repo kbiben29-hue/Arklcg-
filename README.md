@@ -227,7 +227,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
 - **Skill tests**: commit cards from your hand, use boost abilities, tap the chaos bag, then see the token, the final
   skill against the difficulty, and SUCCESS or FAILURE.
 - Player cards: common text (fights, investigates, evades, resources, draws, clues, healing, skill boosts, uses,
-  allies soaking damage) runs by itself, and so do the reactions and ⚡ abilities of 28 investigators (Roland, Agnes, Rex,
+  allies soaking damage) runs by itself, and so do the reactions and ⚡ abilities of 35 investigators (Roland, Agnes, Rex,
   Yorick, Rita…; tap your portrait when it glows to use a ⚡ ability); anything else opens a "Do this by hand" window with tools.
 - Menu: undo, tools, scenario rules, save and quit. The game saves itself in the browser.
 

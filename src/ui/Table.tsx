@@ -5,6 +5,8 @@ import {
 	lightBelow,
 	canCancel,
 	abilityOptions,
+	committedIcons,
+	heroTests,
 	actCard,
 	actClues,
 	agendaCard,
@@ -18,7 +20,6 @@ import {
 	enemyHp,
 	enemyStat,
 	fightTargets,
-	iconsFor,
 	locAbilities,
 	maxSan,
 	parleyOptions,
@@ -1589,7 +1590,15 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 	}, [t.label])
 	const total = done ? t.total! : testTotal(g)
 	const fast = abilityOptions(g, i, 'test')
-	const icons = t.committed.reduce((n, c) => n + iconsFor(c.code, t.skill), 0)
+	const icons = committedIcons(t)
+	// investigators whose own ability helps here: their card is the button
+	const heroes = heroTests(g).map((h) => (
+		<div key={`hero-${h.inv}`} style={{ width: 104, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
+			<CardView code={h.code} w={84} onClick={() => act({ t: 'hero', inv: h.inv })} />
+			<div style={{ fontSize: 12, lineHeight: 1.15 }}>{h.label}</div>
+		</div>
+	))
+	const heroRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 8 }
 	return (
 		<div className="overlay clear" style={{ alignItems: 'flex-start', paddingTop: 90, zIndex: 30 }}>
 			<div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }} className="pop duo v-test">
@@ -1648,9 +1657,10 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 						{done ? (
 							<>
 								{t.tokenNote && <div style={{ fontSize: 15, marginTop: 4 }}>{t.tokenNote}</div>}
-								<div style={{ marginTop: 10 }}>
+								<div key={t.again ?? 0} style={{ marginTop: 10 }}>
 									<span className={'stamp ' + (t.success ? 'win' : 'fail')}>{t.success ? 'SUCCESS' : 'FAILURE'}</span>
 								</div>
+								{heroes.length > 0 && <div style={heroRow}>{heroes}</div>}
 								<button className="btn glow" style={{ marginTop: 12, fontSize: 19, width: 170 }} onClick={() => act({ t: 'continue' })}>
 									Continue
 								</button>
@@ -1659,6 +1669,7 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 							<>
 								<div style={{ fontSize: 15, marginTop: 6 }}>Tap cards to commit, then reveal a token. Other investigators here may each commit one card.</div>
 								{t.autoFailOn && <div style={{ fontSize: 14, color: '#8b1e1e' }}>Revealing {t.autoFailOn.replace('_', ' ')} fails automatically.</div>}
+								{heroes.length > 0 && <div style={heroRow}>{heroes}</div>}
 								{fast.length > 0 && (
 									<div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 8 }}>
 										{fast.filter((f) => f.uid === 'inv' && f.ok).map((f) => (

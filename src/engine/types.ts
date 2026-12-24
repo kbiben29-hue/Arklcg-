@@ -133,7 +133,8 @@ export interface SkillTest {
 	source: string
 	target?: number | string
 	label: string
-	committed: (PlayerCard & { owner?: number })[]
+	/** `wild`: an icon given by Minh; `bound`: committed from the discard pile by Isabelle, goes into the deck afterwards */
+	committed: (PlayerCard & { owner?: number; wild?: number; bound?: boolean })[]
 	bonus: number
 	bonusNotes: string[]
 	extraDamage: number
@@ -160,6 +161,13 @@ export interface SkillTest {
 	sealAll?: boolean
 	/** every token revealed during the test, in order (curse and bless tokens chain) */
 	seen?: string[]
+	/** every token as drawn, in any scenario; `before` is the test as it stood then, for cancelling or replacing one */
+	draws?: string[]
+	before?: { test: SkillTest; bag: string[] }
+	/** how many times tokens were revealed anew (Wendy, Mateo, Silas) */
+	again?: number
+	/** a base value of its own ("Skids" gambling): only wild boosts help */
+	flat?: boolean
 }
 
 /** The Feast of Hemlock Vale: the day, the residents and the codex. */

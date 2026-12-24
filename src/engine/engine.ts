@@ -68,6 +68,8 @@ export type Intent =
 	/** call off the action being taken (see canCancel) */
 	| { t: 'cancel' }
 	| { t: 'reveal' }
+	/** an investigator's own ability on a skill test: helping with the commit, or answering the token */
+	| { t: 'hero'; inv: number }
 	| { t: 'choose'; id: string }
 	| { t: 'pickHand'; uids: number[] }
 	| { t: 'assign'; target: 'inv' | number; kind: 'damage' | 'horror' }
@@ -665,6 +667,7 @@ function handle(g: Game, it: Intent): boolean | void {
 		case 'commit':
 			return commitIntent(g, it)
 		case 'result':
+			if (it.t === 'hero') return heroTestUse(g, it.inv)
 			if (it.t !== 'continue') return false
 			g.prompt = null
 			now(g, { k: 'testDone' })
@@ -1705,7 +1708,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	const ab = abilities(c.code)[idx]
 	if (!ab || (uid !== 'inv' && blanked(g, uid))) return false
 	if (uid === 'inv') {
-		if (heroReacts(i.code, ab.timing)) return false
+		if (heroReacts(i.code, ab.timing) || HERO_TEST.includes(i.code)) return false
 		if (ab.timing === 'fast' && HERO_FAST[i.code]) return heroFast(g, i, duringTest ? 'test' : 'turn')
 	}
 	if (duringTest && ab.timing === 'action') return false
@@ -1752,6 +1755,7 @@ const HERO = {
 	roland: '01501', skids: '01503', agnes: '01504', joe: '12004', dexter: '12010', dexterOld: '07004', daniela: '08001', zoey: '02001', rex: '02002', pete: '02005',
 	mark: '03001', yorick: '03005', leo: '04001', ursula: '04002', carolyn: '05001', carolynDeck: '60251', rita: '05005', tommy: '06001', trish: '07003', kymani: '09008',
 	charlie: '09018', lucius: '11004', harvey: '60201', winifred: '60301', andre: '60351', marie: '60451', stella: '60501', jenny: '90084',
+	wendy: '01505', mateo: '04004', silas: '07005', isabelle: '12013', minh: '03002', jim: '90049', skidsOld: '90008',
 } as const
 const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> = {
 	[HERO.roland]: { on: ['defeat'], limit: 'round' },
@@ -1776,10 +1780,13 @@ const HERO_WHEN: Record<string, { on: HeroWhen[]; limit?: 'round' | 'phase' }> =
 	[HERO.andre]: { on: ['test'], limit: 'round' },
 	[HERO.marie]: { on: ['hurt'], limit: 'phase' },
 	[HERO.stella]: { on: ['test'], limit: 'round' },
+	[HERO.jim]: { on: ['test'], limit: 'round' },
 }
+/** Abilities used in the skill test window itself: before the token (`heroTests`), or on it. */
+const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, HERO.minh]
 /** ⚡ abilities the engine runs: in your turn, or during your skill test. */
 const HERO_FAST: Record<string, 'turn' | 'test'> = {
-	[HERO.skids]: 'turn', [HERO.pete]: 'turn', [HERO.dexterOld]: 'turn', [HERO.kymani]: 'turn', [HERO.charlie]: 'test', [HERO.winifred]: 'test',
+	[HERO.skids]: 'turn', [HERO.pete]: 'turn', [HERO.dexterOld]: 'turn', [HERO.kymani]: 'turn', [HERO.skidsOld]: 'turn', [HERO.charlie]: 'test', [HERO.winifred]: 'test',
 }
 /** Does this reaction on an investigator card come up by itself? (then it is not offered as a button) */
 const heroReacts = (code: string, timing: string) => timing === 'reaction' && !!HERO_WHEN[code]
@@ -1905,6 +1912,11 @@ function heroTry(g: Game, i: Investigator, s: Step) {
 			if (s.ok || (i.turnDone && g.phase !== 'mythos')) return
 			heroUse(i)
 			return heroAction(g, i)
+		case HERO.jim: {
+			if (!g.test?.draws?.some((x) => x === 'skull' || x === 'curse')) return
+			const low = i.play.filter((c) => c.useKind === 'charge' && c.uses < (usesOf(c.code)?.n ?? 0))
+			return ask('You revealed a skull or curse token: replenish 1 charge?', heroCards(low, (c) => `1 charge on ${nameOf(c.code)}`))
+		}
 		case HERO.marie:
 			return ask('Damage was placed on you: draw 2 cards, then discard 1 of them?', self('Draw 2, discard 1'))
 	}
@@ -1958,6 +1970,12 @@ function heroDo(g: Game, i: Investigator, s: Step) {
 		case HERO.trish:
 			if (c === 'yes') return discover(g, i, 1)
 			return now(g, { k: 'evaded', inv: i.idx, enemy: Number(c), auto: true })
+		case HERO.jim: {
+			const a = i.play.find((x) => x.uid === Number(c))
+			if (!a) return
+			a.uses++
+			return say(g, `1 charge goes back on ${nameOf(a.code)}.`)
+		}
 		case HERO.harvey:
 			return drawPlayer(g, g.invs[d.who!], 1)
 		case HERO.marie:
@@ -1997,6 +2015,63 @@ function heroStep(g: Game, s: Step) {
 		case 'heroCommit':
 			if (g.test) g.prompt = { kind: 'commit', inv: g.test.inv }
 			return
+		// Wendy: discard a card, the token goes back and another is revealed
+		case 'heroWendy': {
+			const c = i.hand.find((x) => x.uid === Number(s.choice))
+			const draws = g.test?.draws
+			if (!c || !draws) return heroBack(g)
+			i.used.push('heroWendy@test')
+			discardFromHand(g, i, c)
+			say(g, `${i.name} cancels the ${draws[draws.length - 1].replace('_', ' ')} token and reveals another.`)
+			return heroReplay(g, draws.slice(0, -1))
+		}
+		// Silas: a skill comes back to hand; the same tokens count
+		case 'heroSilas': {
+			const t = g.test?.before?.test
+			const c = t?.committed.find((x) => x.uid === Number(s.choice))
+			if (!t || !c) return heroBack(g)
+			i.used.push('heroSilas@round')
+			t.committed = t.committed.filter((x) => x !== c)
+			i.hand.push({ uid: c.uid, code: c.code })
+			say(g, `${nameOf(c.code)} returns to ${i.name}'s hand.`)
+			return heroReplay(g, g.test!.draws!)
+		}
+		// Isabelle: 1 direct horror, and a skill from the discard pile joins the test
+		case 'heroIsabelle': {
+			const c = i.discard.find((x) => x.uid === Number(s.choice))
+			if (!c || !g.test) return heroBack(g)
+			i.used.push('heroIsabelle@round')
+			i.discard = i.discard.filter((x) => x !== c)
+			g.test.committed.push({ uid: c.uid, code: c.code, owner: i.idx, bound: true })
+			say(g, `${i.name} commits ${nameOf(c.code)} from the discard pile.`)
+			return now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: nameOf(i.code) }, { k: 'heroCommit', inv: i.idx })
+		}
+		case 'heroMinh': {
+			const c = g.test?.committed.find((x) => x.uid === Number(s.choice))
+			if (c) {
+				i.used.push(minhKey(c.owner ?? g.test!.inv))
+				c.wild = (c.wild ?? 0) + 1
+				say(g, `${nameOf(c.code)} gains a wild icon.`)
+			}
+			return heroBack(g)
+		}
+		// Father Mateo's elder sign, after the test
+		case 'heroMateo':
+			if (g.active !== i.idx || g.outOfTurn) return now(g, { k: 'draw', inv: i.idx, n: 1 }, { k: 'heroGain', inv: i.idx, n: 1 })
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Elder sign: choose one', options: [{ id: 'card', label: 'Draw 1 card and gain 1 resource', code: i.code }, { id: 'action', label: 'Take an additional action', code: i.code }], then: 'heroMateoDo' }
+			return
+		case 'heroMateoDo':
+			if (s.choice === 'action') return heroAction(g, i)
+			return now(g, { k: 'draw', inv: i.idx, n: 1 }, { k: 'heroGain', inv: i.idx, n: 1 })
+		// "Skids" gambles: base 3 against what was spent, for twice as much
+		case 'heroGamble': {
+			const n = Number(s.choice)
+			if (!n || i.resources < n) return
+			i.used.push('heroFast@round')
+			i.resources -= n
+			say(g, `${i.name} stakes ${n} resource${n === 1 ? '' : 's'}.`)
+			return now(g, { ...testStep(g, i, 'a', n, 'other', `Gamble ${n} resource${n === 1 ? '' : 's'}`, { onWin: [{ k: 'heroGain', inv: i.idx, n: 2 * n }] }), flat: 3 })
+		}
 		// "Ashcan" Pete: discard a card, ready an asset
 		case 'heroPete':
 			g.prompt = { kind: 'choose', inv: i.idx, title: 'Discard a card to ready it', options: heroCards(heroSpare(i)), then: 'heroPeteDo', data: Number(s.choice) }
@@ -2041,6 +2116,78 @@ function heroStep(g: Game, s: Step) {
 		}
 	}
 }
+/** Back to the skill test window an ability was opened from. */
+function heroBack(g: Game) {
+	const t = g.test
+	if (t) g.prompt = { kind: t.token == null ? 'commit' : 'result', inv: t.inv }
+}
+const minhKey = (owner: number) => `heroMinh${owner}@round`
+/** Tokens are revealed, and the test as it stood is kept for whoever may answer them. */
+function revealFor(g: Game, forced: string[] = []) {
+	const answers = g.invs.some((i) => !isOut(i) && [HERO.wendy, HERO.mateo, HERO.silas].some((c) => c === i.code))
+	const before = answers ? { test: structuredClone(g.test!), bag: [...g.bag] } : undefined
+	revealToken(g, forced)
+	if (before) g.test!.before = before
+}
+/** The reveal again from where it stood: `draws` come up first, in order, then new tokens if more are due. */
+function heroReplay(g: Game, draws: string[]) {
+	const b = g.test?.before
+	if (!b) return heroBack(g)
+	g.bag = [...b.bag]
+	g.test = { ...structuredClone(b.test), again: (g.test!.again ?? 0) + 1 }
+	revealFor(g, draws)
+}
+const isabelleSkills = (g: Game, i: Investigator) => i.discard.filter((c) => PCARDS[c.code]?.type === 'skill' && !PCARDS[c.code].subtype && iconsFor(c.code, g.test!.skill) > 0)
+const minhCards = (g: Game, i: Investigator) => g.test!.committed.filter((c) => {
+	const o = g.invs[c.owner ?? g.test!.inv]
+	return !c.wild && !c.bound && o.loc === i.loc && !i.used.includes(minhKey(o.idx))
+})
+const silasSkills = (g: Game, i: Investigator) => g.test!.committed.filter((c) => (c.owner ?? g.test!.inv) === i.idx && !c.bound && PCARDS[c.code]?.type === 'skill')
+/** Which investigators can use their own ability on the skill test right now (on anyone's test, where the card says so)? */
+export function heroTests(g: Game): { inv: number; code: string; label: string }[] {
+	const t = g.test
+	if (!t || (g.prompt?.kind !== 'commit' && g.prompt?.kind !== 'result')) return []
+	const token = g.prompt.kind === 'result'
+	if (token && (!t.before || !t.draws?.length)) return []
+	const out: { inv: number; code: string; label: string }[] = []
+	for (const i of g.invs) {
+		if (isOut(i)) continue
+		const mine = t.inv === i.idx
+		const add = (label: string) => out.push({ inv: i.idx, code: i.code, label })
+		if (token) {
+			if (i.code === HERO.wendy && mine && heroSpare(i).length && !i.used.includes('heroWendy@test')) add('Discard a card: new token')
+			if (i.code === HERO.mateo && t.draws!.includes('auto_fail') && !i.used.includes('heroMateo@game')) add('Make it an elder sign')
+			if (i.code === HERO.silas && mine && silasSkills(g, i).length && !i.used.includes('heroSilas@round')) add('Take back a skill')
+		} else {
+			// (she cannot pay with the last of her sanity)
+			if (i.code === HERO.isabelle && mine && maxSan(g, i) - i.horror > 1 && isabelleSkills(g, i).length && !i.used.includes('heroIsabelle@round')) add('1 horror: skill from discard')
+			if (i.code === HERO.minh && minhCards(g, i).length) add('Give a card a wild icon')
+		}
+	}
+	return out
+}
+function heroTestUse(g: Game, idx: number): boolean | void {
+	if (!heroTests(g).some((x) => x.inv === idx)) return false
+	const i = g.invs[idx]
+	const t = g.test!
+	const choose = (title: string, options: Option[], then: string) => {
+		g.prompt = { kind: 'choose', inv: idx, title, options, then, optional: true }
+	}
+	switch (i.code) {
+		case HERO.wendy:
+			return choose(`Discard which card to cancel the ${t.draws![t.draws!.length - 1].replace('_', ' ')} token?`, heroCards(heroSpare(i)), 'heroWendy')
+		case HERO.silas:
+			return choose('Return which skill to your hand?', heroCards(silasSkills(g, i)), 'heroSilas')
+		case HERO.isabelle:
+			return choose('Take 1 direct horror: commit which skill?', heroCards(isabelleSkills(g, i)), 'heroIsabelle')
+		case HERO.minh:
+			return choose('Give which committed card a wild icon?', heroCards(minhCards(g, i)), 'heroMinh')
+		case HERO.mateo:
+			i.used.push('heroMateo@game')
+			say(g, `${i.name} turns the auto-fail token into an elder sign.`)
+			return heroReplay(g, t.draws!.map((x) => (x === 'auto_fail' ? 'elder_sign' : x)))
+	}
+}
 const heroIcons = (code: string, k: Skill) => PCARDS[code]?.icons?.[k] ?? 0
 /** Cards in hand that may be discarded as a cost (not weaknesses). */
 const heroSpare = (i: Investigator) => i.hand.filter((c) => !PCARDS[c.code]?.subtype)
@@ -2056,6 +2203,8 @@ function heroFastOk(g: Game, i: Investigator, during: 'turn' | 'test'): boolean 
 	switch (i.code) {
 		case HERO.skids:
 			return i.resources >= 2
+		case HERO.skidsOld:
+			return i.resources >= 1
 		case HERO.pete:
 			return heroSpare(i).length > 0 && i.play.some((c) => c.exhausted)
 		case HERO.dexterOld:
@@ -2081,6 +2230,8 @@ function heroFast(g: Game, i: Investigator, during: 'turn' | 'test'): boolean | 
 			i.resources -= 2
 			i.actions++
 			return say(g, `${i.name} spends 2 resources for an additional action.`)
+		case HERO.skidsOld:
+			return choose('Gamble how many resources? (base 3, win twice as many)', [1, 2, 3].filter((n) => n <= i.resources).map((n) => ({ id: String(n), label: `Spend ${n}: win ${2 * n}`, code: i.code })), 'heroGamble', true)
 		case HERO.pete:
 			return choose('Ready which asset?', heroCards(i.play.filter((c) => c.exhausted)), 'heroPete')
 		case HERO.dexterOld:
@@ -3211,7 +3362,8 @@ function startTest(g: Game, s: Step) {
 	g.test = {
 		inv: s.inv,
 		skill: s.skill,
-		base: skillValue(g, i, s.skill, s.kind),
+		base: s.flat ?? skillValue(g, i, s.skill, s.kind),
+		...(s.flat != null ? { flat: true } : {}),
 		diff: s.diff,
 		kind: s.kind,
 		source: s.label,
@@ -3240,9 +3392,11 @@ export function iconsFor(code: string, s: Skill) {
 	// The Hemlock Curse: this skill's icons subtract from your skill value instead of adding to it
 	return code === HEMLOCK_CURSE ? -n : n
 }
+/** What the committed cards add. */
+export const committedIcons = (t: SkillTest) => t.committed.reduce((n, c) => n + iconsFor(c.code, t.skill) + (c.wild ?? 0), 0)
 export function testTotal(g: Game): number {
 	const t = g.test!
-	const icons = t.committed.reduce((n, c) => n + iconsFor(c.code, t.skill), 0)
+	const icons = committedIcons(t)
 	return Math.max(0, t.base + icons + t.bonus + (t.tokenValue ?? 0))
 }
 
@@ -3259,6 +3413,9 @@ function commitIntent(g: Game, it: Intent): boolean | void {
 	if (it.t === 'commit') {
 		const already = t.committed.find((c) => c.uid === it.uid)
 		if (already) {
+			// Isabelle's comes from the discard pile and has been paid for
+			if (already.bound) return false
+			if (already.wild) for (const x of g.invs) x.used = x.used.filter((u) => u !== minhKey(already.owner ?? t.inv))
 			t.committed = t.committed.filter((c) => c !== already)
 			g.invs[already.owner ?? t.inv].hand.push({ uid: already.uid, code: already.code })
 			return
@@ -3271,8 +3428,9 @@ function commitIntent(g: Game, it: Intent): boolean | void {
 		return
 	}
 	if (it.t === 'ability') return useAbility(g, i, it.uid, it.ab, true)
+	if (it.t === 'hero') return heroTestUse(g, it.inv)
 	if (it.t !== 'reveal') return false
-	revealToken(g)
+	revealFor(g)
 }
 
 export function tokenValue(g: Game, tok: string, i: Investigator, parley = false): { v: number; note: string; auto?: boolean; win?: boolean; again?: boolean } {
@@ -3347,11 +3505,14 @@ export function tokenValue(g: Game, tok: string, i: Investigator, parley = false
 	return { v: Number(tok), note: '' }
 }
 
-function revealToken(g: Game) {
-	if (g.cob) return cobReveal(g)
+/** `forced`: tokens already known to come up (a reveal played again), before any new ones. */
+function revealToken(g: Game, forced: string[] = []) {
+	if (g.cob) return cobReveal(g, forced)
 	const t = g.test!
 	const i = g.invs[t.inv]
-	const tok = g.bag[pick(g.bag.length, rng(g))]
+	const known = [...forced]
+	const tok = known.shift() ?? g.bag[pick(g.bag.length, rng(g))]
+	const draws = [tok]
 	const tv = tokenValue(g, tok, i, t.parley)
 	// Hunting Nightgaunt: while attempting to evade it, double the negative modifier of each revealed chaos token
 	if (g.elina && t.kind === 'evade' && typeof t.target === 'number' && enemy(g, t.target)?.code === ELINA.nightgaunt && tv.v < 0) {
@@ -3381,7 +3542,13 @@ function revealToken(g: Game) {
 		if (t.autoFailOn === x) xv.auto = true
 		return xv
 	}
-	const drawToken = () => (strict ? left.splice(pick(left.length, rng(g)), 1)[0] : g.bag[pick(g.bag.length, rng(g))])
+	const drawToken = () => {
+		const x = known.shift()
+		if (x != null) take(left, x)
+		const y = x ?? (strict ? left.splice(pick(left.length, rng(g)), 1)[0] : g.bag[pick(g.bag.length, rng(g))])
+		draws.push(y)
+		return y
+	}
 	// Hemlock Vale: the elder thing during a parley reveals another token (its value is added)
 	if (tv.again && (!strict || left.length)) {
 		const tok2 = drawToken()
@@ -3405,6 +3572,9 @@ function revealToken(g: Game) {
 		if (g.light || strict) chained = seen
 	}
 	t.seen = [tok, ...chained]
+	t.draws = draws
+	// Father Mateo's elder sign: he automatically succeeds
+	if (mateoSign(g, i, draws)) autoWin = true
 	// The Lair of Dagon, cultist: a curse token revealed during the same test means automatic failure
 	if (g.lair && t.seen.includes('cultist') && t.seen.includes('curse')) {
 		tv.auto = true
@@ -3447,6 +3617,13 @@ function revealToken(g: Game) {
 	}
 	for (const x of t.seen) if (x === 'curse' || x === 'bless') take(g.bag, x)
 	g.prompt = { kind: 'result', inv: i.idx }
+}
+
+/** Father Mateo's own elder sign: an automatic success, and a choice after the test. */
+function mateoSign(g: Game, i: Investigator, draws: string[]) {
+	if (i.code !== HERO.mateo || !draws.includes('elder_sign')) return false
+	g.test!.after.push({ k: 'heroMateo', inv: i.idx })
+	return true
 }
 
 function testDone(g: Game) {
@@ -3492,7 +3669,11 @@ function testDone(g: Game) {
 	if (g.job) steps.push(...jobTestDone(g, t))
 	if (g.cob) steps.push(...cobTestDone(g, t))
 	if (g.eve) steps.push(...eveTestDone(g, t))
-	for (const c of t.committed) g.invs[c.owner ?? t.inv].discard.push({ uid: c.uid, code: c.code })
+	for (const c of t.committed) {
+		const o = g.invs[c.owner ?? t.inv]
+		if (c.bound) o.deck = shuffle([...o.deck, { uid: c.uid, code: c.code }], rng(g))
+		else o.discard.push({ uid: c.uid, code: c.code })
+	}
 	steps.push(...t.after)
 	if (HERO_WHEN[i.code]?.on.includes('test')) steps.push({ k: 'heroTry', inv: i.idx, when: 'test', kind: t.kind, ok: !!t.success, by: t.by ?? 0 })
 	steps.push({ k: 'clearTest' })
@@ -3645,12 +3826,13 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 		if (c.uid === 'inv' || !blanked(g, c.uid))
 		abilities(c.code).forEach((ab, idx) => {
 			if (c.uid === 'inv') {
-				if (heroReacts(c.code, ab.timing)) return
+				if (heroReacts(c.code, ab.timing) || HERO_TEST.includes(c.code)) return
 				if (ab.timing === 'fast' && HERO_FAST[c.code]) {
 					if (HERO_FAST[c.code] === during) out.push({ uid: 'inv', ab: idx, code: c.code, label: ab.text, ok: heroFastOk(g, i, during) })
 					return
 				}
 			}
+			if (during === 'test' && g.test?.flat && !ab.effects.some((e) => e.k === 'boost' && e.skill === 'any')) return
 			if (during === 'test' && (ab.timing === 'action' || !ab.effects.some((e) => e.k === 'boost'))) return
 			if (during === 'turn' && ab.effects.every((e) => e.k === 'boost') && ab.effects.length) return
 			const limitKey = `${c.code}#${idx}@${ab.limit === 'phase' ? 'phase' : ab.limit === 'game' ? 'game' : 'round'}`
@@ -21000,19 +21182,22 @@ function cobToken(g: Game, tok: string, i: Investigator, hard: boolean): { v: nu
 	return null
 }
 /** Reveal chaos tokens: none comes up twice in a test; blood tokens chain, the Fang and Sanguine Song reveal two. */
-function cobReveal(g: Game) {
+function cobReveal(g: Game, forced: string[] = []) {
 	const t = g.test!
 	const i = g.invs[t.inv]
 	const hard = hardMode(g)
 	const left = [...g.bag]
 	const seen: string[] = []
 	const notes: string[] = []
+	const known = [...forced]
 	let waiting = t.twice ? 2 : 1
 	let auto = false
 	let v = 0
 	while (waiting > 0 && left.length) {
 		waiting--
-		const tok = left.splice(pick(left.length, rng(g)), 1)[0]
+		const next = known.shift()
+		if (next != null) take(left, next)
+		const tok = next ?? left.splice(pick(left.length, rng(g)), 1)[0]
 		seen.push(tok)
 		// Feeding Grounds: a blood token fails the test at once, and no more tokens are revealed
 		if (t.autoFailOn === tok) {
@@ -21030,14 +21215,15 @@ function cobReveal(g: Game) {
 	t.token = seen[0]
 	t.token2 = seen[1]
 	t.seen = seen
+	t.draws = seen
 	t.tokenValue = v
 	t.tokenNote = notes.join(' ')
 	t.autoFail = auto
 	if (blood && t.perBlood === 'damage') t.extraDamage += blood
 	if (blood && t.perBlood === 'clue') t.extraClues += blood
 	t.total = auto ? 0 : testTotal(g)
-	t.success = !auto && t.total >= t.diff
-	t.by = t.success ? t.total - t.diff : Math.max(1, t.diff - t.total)
+	t.success = !auto && (mateoSign(g, i, seen) || t.total >= t.diff)
+	t.by = t.success ? Math.max(0, t.total - t.diff) : Math.max(1, t.diff - t.total)
 	say(g, `${i.name} tests ${SKILL_NAME[t.skill]} (${t.label}): ${seen.map((x) => x.replace('_', ' ')).join(', ')} → ${t.total} vs ${t.diff}: ${t.success ? 'success' : 'failure'}.`)
 	if (blood && (t.sealAll || !t.success)) t.after.push({ k: 'cobSeal', inv: i.idx, n: t.sealAll ? blood : 1 })
 	if (g.river) t.after.push(...seen.flatMap((x) => riverTokenAfter(g, x, t.success!, hard, i)))

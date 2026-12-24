@@ -100,8 +100,12 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-24 (`HERO` in engine.ts, `hero.test.ts`), 28 investigator cards: Roland, "Skids", Agnes, Joe (12004), both Dexters, Daniela (08001), Zoey, Rex,
     Pete, Mark, Yorick, Leo, Ursula, both Carolyns, Rita, Tommy (06001), Trish (07003), Kymani's ⚡, Charlie Kane, Lucius, Harvey, Winifred, André,
     Marie (60451), Stella, Jenny (90084, the reaction). Tap your portrait for a ⚡ ability; one not automated opens "Do this by hand".
-  - Left, 12b (tokens and tests): Wendy, Mateo (04004, 90081), Jacqueline, Silas, Isabelle, Minh, Darrell, Jim (90049), Sister Mary, Kōhaku, Zoey (90059),
-    Wendy (90037), Rex (90078), both Agathas, "Skids" (90008).
+  - Done 2026-12-24 (12b, first half; `heroTests` in engine.ts), 7 more, 35 in all: Wendy (01505), Father Mateo (04004, with his own elder sign), Silas, Isabelle, Minh, Jim (90049),
+    "Skids" (90008). Their card shows in the skill test window when it can be used ("Skids": tap the portrait). When several tokens came up, Wendy cancels the last one. Isabelle
+    cannot pay with her last sanity. Wendy and Mateo answer skill tests only, not tokens revealed outside a test.
+  - Left, 12b second half: the bless and curse investigators, Sister Mary, Kōhaku, Mateo (90081), Zoey (90059), Wendy (90037), Rex (90078) (first make bless/curse tokens work in every scenario:
+    `tokenValue` and `cobReveal` only know them in some, and `strict` in `revealToken` must be on whenever they are in the bag); Jacqueline (before the reveal: 2 more tokens, then cancel);
+    both Agathas (needs a note of tokens cancelled this round; `heroWendy` is one place). Darrell needs evidence on his Kodak, and the Kodak in play from the start: do him with step 13.
   - Left, 12c (the rest): Daniela (12001), additional actions that may only be used for one thing (Daisy, Finn, Trish 12007, Alessandra, Miguel, Bob, Tony…), Sefina, Lola, Diana, Mandy, Monterey (both),
     Vincent, Kymani's reaction, Amina, Kate, Hank and his two Resolute sides, Marion, Michael, Gloria, George, Subject 5U-21, Nathaniel, Tommy (60151),
     Daisy (90001), Roland (90024), Pete (90046), Jenny's ⚡ (90084), Carson. Also: Ursula and Daniela offer only the basic action, not an Investigate or Fight ability on a card;
