@@ -152,8 +152,11 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     not "search" or "reveal"; Scrying (3) counts only its own three cards for the horror; the order is hers for encounter cards only, not for the Enemy deck of The Longest Night.
   - Done 2026-12-25 (12j, fourth part: cards that look at a deck; `LOOKERS`, `heroAlyssa`, `heroFates`, `heroFatesToken` in engine.ts): Alyssa Graham and Parallel Fates (08066 and 60415), for everyone; Gloria answers them.
     `Look.next` names the step that follows the look. Doom on an asset now shows on the table. Guesses: when Gloria looked at 1 more, Alyssa may put either card on the bottom; Parallel Fates then counts the extra card as looked at too.
-  - Left, Gloria (next): First Watch, Scroll of Secrets (05116, 05188, 05189), by hand, and her reaction to them too: give them `heroLook` (it only knows the top of the deck; Scroll looks at the bottom). Then her
-    replacements Ruth Westmacott and Liber Omnium Finium.
+  - Done 2026-12-25 (12j, fifth part; `heroUnroll`, `heroScroll`, `heroDrawStep`, `heroWatch`, `heroWatchDeal`, `heroWatchDraw` in engine.ts): all three Scrolls of Secrets and First Watch, for everyone; Gloria answers them.
+    `Look.bottom` looks at the bottom of the deck, `Look.with` is data for the step that follows. First Watch is offered (with the card) when encounter cards are about to be drawn, and only then. Guesses: an encounter card has
+    no owner, so the Scroll cannot put it in a hand; a weakness put in a hand is resolved as if drawn; Scroll (05188) puts all the rest on the same end; with First Watch Gloria's extra card is never dealt on top of the
+    others (one per investigator still in the game), and cards dealt are drawn in investigator order (hers if she is there).
+  - Left, Gloria (next): her replacements Ruth Westmacott (98020) and Liber Omnium Finium (98021).
   - Left, starter decks: `starterDeck` puts in 1 copy of signature cards that come in 2, 3 or 4 (Sefina, both Lolas, Tony, Lily, Carson, Vincent, Alessandra, Marion, George, Subject 5U-21, Stella); Gloria's are made up at the start of a game.
   - Left, 12j (the rest, one or two per chat): Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an

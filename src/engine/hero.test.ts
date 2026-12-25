@@ -1966,12 +1966,140 @@ test('Parallel Fates (60415): a symbol shuffles the four cards in, any other tok
 	assert.ok(play('bless').bag.length === 0)
 })
 
+const scroll = (code: string, ...enc: string[]) => {
+	const g = put(gloria(enc), code, 0, 3)
+	const asset = g.invs[0].play.find((c) => c.code === code)!
+	return { g, asked: apply(g, { t: 'ability', uid: asset.uid, ab: 0 }) }
+}
+
+test('Scroll of Secrets: the bottom card of a deck, discarded, to a hand, or to either end; Gloria answers it', () => {
+	const { g, asked } = scroll('05116', RATS, RATS, UNDERTOW)
+	assert.deepEqual(opts(asked).map((o) => o.id), ['enc', '0'])
+	const used = asked.invs[0].play.find((c) => c.code === '05116')!
+	assert.deepEqual([used.uses, used.exhausted], [2, true])
+	let x = pickOf(asked, 'enc')
+	assert.deepEqual(opts(x).map((o) => o.code), [UNDERTOW, '11014'])
+	// no hand for an encounter card
+	const alone = pickOf(x, 'skip')
+	assert.deepEqual(opts(alone).map((o) => o.id), ['discard', 'bottom', 'top'])
+	assert.deepEqual(pickOf(alone, 'top').encDeck, [UNDERTOW, RATS, RATS])
+	assert.deepEqual(pickOf(alone, 'bottom').encDeck, [RATS, RATS, UNDERTOW])
+	assert.equal(pickOf(alone, 'discard').encDiscard.at(-1), UNDERTOW)
+	// 1 more from the bottom, and Undertow beneath her: the other one is left for the Scroll
+	x = pickOf(pickOf(pickOf(x, 'yes'), '2'), 'beneath')
+	assert.deepEqual([x.encDeck, below(x), opts(x)[0].code], [[RATS, RATS], [UNDERTOW], RATS])
+	x = pickOf(x, 'discard')
+	quiet(x)
+	assert.equal(x.encDeck.length, 1)
+	// her own deck
+	const mine = pickOf(asked, '0')
+	const c = g.invs[0].deck.at(-1)!
+	assert.deepEqual(opts(mine).map((o) => o.id), ['discard', 'hand', 'bottom', 'top'])
+	assert.equal(pickOf(mine, 'top').invs[0].deck[0].uid, c.uid)
+	assert.equal(pickOf(mine, 'discard').invs[0].discard.at(-1)!.uid, c.uid)
+	const other = edit(g, (y) => void y.invs[0].deck.push({ uid: 9001, code: ASSET }))
+	const got = pickOf(pickOf(apply(other, { t: 'ability', uid: used.uid, ab: 0 }), '0'), 'hand')
+	quiet(got)
+	assert.ok(got.invs[0].hand.some((y) => y.uid === 9001) && !got.invs[0].deck.some((y) => y.uid === 9001))
+	// a weakness is resolved as if drawn, not kept
+	const bad = Object.values(PCARDS).find((y) => y.name === 'Paranoia')!.code
+	const weak = edit(g, (y) => void y.invs[0].deck.push({ uid: 9002, code: bad }))
+	const hit = settle(pickOf(pickOf(apply(weak, { t: 'ability', uid: used.uid, ab: 0 }), '0'), 'hand'))
+	assert.ok(!hit.invs[0].hand.some((y) => y.uid === 9002))
+	assert.equal(hit.invs[0].resources, 0)
+})
+
+test('Scroll of Secrets (05189): the top or the bottom card', () => {
+	const side = pickOf(scroll('05189', UNDERTOW, RATS, RATS).asked, 'enc')
+	assert.deepEqual(opts(side).map((o) => o.id), ['top', 'bottom'])
+	const x = pickOf(pickOf(side, 'top'), 'skip')
+	assert.deepEqual(pickOf(x, 'bottom').encDeck, [RATS, RATS, UNDERTOW])
+	quiet(pickOf(x, 'bottom'))
+	assert.equal(opts(pickOf(pickOf(side, 'bottom'), 'skip'))[0].code, RATS)
+	// Gloria puts one on top: it is still one of the cards looked at
+	assert.equal(opts(pickOf(pickOf(pickOf(pickOf(side, 'top'), 'yes'), '1'), 'top')).length, 2)
+})
+
+test('Scroll of Secrets (05188): the bottom three, 1 discarded, 1 to hand, the rest to one end in any order', () => {
+	const { g, asked } = scroll('05188', RATS, RATS, UNDERTOW, PROPHECY, RATS)
+	const base = edit(asked, (y) => void (y.invs[0].deck = [1, 2, 3, 4, 5].map((n) => ({ uid: 9000 + n, code: ASSET }))))
+	const ids = (y: Game) => y.invs[0].deck.map((c) => c.uid - 9000)
+	const first = pickOf(base, '0')
+	assert.deepEqual(opts(first).map((o) => o.id), ['2', '3', '4'])
+	let x = pickOf(pickOf(first, '3'), '3')
+	assert.deepEqual(opts(x).map((o) => o.id), ['2', 'top', 'bottom'])
+	x = pickOf(x, 'top')
+	quiet(x)
+	assert.deepEqual(ids(x), [3, 1, 2])
+	assert.ok(x.invs[0].hand.some((c) => c.uid === 9005) && x.invs[0].discard.some((c) => c.uid === 9004))
+	x = pickOf(pickOf(pickOf(first, 'skip'), 'skip'), 'bottom')
+	x = pickOf(pickOf(x, '2'), '2')
+	quiet(x)
+	assert.deepEqual(ids(x), [1, 2, 5, 4, 3])
+	// the encounter deck: no hand is asked; Prophecy of the End goes beneath Gloria
+	const e = pickOf(pickOf(asked, 'enc'), 'yes')
+	const p = settle(e)
+	assert.deepEqual([below(p), p.encDeck], [[PROPHECY], [RATS, RATS, UNDERTOW, RATS]])
+	assert.equal(opts(p).length, 3)
+	const q = pickOf(pickOf(pickOf(p, '2'), 'top'), 'skip')
+	quiet(q)
+	assert.deepEqual(q.encDeck, [RATS, RATS, RATS])
+	assert.equal(g.encDeck.length, 5)
+})
+
+const WATCH = '06110'
+/** The moment the encounter cards are about to be drawn. */
+const drawing = (code: string, others: string[], enc: string[], cards = [WATCH]) => {
+	const g = edit(hand(start(code, others), ...cards), (y) => void ((y.encDeck = enc), (y.steps = [])))
+	return { g, asked: step(g, { k: 'heroDrawStep', inv: 0, data: { order: g.invs.map((i) => i.idx), no: [] } }) }
+}
+const drew = (g: Game, who: string, code: string) => g.log.some((l) => JSON.stringify(l).includes(`${who} draws ${ENC[code].name}.`))
+
+test('First Watch: the cards are looked at and dealt, 1 at most to each of the others', () => {
+	const enc = [UNDERTOW, RATS, RATS, RATS, RATS]
+	const { g, asked } = drawing('01501', ['01505', '01503'], enc)
+	assert.ok(!playable(g, g.invs[0], g.invs[0].hand[0]).ok)
+	assert.deepEqual(opts(asked).map((o) => o.code), [WATCH])
+	const no = pickOf(asked, 'skip')
+	assert.deepEqual([no.prompt?.kind, no.encDeck.length, no.invs[0].hand.length], ['notice', 4, 1])
+	let x = pickOf(asked, 'yes')
+	assert.deepEqual([x.invs[0].resources, x.invs[0].hand.length, x.invs[0].discard.at(-1)!.code], [8, 0, WATCH])
+	assert.deepEqual(opts(x).map((o) => o.id), ['see0', 'see1', 'see2', '0', '1', '2'])
+	x = pickOf(x, '1')
+	assert.deepEqual(opts(x).map((o) => o.id), ['see0', 'see1', '0', '2'])
+	x = pickOf(pickOf(x, '0'), '0')
+	// Roland's two come first, as he is the lead investigator; a defeated one's card is discarded
+	assert.ok(drew(x, 'Roland Banks', RATS) && !drew(x, 'Wendy Adams', UNDERTOW))
+	const all = settle(x)
+	assert.ok(drew(all, 'Wendy Adams', UNDERTOW))
+	assert.ok(!drew(all, '\\"Skids\\" O\'Toole', RATS))
+	const gone = settle(edit(x, (y) => void (y.invs[1].defeated = true)))
+	assert.ok(!drew(gone, 'Wendy Adams', UNDERTOW) && gone.encDiscard.includes(UNDERTOW))
+	// nobody has it, or cannot pay: nothing is asked
+	assert.equal(drawing('01501', [], enc, [ASSET]).asked.prompt?.kind, 'notice')
+	const poor = step(edit(g, (y) => void (y.invs[0].resources = 0)), { k: 'heroDrawStep', inv: 0, data: { order: [0, 1, 2], no: [] } })
+	assert.equal(poor.prompt?.kind, 'notice')
+})
+
+test('First Watch by Gloria: 1 more card, but only as many as investigators are dealt', () => {
+	const { asked } = drawing('11014', [], [RATS, UNDERTOW, RATS])
+	let x = pickOf(pickOf(asked, 'yes'), 'yes')
+	x = pickOf(pickOf(x, '1'), 'top')
+	assert.ok(drew(x, 'Gloria Goldberg', UNDERTOW))
+	assert.deepEqual(x.encDeck, [RATS, RATS])
+	// with others she chooses who draws first
+	const two = drawing('11014', ['01501'], [RATS, UNDERTOW, RATS])
+	x = pickOf(pickOf(pickOf(two.asked, 'yes'), 'skip'), '1')
+	assert.deepEqual(opts(x).map((o) => o.code), ['11014', '01501'])
+	assert.ok(drew(pickOf(x, '1'), 'Roland Banks', RATS))
+})
+
 test('a bot plays Gloria to the end, alone and with others', () => {
 	const inv = (c: string) => ({ code: c, deck: starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1) })
 	for (const scenario of ['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['11014'], ['01501', '11014', '01505']]) {
 			const r = rand(7)
-			let g = newGame({ investigators: team.map((c) => ({ ...inv(c), deck: c === '11014' ? [...inv(c).deck, '01561', '01690', '02232', '08066', '60415'] : inv(c).deck })), difficulty: 'standard', seed: 7, scenario })
+			let g = newGame({ investigators: team.map((c) => ({ ...inv(c), deck: c === '11014' ? [...inv(c).deck, '01561', '01690', '02232', '08066', '60415', '05116', '05188', '05189', '06110', '06110'] : inv(c).deck })), difficulty: 'standard', seed: 7, scenario })
 			let n = 0
 			while (!g.over && n++ < 6000) g = apply(g, botMove(g, r))
 			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
