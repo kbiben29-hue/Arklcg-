@@ -126,9 +126,13 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     setup: official ruling), his additional action to fight or engage an enemy with a bounty, bounties collected when he defeats it, both .38 Long Colts, Tony's Quarry, his elder sign. `Enemy.bounties` and
     `Game.met` are missing in older saved games: enemies already in play then get no bounties. Guesses: bounties are lost when somebody else defeats the enemy, and Bounty Contracts can hold more than 6;
     a weapon or event uses the additional action only if every enemy he could attack has a bounty, or he has no actions left (then only those can be chosen).
-  - Left, 12g (the rest, one or two per chat): Bob (assets from other hands), Mandy, Kate, Gloria, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
+  - Done 2026-12-24 (12g, Bob Jenkins; `bobItems`, `heroDeal`, `heroShrewd` in engine.ts), 67 in all: his additional action plays an Item from his own hand (used first, by itself) or from another hand
+    at his location (tap his portrait; the cost shared any way), his elder sign, Shrewd Dealings (1 less, anybody there may control the Item). An asset that leaves play goes to its owner's discard pile.
+    Guesses: fast Items in other hands are not offered; Bob's cost reductions count for every Item he plays; the other player is not asked first (also not a friend on another device).
+  - Left, 12h (the rest, one or two per chat): Mandy, Kate, Gloria, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
-    Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
+    Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand. Roland (01501)'s elder sign
+    counts +1, not +1 for each clue on his location (seen while doing Bob; check other "for each" elder signs too).
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).
 

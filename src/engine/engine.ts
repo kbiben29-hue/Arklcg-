@@ -1772,6 +1772,11 @@ function payAndPlay(g: Game, i: Investigator, c: PlayerCard, off = 0) {
 function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, duringTest: boolean, free = false): boolean | void {
 	const c = uid === 'inv' ? { code: i.code, uid: -1, exhausted: false } : i.play.find((x) => x.uid === uid)
 	if (!c) return false
+	if (uid === 'inv' && i.code === HERO.bob) {
+		if (duringTest || !bobItems(g, i).length) return false
+		g.prompt = null
+		return void later(g, { k: 'heroDeal', inv: i.idx })
+	}
 	const ab = abilities(c.code)[idx]
 	if (!ab || (uid !== 'inv' && (blanked(g, uid) || cardReacts(c.code, ab.timing)))) return false
 	if (uid === 'inv') {
@@ -1843,7 +1848,7 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
-	george: '11017', tony: '06003',
+	george: '11017', tony: '06003', bob: '08016',
 } as const
 /** George Barnaby: cards beneath him (and in his hand) at most. */
 const GEORGE_MAX = 5
@@ -1913,11 +1918,11 @@ function hero(g: Game, i: Investigator, when: HeroWhen, data: Record<string, unk
 }
 
 // "You may take an additional action during your turn, which can only be used …": one a round, on top of the three.
-type ExtraKind = 'evade' | 'parley' | 'tome' | 'event' | 'spell' | 'carson' | 'bounty'
+type ExtraKind = 'evade' | 'parley' | 'tome' | 'event' | 'spell' | 'carson' | 'bounty' | 'item'
 const HERO_EXTRA: Record<string, ExtraKind> = {
-	[HERO.daisy]: 'tome', [HERO.finn]: 'evade', [HERO.trishDeck]: 'evade', [HERO.alessandra]: 'parley', [HERO.miguel]: 'event', [HERO.marieLambeau]: 'spell', [HERO.carson]: 'carson', [HERO.tony]: 'bounty',
+	[HERO.daisy]: 'tome', [HERO.finn]: 'evade', [HERO.trishDeck]: 'evade', [HERO.alessandra]: 'parley', [HERO.miguel]: 'event', [HERO.marieLambeau]: 'spell', [HERO.carson]: 'carson', [HERO.tony]: 'bounty', [HERO.bob]: 'item',
 }
-export const EXTRA_LABEL: Record<ExtraKind, string> = { evade: 'evade', parley: 'parley', tome: 'Tome', event: 'event', spell: 'Spell', carson: 'ability', bounty: 'vs bounty' }
+export const EXTRA_LABEL: Record<ExtraKind, string> = { evade: 'evade', parley: 'parley', tome: 'Tome', event: 'event', spell: 'Spell', carson: 'ability', bounty: 'vs bounty', item: 'Item' }
 /** What this investigator's own additional action can still be used for this turn. */
 export function heroExtra(g: Game, i: Investigator): ExtraKind | null {
 	const kind = HERO_EXTRA[i.code]
@@ -1932,6 +1937,7 @@ function heroExtraPlays(g: Game, i: Investigator, code: string) {
 	if (!kind || isFast(code)) return false
 	const event = PCARDS[code]?.type === 'event'
 	if (kind === 'bounty') return event && /<b>Fight/.test(PCARDS[code].text ?? '') && bountyFight(g, i, 1)
+	if (kind === 'item') return isItem(code)
 	return (kind === 'event' && event) || (kind === 'spell' && hasTrait(code, 'spell')) || (kind === 'evade' && event && /<b>Evade/.test(PCARDS[code].text ?? '')) || (kind === 'parley' && event && /<b>Parley/.test(PCARDS[code].text ?? ''))
 }
 /** … on this ➤ ability? */
@@ -2013,13 +2019,31 @@ function heroPlay(g: Game, i: Investigator, uid: number, off = 0) {
 	now(g, ...(desic ? [{ k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' }] : []), { k: 'playCard', inv: i.idx, uid, paid: true })
 }
 
+// ---- Bob Jenkins: Item assets from other hands, and Shrewd Dealings
+const SHREWD = '08017'
+const isItem = (code: string) => PCARDS[code]?.type === 'asset' && hasTrait(code, 'item')
+const shrewd = (g: Game, i: Investigator) => i.play.some((c) => c.code === SHREWD && !blanked(g, c.uid))
+/** The Item assets in the hands beside Bob that his additional action can play now (fast ones take no action, so not those). */
+export function bobItems(g: Game, i: Investigator): { x: Investigator; c: PlayerCard; cost: number }[] {
+	if (heroExtra(g, i) !== 'item') return []
+	return g.invs
+		.filter((x) => x !== i && x.idx !== i.idx && !isOut(x) && !!x.loc && x.loc === i.loc)
+		.flatMap((x) =>
+			x.hand
+				.filter((c, n) => isItem(c.code) && !PCARDS[c.code].subtype && PCARDS[c.code].cost != null && !isFast(c.code) && x.hand.findIndex((y) => y.code === c.code) === n)
+				.map((c) => ({ x, c, cost: costOf(g, i, c.code) }))
+				// Bob plays it: the other hand only has to have the slot, and the money between them
+				.filter(({ c, cost }) => cost <= i.resources + x.resources && !i.threat.some((t) => t.code === NIGHT.voices) && playable(g, { ...x, actions: 1, resources: 99, role: undefined, threat: [] }, c).ok),
+		)
+}
+
 // ---- Tony Morgan: Bounty Contracts, his .38 Long Colt, his Quarry
 const CONTRACTS = '06010'
 const COLT = '06011'
 const QUARRY = '06012'
 const BOUNTY_ONLY = 'bountyOnly@round'
 /** These cards' reactions come up by themselves: no button for them. */
-const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT)
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD)
 const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
 /** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
 function bountyWatch(g: Game) {
@@ -2112,6 +2136,35 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		if (options.length) g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, ...(optional ? { optional } : {}) }
 	}
 	switch (s.k) {
+		case 'heroDeal':
+			return choose('Play which Item from another hand?', bobItems(g, i).map(({ x, c, cost }) => ({ id: String(c.uid), label: `${x.name}: costs ${cost}`, code: c.code })), 'heroDealPay')
+		case 'heroDealPay': {
+			const it = bobItems(g, i).find(({ c }) => String(c.uid) === ch)
+			if (!it) return
+			// every way to share the cost, Bob paying the most first
+			const least = Math.max(0, it.cost - it.x.resources)
+			const most = Math.min(it.cost, i.resources)
+			if (least === most) return void now(g, { k: 'heroDealDo', inv: i.idx, data: it.c.uid, choice: String(most) })
+			const ways = Array.from({ length: most - least + 1 }, (_, n) => most - n)
+			return choose(`${nameOf(it.c.code)} costs ${it.cost}: who pays?`, ways.map((n) => ({ id: String(n), label: [n && `${i.name} ${n}`, it.cost - n && `${it.x.name} ${it.cost - n}`].filter(Boolean).join(', '), code: n * 2 >= it.cost ? i.code : it.x.code })), 'heroDealDo', false, it.c.uid)
+		}
+		case 'heroDealDo': {
+			const it = bobItems(g, i).find(({ c }) => c.uid === s.data)
+			const own = Number(ch)
+			if (!it || own > i.resources || it.cost - own > it.x.resources) return
+			i.used.push('heroExtra@round')
+			i.resources -= own
+			it.x.resources -= it.cost - own
+			const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
+			if (desic) later(g, { k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' })
+			// his additional action: none of the three, but attacks of opportunity all the same
+			spendAction(g, i, 0)
+			return void later(g, { k: 'playCard', inv: i.idx, uid: it.c.uid, paid: true, from: it.x.idx })
+		}
+		case 'heroShrewd': {
+			const d = s.data as { uid: number; from: number }
+			return void now(g, { k: 'playCard', inv: i.idx, uid: d.uid, paid: true, from: d.from, to: Number(ch) })
+		}
 		case 'heroBounty': {
 			const e = enemy(g, s.enemy)
 			const n = e ? bountyRoom(g, i, e) : 0
@@ -2851,6 +2904,7 @@ function signExtra(g: Game, i: Investigator, seen: string[]): number {
 	const n = (tok: string) => seen.filter((x) => x === tok).length
 	if (i.code === HERO.zoeyDeck) return inBag(g, 'bless') - n('bless') - elderSign(i.code).n
 	if (i.code === HERO.rexDeck) return 2 * n('curse') - elderSign(i.code).n
+	if (i.code === HERO.bob) return i.play.filter((c) => isItem(c.code)).length - elderSign(i.code).n
 	return 0
 }
 /** What an elder sign does once the test is over (`first`: before its results). */
@@ -3103,7 +3157,7 @@ function choice(g: Game, s: Step) {
 			if (s.choice === 'yes') now(g, { k: 'advanceAct' })
 			return
 		case 'playCard':
-			return playCard(g, i!, s.uid, s.paid === true)
+			return playCard(g, i!, s.uid, s.paid === true, s.from as number | undefined, s.to as number | undefined)
 		case 'slotDiscard': {
 			const c = i!.play.find((x) => x.uid === Number(s.choice))
 			if (c) discardInPlay(g, i!, c)
@@ -3997,7 +4051,8 @@ function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	if (c.code === COBC.charlie) now(g, { k: 'cobCharlieGone', inv: i.idx })
 	// Blood Money, agendas 1 and 2: Allies have Victory 0, so a defeated one goes to the victory display
 	if (g.money && g.agenda.stage <= 2 && hasTrait(c.code, 'ally') && (c.damage >= (soakOf(c.code).hp ?? 99) || c.horror >= (soakOf(c.code).san ?? 99))) return void g.victory.push(c.code)
-	i.discard.push({ uid: c.uid, code: c.code })
+	// a card goes to its owner's discard pile, whoever controlled it
+	;(g.invs[c.owner ?? i.idx] ?? i).discard.push({ uid: c.uid, code: c.code })
 	if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
 }
 
@@ -4028,25 +4083,35 @@ function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
 	}
 }
 
-function playCard(g: Game, i: Investigator, uid: number, paid: boolean) {
+/** `from`: whose hand it comes from, `to`: who will control it (Bob Jenkins and Shrewd Dealings; else the player's own). */
+function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i.idx, to?: number) {
 	if (isOut(i)) return
-	const c = i.hand.find((x) => x.uid === uid)
+	const giver = g.invs[from]
+	const c = giver.hand.find((x) => x.uid === uid)
 	if (!c) return
 	const pc = PCARDS[c.code]
+	if (to == null && isItem(c.code) && shrewd(g, i)) {
+		const near = g.invs.filter((x) => !isOut(x) && (x === i || (!!x.loc && x.loc === i.loc)))
+		if (near.length > 1) {
+			g.prompt = { kind: 'choose', inv: i.idx, title: `Shrewd Dealings: who controls ${pc.name}?`, options: near.map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), then: 'heroShrewd', data: { uid, from } }
+			return
+		}
+	}
+	const holder = g.invs[to ?? from]
 	if (!paid) i.resources -= pc.cost ?? 0
-	i.hand = i.hand.filter((x) => x !== c)
+	giver.hand = giver.hand.filter((x) => x !== c)
 	if (improvised(i, c.code)) i.used = i.used.filter((u) => u !== IMPROV)
-	say(g, `${i.name} plays ${pc.name}.`)
+	say(g, `${i.name} plays ${pc.name}${giver !== i ? ` from ${giver.name}'s hand` : ''}${holder !== i ? `, for ${holder.name}` : ''}.`)
 	if (pc.type === 'asset') {
-		const ip = inPlay(g, c, i.idx)
-		i.play.push(ip)
-		ensureAssetSlots(g, i, ip)
+		const ip = inPlay(g, c, from)
+		holder.play.push(ip)
+		ensureAssetSlots(g, holder, ip)
 		hero(g, i, 'played', { uid: c.uid, name: pc.name })
-		if (c.code === COLT) later(g, { k: 'heroColt', inv: i.idx })
+		if (c.code === COLT && giver === i) later(g, { k: 'heroColt', inv: i.idx })
 		if (c.code === COBC.charlie) later(g, { k: 'cobCharlie', inv: i.idx })
 		// "When you play X" etc. and passive text the engine can't read is left to the player
 		const t = (pc.text ?? '').replace(/<[^>]+>/g, '')
-		if (/^(Fast\. )?(When|After) .* (play|enters play)/m.test(t)) later(g, { k: 'manual', inv: i.idx, code: c.code, text: pc.text ?? '' })
+		if (/^(Fast\. )?(When|After) .* (play|enters play)/m.test(t)) later(g, { k: 'manual', inv: holder.idx, code: c.code, text: pc.text ?? '' })
 		return
 	}
 	// events
@@ -4743,6 +4808,7 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 				!(c.code === CHOSEN_FED && !chosenOk(g, i))
 			out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok })
 		})
+	if (i.code === HERO.bob && during === 'turn' && players(g) > 1) out.push({ uid: 'inv', ab: 0, code: i.code, label: 'Play an Item asset from the hand of an investigator at your location', ok: bobItems(g, i).length > 0 })
 	return out
 }
 
@@ -18642,7 +18708,7 @@ function jobStat(g: Game, e: Enemy, s: 'fight' | 'evade', v: number) {
 }
 /** Easttown: while you are there, each Ally asset you play costs 2 less. */
 export function costOf(g: Game, i: Investigator, code: string) {
-	const c = Math.max(0, (PCARDS[code]?.cost ?? 0) - (improvised(i, code) ? 3 : 0))
+	const c = Math.max(0, (PCARDS[code]?.cost ?? 0) - (improvised(i, code) ? 3 : 0) - (isItem(code) && shrewd(g, i) ? 1 : 0))
 	if (g.job && loc(g, i.loc)?.code === JOB.easttown && loc(g, i.loc)?.revealed && hasTrait(code, 'ally')) return Math.max(0, c - 2)
 	return c
 }

@@ -1259,3 +1259,96 @@ test('whole games with Tony', () => {
 		assert.ok(g.over, `stuck in ${scenario} on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
 	}
 })
+
+// ---- Bob Jenkins
+const SHREWD = '08017'
+const ITEM = cardOf((c) => c.type === 'asset' && /Item/.test(c.traits ?? '') && c.cost === 3 && !c.unique && !c.permanent && !c.subtype && c.slot === 'Hand' && !/Fast/.test(c.text ?? ''))
+/** Bob beside Roland, who holds an Item and something else. */
+const beside = (mine: number, theirs: number) =>
+	edit(hand(start('08016', ['01501'])), (x) => {
+		x.invs[1].hand = [ITEM, '01525'].map((code) => ({ uid: x.uid++, code }))
+		x.invs[1].play = []
+		x.invs[1].resources = theirs
+		x.invs[0].resources = mine
+	})
+
+test("Bob: an Item from another hand, under their control, the cost shared, once a round", () => {
+	const g = beside(2, 2)
+	assert.equal(heroExtra(g, g.invs[0]), 'item')
+	const p = use(spent(g))
+	assert.deepEqual(opts(p).map((o) => o.code), [ITEM])
+	const pay = pickOf(p, opts(p)[0].id)
+	assert.deepEqual(opts(pay).map((o) => o.id), ['2', '1'])
+	assert.ok(canCancel(pay))
+	const back = apply(pay, { t: 'cancel' })
+	assert.ok(heroExtra(back, back.invs[0]) === 'item' && back.invs[1].hand.length === 2)
+	const done = pickOf(pay, '1')
+	quiet(done)
+	assert.ok(done.invs[1].play.some((c) => c.code === ITEM && c.owner === 1) && done.invs[1].hand.length === 1 && !done.invs[0].play.some((c) => c.code === ITEM))
+	assert.ok(done.invs[0].resources === 1 && done.invs[1].resources === 0 && done.invs[0].actions === 0)
+	assert.equal(heroExtra(done, done.invs[0]), null)
+	// nothing to share: no question; too poor, elsewhere, or nobody there: nothing to use
+	quiet(pickOf(use(beside(3, 0)), opts(use(beside(3, 0)))[0].id))
+	const can = (x: Game) => abilityOptions(x, x.invs[0], 'turn').some((a) => a.uid === 'inv' && a.ok)
+	assert.ok(can(g) && !can(beside(1, 1)) && !can(edit(g, (x) => (x.invs[1].loc = connected(x, x.invs[0].loc!)[0]))))
+	assert.ok(!abilityOptions(start('08016'), start('08016').invs[0], 'turn').some((a) => a.uid === 'inv'))
+})
+
+test('Bob: his additional action provokes, and pays for an Item of his own first', () => {
+	const g = foe(beside(3, 0))
+	const hit = settle(pickOf(use(g), opts(use(g))[0].id))
+	assert.ok(hit.invs[0].damage + hit.invs[0].horror > 0 && hit.invs[0].actions === 3)
+	assert.ok(hit.invs[1].play.some((c) => c.code === ITEM))
+	const own = hand(start('08016'), ITEM)
+	const played = apply(own, { t: 'play', uid: handUid(own, ITEM) })
+	quiet(played)
+	assert.ok(played.invs[0].actions === 3 && heroExtra(played, played.invs[0]) === null)
+})
+
+test('Bob: Shrewd Dealings takes 1 off and gives the Item to anybody there; it is discarded to its owner', () => {
+	const g = put(edit(beside(9, 0), (x) => x.invs[0].hand.push({ uid: x.uid++, code: ITEM })), SHREWD)
+	assert.equal(costOf(g, g.invs[0], ITEM), 2)
+	assert.equal(costOf(g, g.invs[1], ITEM), 3)
+	const p = apply(g, { t: 'play', uid: handUid(g, ITEM) })
+	assert.deepEqual(opts(p).map((o) => o.code), ['08016', '01501'])
+	const given = pickOf(p, '1')
+	quiet(given)
+	const it = given.invs[1].play.find((c) => c.code === ITEM)!
+	assert.ok(it.owner === 0 && given.invs[0].resources === 7)
+	// Roland fills his hands: the Item goes back to Bob's discard pile
+	const full = edit(given, (x) => {
+		x.invs[1].play.push({ ...it, uid: x.uid++, code: '01520', owner: 1 })
+		x.invs[1].resources = 9
+	})
+	const slot = step(full, { k: 'playCard', inv: 1, uid: full.invs[1].hand.find((c) => c.code === ITEM)!.uid, paid: true })
+	const gone = pickOf(slot, String(it.uid))
+	assert.ok(gone.invs[0].discard.some((c) => c.uid === it.uid) && !gone.invs[1].discard.some((c) => c.uid === it.uid))
+	// from Roland's hand to Bob
+	const mine = use(g)
+	const taken = pickOf(pickOf(mine, opts(mine)[0].id), '0')
+	quiet(taken)
+	assert.ok(taken.invs[0].play.some((c) => c.code === ITEM && c.owner === 1) && taken.invs[0].resources === 7)
+})
+
+test('Bob: +1 for each Item asset he controls on his elder sign', () => {
+	const g = start('08016')
+	const v = (x: Game) => testTotal(reveal(testing(x), ['elder_sign']))
+	const bare = edit(g, (x) => (x.invs[0].play = []))
+	assert.equal(v(put(put(bare, ITEM), ITEM)) - v(bare), 2)
+})
+
+test('whole games with Bob', () => {
+	let deals = 0
+	for (const [k, scenario] of (['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood'] as Game['scenario'][]).entries()) {
+		const r = rand(k + 91)
+		let g = start2('08016', '01501', scenario, 60 + k)
+		for (let m = 0; m < 8000 && !g.over; m++) {
+			const own = g.prompt?.kind === 'turn' ? abilityOptions(g, g.invs[g.prompt.inv], 'turn').find((a) => a.uid === 'inv' && a.ok) : undefined
+			if (own) deals++
+			const x = apply(g, own ? { t: 'ability', uid: 'inv', ab: own.ab } : botMove(g, r))
+			g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
+		}
+		assert.ok(g.over, `stuck in ${scenario} on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
+	}
+	assert.ok(deals > 0)
+})
