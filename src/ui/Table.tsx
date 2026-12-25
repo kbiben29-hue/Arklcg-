@@ -2199,12 +2199,13 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		const first = own.find((a) => a.ok)
 		if (first && myTurn) useCard = () => go({ t: 'ability', uid: 'inv', ab: first.ab })
 		info = useCard ? <b className="gold">Tap the card to use: {strip(first!.label).slice(0, 110)}</b> : 'Nothing to use right now.'
-		if (me.beneath || me.role)
+		if (me.beneath || me.role || me.eaten)
 			info = (
 				<>
 					{info}
 					{me.role && <div>Role: {me.role[0].toUpperCase() + me.role.slice(1)}</div>}
 					{me.beneath && <div>Beneath: {me.beneath.map((x) => card(x.code).name).join(', ') || 'nothing'}</div>}
+					{!!me.eaten?.length && <div>Devoured, set aside: {me.eaten.map((x) => card(x.code).name).join(', ')}</div>}
 				</>
 			)
 		for (const ab of own.filter((a) => a !== first))

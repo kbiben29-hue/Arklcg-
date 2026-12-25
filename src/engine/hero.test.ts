@@ -1549,3 +1549,125 @@ test("Zoey's elder sign: +1 damage on a successful attack only", () => {
 	}
 	assert.equal(fight('elder_sign') - fight('0'), 1)
 })
+
+// ---------------------------------------------------------------- Subject 5U-21
+const suzi = (others: string[] = []) => edit(start('89001', others), (x) => void (x.invs[0].hand = [{ uid: x.uid++, code: ASSET2 }]))
+const under = (g: Game) => (g.invs[0].beneath ?? []).map((c) => c.code)
+const eaten = (g: Game) => (g.invs[0].eaten ?? []).map((c) => c.code)
+const face = (g: Game) => g.invs[0].play.find((c) => c.code.startsWith('89002'))!.code
+const fill = (g: Game, n: number, wild = false) => edit(g, (x) => {
+	x.invs[0].beneath = Array.from({ length: n }, () => ({ uid: x.uid++, code: ASSET, owner: 0 }))
+	if (wild) x.invs[0].play.find((c) => c.code === '89002')!.code = '89002b'
+})
+
+test('Subject 5U-21: devours a card in play once a round, +1 to each skill for each, and 5 flip Ravenous', () => {
+	const g = put(suzi(['01501']), ASSET)
+	assert.equal(face(g), '89002')
+	const asked = use(g)
+	// never Ravenous itself (permanent); Skip keeps the ability
+	assert.ok(opts(asked).length >= 1 && opts(asked).every((o) => !o.code!.startsWith('89002')))
+	quiet(pickOf(asked, 'skip'))
+	const s = pickOf(asked, String(g.invs[0].play.find((c) => c.code === ASSET)!.uid))
+	quiet(s)
+	assert.deepEqual(under(s), [ASSET])
+	assert.ok(!s.invs[0].play.some((c) => c.code === ASSET) && !s.invs[0].discard.some((c) => c.code === ASSET))
+	for (const k of ['w', 'i', 'c', 'a'] as const) assert.equal(skillValue(s, s.invs[0], k), 2)
+	assert.ok(!abilityOptions(s, s.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok)
+	const five = fill(g, 4)
+	const flipped = pickOf(use(five), String(five.invs[0].play.find((c) => c.code === ASSET)!.uid))
+	assert.equal(face(flipped), '89002b')
+	assert.equal(skillValue(flipped, flipped.invs[0], 'w'), 6)
+	assert.equal(skillValue(fill(g, 7), fill(g, 7).invs[0], 'w'), 6)
+	// a story asset is safe; so is one somewhere else
+	assert.ok(!opts(use(edit(g, (x) => void (x.invs[0].play.find((c) => c.code === ASSET)!.code = '10642')))).some((o) => o.code === '10642'))
+})
+
+test('Subject 5U-21: upkeep draws 1 more card and devours one from the hand, never a weakness', () => {
+	const g = edit(suzi(), (x) => void x.invs[0].hand.push({ uid: x.uid++, code: '89004' }))
+	const s = settle(step(g, { k: 'draw', inv: 0, n: 1 }, { k: 'draw', inv: 0, n: 1 }, { k: 'heroFeed', inv: 0 }))
+	assert.deepEqual(opts(s).map((o) => o.code), [ASSET2, ASSET, ASSET])
+	const t = pickOf(s, opts(s)[0].id)
+	assert.deepEqual(under(t), [ASSET2])
+	// the real upkeep asks it once
+	let r = edit(g, (x) => void (x.invs[0].hand = []))
+	r = apply(r, { t: 'endTurn' })
+	for (let n = 0; n < 60 && !(r.prompt?.kind === 'choose' && r.prompt.then === 'heroFeed'); n++) r = apply(r, botMove(r, rand(n + 1)))
+	assert.ok(opts(r).length >= 1)
+})
+
+test('Uncontrolled Hunger: at the end of her turn a card is devoured, set aside; it flips back when nothing is beneath', () => {
+	const two = apply(fill(suzi(), 2, true), { t: 'endTurn' })
+	assert.equal(opts(two).length, 2)
+	const one = pickOf(two, opts(two)[0].id)
+	assert.deepEqual([under(one).length, eaten(one).length, face(one)], [1, 1, '89002b'])
+	const last1 = apply(fill(suzi(), 1, true), { t: 'endTurn' })
+	const none = pickOf(last1, opts(last1)[0].id)
+	assert.deepEqual([under(none).length, eaten(none).length, face(none)], [0, 1, '89002'])
+	assert.equal(face(apply(fill(suzi(), 0, true), { t: 'endTurn' })), '89002')
+})
+
+test('Regurgitation: up to 3 devoured cards go home, 1 damage or horror healed for each', () => {
+	const g = edit(fill(suzi(['01501']), 5, true), (x) => {
+		x.invs[0].hand = [{ uid: 9001, code: '89003' }]
+		x.invs[0].damage = 2
+		x.invs[0].horror = 1
+		x.invs[0].beneath![0].owner = 1
+	})
+	const had = g.invs[1].hand.length
+	let s = settle(apply(g, { t: 'play', uid: 9001 }))
+	assert.equal(face(s), '89002')
+	for (let n = 0; n < 3; n++) {
+		s = settle(pickOf(s, opts(s)[0].id))
+		if (opts(s).some((o) => o.id === 'dmg')) s = settle(pickOf(s, 'dmg'))
+	}
+	quiet(s)
+	assert.deepEqual([s.invs[0].damage, s.invs[0].horror, under(s).length, s.invs[1].hand.length - had, s.invs[0].hand.length, face(s)], [0, 0, 2, 1, 2, '89002'])
+	// none returned: 5 are still beneath, so it flips again
+	assert.equal(face(pickOf(settle(apply(g, { t: 'play', uid: 9001 })), 'skip')), '89002b')
+})
+
+test('Reality Acid: flips Ravenous and devours what the token says; other tokens are drawn again', () => {
+	const acid = (tok: string, f: (x: Game) => void = () => {}) => settle(step(edit(suzi(['01501']), (x) => {
+		x.bag = ['skull', 'auto_fail', tok]
+		f(x)
+	}), { k: 'weakness', inv: 0, uid: 9002, code: '89004' }))
+	for (const [tok, n] of [['0', 2], ['-4', 4], ['-1', 1]] as const) {
+		const s = acid(tok)
+		quiet(s)
+		assert.deepEqual([face(s), eaten(s).length, under(s).length, s.invs[0].discard.at(-1)!.code], ['89002b', n, 0, '89004'], tok)
+	}
+	const top = acid('+1', (x) => void x.invs[1].discard.push({ uid: x.uid++, code: ASSET }))
+	assert.deepEqual(eaten(top), [ASSET])
+	assert.equal(eaten(acid('-3')).length, 0)
+	const two = acid('-5', (x) => void x.invs[0].hand.push({ uid: x.uid++, code: ASSET }))
+	const done = pickOf(pickOf(two, opts(two)[0].id), opts(pickOf(two, opts(two)[0].id))[0].id)
+	quiet(done)
+	assert.equal(eaten(done).length, 2)
+	const gone = acid('-2', (x) => void x.invs[0].play.push({ ...x.invs[0].play[0], uid: 9003, code: ASSET, owner: 0 }))
+	assert.deepEqual(eaten(pickOf(gone, '9003')), [ASSET])
+})
+
+test("Subject 5U-21's elder sign: a devoured card back to its owner's hand, after the test", () => {
+	const s = settle(signed(fill(suzi(), 2), 9))
+	assert.equal(opts(s).length, 2)
+	const t = pickOf(s, opts(s)[0].id)
+	quiet(t)
+	assert.deepEqual([under(t).length, t.invs[0].hand.length], [1, 2])
+	quiet(settle(signed(suzi(), 9)))
+})
+
+test('Subject 5U-21: whole games, and an older saved game plays on', () => {
+	let ate = 0
+	for (let seed = 0; seed < 10; seed++) {
+		const r = rand(seed + 1)
+		let g = start('89001', seed % 2 ? ['01501'] : [], 40 + seed)
+		for (const i of g.invs) delete i.beneath
+		for (let k = 0; k < 6000 && !g.over; k++) {
+			const own = g.prompt?.kind === 'turn' && g.active === 0 ? abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv' && a.ok) : undefined
+			g = apply(g, own && r() < 0.3 ? { t: 'ability', uid: 'inv', ab: own.ab } : botMove(g, r))
+			ate = Math.max(ate, under(g).length + eaten(g).length)
+		}
+		assert.ok(g.over, `seed ${seed} ends`)
+	}
+	assert.ok(ate > 2)
+})

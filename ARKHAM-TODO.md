@@ -137,12 +137,17 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     success: Wendy (01505) with her Amulet in play, Kymani, Daniela (08001). Done by themselves after the test: Daisy (01502), "Skids" (01503), Joe (12004), Isabelle, Marie (60451), Harvey, André, Carson
     (his own test), Monterey (90062), Agnes (90017), Pete (Duke), and Zoey (02001, +1 damage). Guesses: an enemy-location (Hemlock House) counts as an enemy at its location; Agnes (90017) always
     takes her "may"; Daniela counts attacks of opportunity.
-  - Left, 12j (the rest, one or two per chat): Mandy, Gloria, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
+  - Done 2026-12-24 (12j, first part: Subject 5U-21; `devour`, `edible`, `realityAcid`, `heroFeed`, `heroHunger`, `heroSpit` in engine.ts), 69 in all: her ⚡ (tap her portrait, in her turn), the extra card
+    and the devoured one in upkeep, Ravenous (both sides, +1 to each skill, the flips), Regurgitation, Reality Acid (its reference card, 89005, read on ArkhamDB), her elder sign. `Investigator.beneath` (beneath
+    Ravenous) and `.eaten` (set aside); missing in older saved games, where she starts counting from nothing. Official FAQ: no permanents, only cards in play. Guesses: Regurgitation heals her, not
+    others; a devoured treachery or enemy weakness that returns to a hand is resolved as if drawn. By hand: the enemy or treachery Reality Acid devours on an elder sign (it asks). Not modelled: -3
+    (attached player cards), which reveals another token. Not offered: her ⚡ during a skill test or another investigator's turn.
+  - Left, 12j (the rest, one or two per chat): Mandy (her reaction needs searches, which are all still by hand), Gloria, Roland (90024), Pete (90046), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,
     Joe (05002), Preston, Diana, Rita, Marie (05006), Tommy (06001), Mandy, Luke, Patrice, Amanda, Silas, Norman's swap, Monterey (08007), Lily, Carson on another's test, Amina, Darrell, Charlie, Wilson,
-    Alessandra, Hank, Marion, Michael, Gloria, 5U-21, Nathaniel, Winifred, Stella, Miguel, "Skids" (90008), Roland (90024), Pete (90046), Jim (90049). Several per chat.
+    Alessandra, Hank, Marion, Michael, Gloria, Nathaniel, Winifred, Stella, Miguel, "Skids" (90008), Roland (90024), Pete (90046), Jim (90049). Several per chat.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).
 

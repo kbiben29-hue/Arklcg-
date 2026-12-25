@@ -246,6 +246,7 @@ export function maxHp(g: Game, i: Investigator) {
 export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest['kind']): number {
 	let v = i.skills[s] + (s === 'w' ? tomesOf(i) : 0)
 	for (const c of i.play) if (!blanked(g, c.uid)) for (const b of boosts(c.code)) if (b.skill === s && (!b.when || b.when === kind)) v += b.n
+	v += hungerBoost(g, i)
 	for (const t of i.threat) {
 		if (t.code === DREAMS && s === 'w') v -= 1
 		if (card(t.code).name === 'Haunted') v -= 1
@@ -1006,6 +1007,11 @@ function endTurn(g: Game, i: Investigator) {
 		i.used.push('heroEnd@round')
 		return now(g, { k: 'heroTry', inv: i.idx, when: 'turnEnd' }, { k: 'heroEndTurn', inv: i.idx })
 	}
+	// Ravenous (Uncontrolled Hunger), forced: at the end of her turn
+	if (ravenousOf(i)?.code === RAVENOUS_WILD && !isOut(i) && !i.used.includes('heroEnd@round')) {
+		i.used.push('heroEnd@round')
+		return now(g, { k: 'heroHunger', inv: i.idx }, { k: 'heroEndTurn', inv: i.idx })
+	}
 	i.turnDone = true
 	g.active = null
 	g.turnFlags = {}
@@ -1080,6 +1086,8 @@ function upkeep(g: Game) {
 	const order = rotate(g)
 	now(g,
 		...order.map((i) => ({ k: 'draw', inv: i.idx, n: 1 })),
+		// Subject 5U-21: 1 more card, then she devours one from her hand
+		...order.filter((i) => i.code === HERO.suzi).flatMap((i) => [{ k: 'draw', inv: i.idx, n: 1 }, { k: 'heroFeed', inv: i.idx }]),
 		...order.map((i) => ({ k: 'gain', inv: i.idx, n: 1 })),
 		...order.map((i) => ({ k: 'handSize', inv: i.idx })),
 		...(g.rock ? [{ k: 'rockRoundEnds' }] : []),
@@ -1852,7 +1860,7 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
-	george: '11017', tony: '06003', bob: '08016', kate: '10004',
+	george: '11017', tony: '06003', bob: '08016', kate: '10004', suzi: '89001',
 } as const
 /** George Barnaby: cards beneath him (and in his hand) at most. */
 const GEORGE_MAX = 5
@@ -1905,7 +1913,7 @@ const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, 
 /** ⚡ abilities the engine runs: in your turn, during your skill test, or both. */
 const HERO_FAST: Record<string, 'turn' | 'test' | 'both'> = {
 	[HERO.skids]: 'turn', [HERO.pete]: 'turn', [HERO.dexterOld]: 'turn', [HERO.kymani]: 'turn', [HERO.skidsOld]: 'turn', [HERO.charlie]: 'test', [HERO.winifred]: 'test',
-	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test', [HERO.jenny]: 'turn', [HERO.tomeDaisy]: 'turn', [HERO.lola]: 'both', [HERO.kate]: 'turn',
+	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test', [HERO.jenny]: 'turn', [HERO.tomeDaisy]: 'turn', [HERO.lola]: 'both', [HERO.kate]: 'turn', [HERO.suzi]: 'turn',
 }
 /** Does this reaction on an investigator card come up by itself? (then it is not offered as a button) */
 const heroReacts = (code: string, timing: string) => timing === 'reaction' && !!HERO_WHEN[code]
@@ -2100,6 +2108,78 @@ function bountyPaid(g: Game, i: Investigator, n: number, src?: string) {
 	i.resources += n
 	say(g, `${i.name} collects ${n} bount${n === 1 ? 'y' : 'ies'} as resources.`)
 	if (src === COLT) c.uses++
+}
+
+// ---- Subject 5U-21: Ravenous, what she has devoured (`beneath` it, or `eaten`: set aside), Regurgitation, Reality Acid
+const RAVENOUS = '89002'
+const RAVENOUS_WILD = '89002b'
+const REGURGITATION = '89003'
+const ravenousOf = (i: Investigator) => (i.code === HERO.suzi ? i.play.find((c) => c.code === RAVENOUS || c.code === RAVENOUS_WILD) : undefined)
+/** +1 to each skill for each card beneath Ravenous, 5 at most. */
+function hungerBoost(g: Game, i: Investigator) {
+	const c = ravenousOf(i)
+	return c && !blanked(g, c.uid) ? Math.min(5, i.beneath?.length ?? 0) : 0
+}
+const isStory = (code: string) => !PCARDS[code] || !!PCARDS[code].story || isStoryAsset(code)
+/** Cards in play at her location that she can devour: never permanent (official FAQ) or story ones, nor those that cannot leave play. */
+const edible = (g: Game, i: Investigator) =>
+	g.invs.filter((x) => !isOut(x) && (x === i || (!!x.loc && x.loc === i.loc))).flatMap((x) => x.play).filter((c) => !isStory(c.code) && !PCARDS[c.code].permanent && !/cannot leave play/i.test(PCARDS[c.code].text ?? ''))
+function flipRavenous(g: Game, i: Investigator) {
+	const c = ravenousOf(i)
+	if (!c) return
+	c.code = c.code === RAVENOUS ? RAVENOUS_WILD : RAVENOUS
+	say(g, `Ravenous flips over: ${PCARDS[c.code].sub}.`)
+}
+/** Forced: 5 or more cards beneath Ravenous (Controlled Hunger) flip it. */
+function gorged(g: Game, i: Investigator) {
+	if (ravenousOf(i)?.code === RAVENOUS && (i.beneath?.length ?? 0) >= 5) flipRavenous(g, i)
+}
+/** She devours cards already taken from where they were. */
+function devour(g: Game, i: Investigator, cs: PlayerCard[], owner = i.idx) {
+	if (!cs.length) return
+	const pile = ravenousOf(i)?.code === RAVENOUS_WILD ? (i.eaten ??= []) : (i.beneath ??= [])
+	pile.push(...cs.map((c) => ({ uid: c.uid, code: c.code, owner })))
+	say(g, `${i.name} devours ${cs.map((c) => nameOf(c.code)).join(' and ')}.`)
+	gorged(g, i)
+}
+/** A card in play: it leaves play as if discarded, and is devoured out of its owner's discard pile. */
+function devourInPlay(g: Game, i: Investigator, uid: number) {
+	const x = g.invs.find((v) => v.play.some((c) => c.uid === uid))
+	const c = x?.play.find((v) => v.uid === uid)
+	if (!x || !c) return
+	discardInPlay(g, x, c)
+	const o = g.invs.find((v) => v.discard.some((d) => d.uid === uid))
+	if (!o) return
+	o.discard = o.discard.filter((d) => d.uid !== uid)
+	devour(g, i, [c], o.idx)
+}
+const devoured = (g: Game, i: Investigator) => [...(i.beneath ?? []), ...(i.eaten ?? [])].filter((c) => !isOut(g.invs[c.owner ?? i.idx]))
+/** Reality Acid's reference card (89005): the tokens that name something she can devour now; any other is revealed again. */
+function realityAcid(g: Game, i: Investigator) {
+	if (ravenousOf(i)?.code === RAVENOUS) flipRavenous(g, i)
+	const all = g.invs.filter((x) => !isOut(x))
+	const near = (x: Investigator) => x === i || (!!x.loc && x.loc === i.loc)
+	const can: Record<string, boolean> = {
+		elder_sign: g.enemies.some((e) => e.loc && e.loc === i.loc && !hasTrait(e.code, 'elite') && !ENC[e.code]?.victory) || all.some((x) => near(x) && x.threat.some((t) => card(t.code).type === 'treachery' && !ENC[t.code]?.victory)),
+		'+1': all.some((x) => x.discard.length),
+		'0': all.some((x) => x.deck.length),
+		'-1': i.hand.length > 0,
+		'-2': edible(g, i).some((c) => PCARDS[c.code].type === 'asset' && !PCARDS[c.code].subtype),
+		'-4': all.some((x) => x.deck.length),
+		'-5': i.hand.length > 0,
+	}
+	const tok = shuffle(g.bag.filter((t) => can[t]), rng(g))[0]
+	if (!tok) return say(g, 'Reality Acid: there is nothing to devour.')
+	say(g, `Reality Acid: ${i.name} reveals ${tok === 'elder_sign' ? 'the elder sign' : tok}.`)
+	if (tok === '+1') for (const x of all) devour(g, i, x.discard.splice(-1), x.idx)
+	else if (tok === '0' || tok === '-4') for (const x of all) devour(g, i, x.deck.splice(0, tok === '0' ? 1 : 2), x.idx)
+	else if (tok === '-1') {
+		const c = shuffle([...i.hand], rng(g))[0]
+		i.hand = i.hand.filter((x) => x !== c)
+		devour(g, i, [c])
+	} else if (tok === '-2') now(g, { k: 'heroAcid', inv: i.idx })
+	else if (tok === '-5') now(g, ...[3, 2, 1].map((n) => ({ k: 'heroFeed', inv: i.idx, data: n })))
+	else now(g, { k: 'manual', inv: i.idx, code: '89004', text: 'You devour a non-[[Elite]] enemy or treachery, at your location and worth no victory points: remove it from the table.' })
 }
 
 // ---- Daisy (90001), Vincent, Sefina, Lola, Tommy (60151), Jenny's Talents
@@ -2472,6 +2552,58 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 			if (!i.used.includes('heroRead@game')) i.used.push('heroRead@game')
 			useAbility(g, i, uid, ab, false, true)
 			return void later(g, { k: 'heroRead', inv: i.idx, data: [...(s.data as number[]), uid] })
+		}
+		// Subject 5U-21: a card from her hand (`data`: Reality Acid, how many are left; else in upkeep, never a weakness)
+		case 'heroFeed': {
+			if (!ravenousOf(i)) return
+			const from = i.hand.filter((c) => s.data || !PCARDS[c.code]?.subtype)
+			const c = from.find((x) => x.uid === Number(ch))
+			if (!c) return choose(s.data ? `Reality Acid: devour a card from your hand (${s.data} to go)` : 'Upkeep: devour which card from your hand?', heroCards(from), 'heroFeed', false, s.data)
+			i.hand = i.hand.filter((x) => x !== c)
+			return devour(g, i, [c])
+		}
+		case 'heroDevour':
+			if (ch === 'skip') return
+			i.used.push('heroFast@round')
+			return devourInPlay(g, i, Number(ch))
+		case 'heroAcid':
+			if (ch) return devourInPlay(g, i, Number(ch))
+			return choose('Reality Acid: devour which asset?', heroCards(edible(g, i).filter((c) => PCARDS[c.code].type === 'asset' && !PCARDS[c.code].subtype)), 'heroAcid')
+		case 'heroHunger': {
+			const under = (i.beneath ?? []).filter((c) => !isStory(c.code))
+			const food = [...heroCards(under, (c) => `${nameOf(c.code)} (beneath Ravenous)`), ...heroCards(edible(g, i), (c) => `${nameOf(c.code)} (in play)`)]
+			if (!ch && food.length) return choose('Uncontrolled Hunger: devour which card?', food, 'heroHunger')
+			const c = under.find((x) => String(x.uid) === ch)
+			if (c) {
+				i.beneath = i.beneath!.filter((x) => x !== c)
+				devour(g, i, [c], c.owner)
+			} else if (ch) devourInPlay(g, i, Number(ch))
+			if (!i.beneath?.length) flipRavenous(g, i)
+			return
+		}
+		// a devoured card goes back to its owner's hand. `data`: Regurgitation, how many more (each heals 1); else her elder sign
+		case 'heroSpit': {
+			const left = s.data as number | undefined
+			const c = devoured(g, i).find((x) => String(x.uid) === ch)
+			if (!c) {
+				if (ch !== 'skip' && devoured(g, i).length) return choose(left ? `Regurgitation: return a devoured card to its owner's hand? (up to ${left} more)` : "Elder sign: add a devoured card to its owner's hand?", heroCards(devoured(g, i)), 'heroSpit', true, left)
+				return gorged(g, i)
+			}
+			i.beneath = i.beneath?.filter((x) => x !== c)
+			i.eaten = i.eaten?.filter((x) => x !== c)
+			const o = g.invs[c.owner ?? i.idx]
+			say(g, `${nameOf(c.code)} returns to ${o.name}'s hand.`)
+			if (left) now(g, { k: 'heroSoothe', inv: i.idx }, { k: 'heroSpit', inv: i.idx, ...(left > 1 ? { data: left - 1 } : { choice: 'skip' }) })
+			// a weakness that comes to a hand is resolved as if it were drawn
+			if (PCARDS[c.code]?.subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)) return void now(g, { k: 'weakness', inv: o.idx, uid: c.uid, code: c.code })
+			o.hand.push({ uid: c.uid, code: c.code })
+			return
+		}
+		case 'heroSoothe': {
+			const heal = ch ?? (i.damage && i.horror ? null : i.damage ? 'dmg' : 'hor')
+			if (!heal) return choose('Regurgitation: heal 1 damage or 1 horror?', [{ id: 'dmg', label: 'Heal 1 damage', code: i.code }, { id: 'hor', label: 'Heal 1 horror', code: i.code }], 'heroSoothe')
+			if (i.damage || i.horror) now(g, { k: 'eff', inv: i.idx, eff: { k: 'heal', dmg: heal === 'dmg' ? 1 : 0, hor: heal === 'hor' ? 1 : 0 }, src: REGURGITATION })
+			return
 		}
 		case 'heroTome':
 			return choose('Elder sign: return a Tome to your hand?', heroCards(i.discard.filter((c) => PCARDS[c.code]?.type === 'asset' && hasTrait(c.code, 'tome'))), 'heroTomeDo', true)
@@ -3092,7 +3224,7 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (i.code === HERO.jenny && t.success) return [{ k: 'heroGain', inv: i.idx, n: 3 }]
 	const plain = signPlain(i, !!t.success)
 	if (plain.length) return plain
-	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack' }[i.code as string]
+	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack', [HERO.suzi]: 'heroSpit' }[i.code as string]
 	if (ask) return [{ k: ask, inv: i.idx, optional: true }]
 	return []
 }
@@ -3275,6 +3407,8 @@ function heroFastOk(g: Game, i: Investigator, during: 'turn' | 'test'): boolean 
 			return !roleHeld(i)
 		case HERO.kate:
 			return kateRoom(i).length > 0
+		case HERO.suzi:
+			return !!ravenousOf(i) && edible(g, i).length > 0
 		case HERO.winifred:
 			return g.test?.inv === i.idx && new Set(g.test.committed.filter((c) => (c.owner ?? i.idx) === i.idx && !PCARDS[c.code]?.subtype).map((c) => nameOf(c.code))).size >= 2
 	}
@@ -3296,6 +3430,8 @@ function heroFast(g: Game, i: Investigator, during: 'turn' | 'test'): boolean | 
 			return choose('Gamble how many resources? (base 3, win twice as many)', [1, 2, 3].filter((n) => n <= i.resources).map((n) => ({ id: String(n), label: `Spend ${n}: win ${2 * n}`, code: i.code })), 'heroGamble', true)
 		case HERO.kate:
 			return choose('Move 1 clue from you to which asset?', heroCards(kateRoom(i)), 'heroClue', true)
+		case HERO.suzi:
+			return choose('Devour which card?', heroCards(edible(g, i), (c) => `Devour ${nameOf(c.code)}`), 'heroDevour', true)
 		case HERO.pete:
 			return choose('Ready which asset?', heroCards(i.play.filter((c) => c.exhausted)), 'heroPete')
 		case HERO.dexterOld:
@@ -3961,6 +4097,11 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 			i.discard.push({ uid, code })
 			now(g, { k: 'amnesia', inv: i.idx })
 			return
+		case 'Reality Acid':
+			if (!ravenousOf(i)) break
+			realityAcid(g, i)
+			i.discard.push({ uid, code })
+			return
 		case 'Failed Experiment':
 			i.discard.push({ uid, code })
 			return now(g, testStep(g, i, 'w', 3 + kateClues(i).length, 'treachery', c.name, { onFail: [{ k: 'heroFailedBy', inv: i.idx }] }))
@@ -4331,6 +4472,10 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	i.discard.push({ uid: c.uid, code: c.code })
 	if (i.role && c.code === IMPROVISATION) return later(g, { k: 'heroRole', inv: i.idx }, { k: 'heroImprov', inv: i.idx })
 	if (i.role && LEADING.includes(c.code)) return later(g, { k: 'heroLead', inv: i.idx, code: c.code })
+	if (c.code === REGURGITATION && ravenousOf(i)) {
+		if (ravenousOf(i)!.code === RAVENOUS_WILD) flipRavenous(g, i)
+		return later(g, { k: 'heroSpit', inv: i.idx, data: 3 })
+	}
 	if (AETHERIC.includes(c.code)) return later(g, { k: 'heroAether', inv: i.idx, code: c.code })
 	const ev = eventEffects(c.code)
 	for (const e of ev.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
