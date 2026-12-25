@@ -101,6 +101,8 @@ export interface Enemy {
 	clues?: number
 	/** River of Blood: resources on Julia Stern, as snares */
 	snares?: number
+	/** Tony Morgan: bounties on it */
+	bounties?: number
 	/** a weakness: whose deck it came from (its discard pile when it is defeated) */
 	owner?: number
 }
@@ -817,6 +819,8 @@ export interface Game {
 	cob?: CobState
 	/** Chosen of Zburamoarte (a Children of Blood reward) in another campaign: whose it is, and the blood tokens sealed on them */
 	chosen?: { owner: number; sealed: number }
+	/** Tony Morgan: the enemies already in play when the engine last looked (uids); a new one may get bounties. Missing in games saved before this. */
+	met?: number[]
 	/** bless and curse tokens sealed on an enemy (by uid) or an investigator: out of the bag until it is gone */
 	seals?: { tok: string; enemy?: number; inv?: number }[]
 	/** River of Blood (Children of Blood, Scenario I) */

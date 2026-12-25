@@ -63,6 +63,8 @@ export function parseEffects(text: string): { effects: Eff[]; auto: boolean } {
 		let m: RegExpMatchArray | null
 		const last = out[out.length - 1]
 		if (/^(Max|Limit) (once|twice|1|2)/i.test(s)) continue
+		// Tony's .38 Long Colt: counted in the engine (`fightStep`, `bountyPaid`)
+		if (/^You get \+1 \[combat\] for each bounty|^If this attack defeats an enemy with 1 or more bounties/.test(s)) continue
 		if (/^(Fast|Uses|Exceptional|Myriad|Permanent|Seal|Peril|Surge)\b/.test(s)) continue
 		if ((m = s.match(/^Fight$/))) out.push({ k: 'fight', bonus: 0, dmg: 0 })
 		else if ((m = s.match(/^Investigate$/))) out.push({ k: 'investigate', bonus: 0, clues: 0 })
@@ -171,7 +173,7 @@ export function boosts(code: string): Boost[] {
 /** "Uses (4 ammo)" */
 export function usesOf(code: string): { n: number; kind: string } | null {
 	const m = (PCARDS[code]?.text ?? '').match(/Uses \((\d+) (\w+?)s?\)/)
-	return m ? { n: Number(m[1]), kind: m[2].toLowerCase() } : null
+	return m ? { n: Number(m[1]), kind: m[2].toLowerCase().replace(/^bountie$/, 'bounties') } : null
 }
 
 /** Slots an asset takes: ["hand","hand"] for "Hand x2". */

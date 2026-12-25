@@ -122,7 +122,11 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-24 (12e, George Barnaby), 65 in all: his setup (opening hand cards beneath him), hand size, a discarded card beneath him for a card, committing from beneath (the cards join
     the hand in the skill test window), his elder sign. An older saved game keeps a hand size of 8 until he chooses at his next turn. Guesses: 5 cards beneath him at most, and none discarded
     goes there when full; cards discarded together are one choice; with a hand kept from a prelude he sets up at his first turn.
-  - Left, 12f (the rest, one or two per chat): Tony (bounties), Bob (assets from other hands), Mandy, Kate, Gloria, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
+  - Done 2026-12-24 (12f, Tony Morgan; `heroBounty`, `bountyWatch`, `bountyPaid` in engine.ts), 66 in all: Bounty Contracts (asked with the enemy's card for every enemy that enters play, not during
+    setup: official ruling), his additional action to fight or engage an enemy with a bounty, bounties collected when he defeats it, both .38 Long Colts, Tony's Quarry, his elder sign. `Enemy.bounties` and
+    `Game.met` are missing in older saved games: enemies already in play then get no bounties. Guesses: bounties are lost when somebody else defeats the enemy, and Bounty Contracts can hold more than 6;
+    a weapon or event uses the additional action only if every enemy he could attack has a bounty, or he has no actions left (then only those can be chosen).
+  - Left, 12g (the rest, one or two per chat): Bob (assets from other hands), Mandy, Kate, Gloria, Subject 5U-21, Roland (90024), Pete (90046), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.

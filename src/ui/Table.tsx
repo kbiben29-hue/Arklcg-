@@ -1397,6 +1397,11 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 					◉{e.doom}
 				</div>
 			)}
+			{(e.bounties ?? 0) > 0 && (
+				<div className="snare-tag bounty-tag" title={`${e.bounties} bount${e.bounties === 1 ? 'y' : 'ies'} on it`}>
+					{`$${e.bounties}`}
+				</div>
+			)}
 			{(e.snares ?? 0) > 0 && (
 				<div className="snare-tag" title={`${e.snares} snare${e.snares === 1 ? '' : 's'}: she can be hurt`}>
 					⛓{e.snares}
@@ -2059,7 +2064,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		)
 		// Hemlock House: the room itself is the enemy
 		if (site && l.id === me.loc) {
-			const canFight = can || (myTurn && bonusAction(g, me, 'fight'))
+			const canFight = can || (myTurn && heroExtra(g, me) === 'bounty' && !!site.bounties) || (myTurn && bonusAction(g, me, 'fight'))
 			buttons.push(
 				<button key="sf" className="btn" disabled={!canFight} onClick={() => go({ t: 'fight', enemy: site.uid })}>
 					Fight the room ({skillValue(g, me, 'c', 'fight')} vs {enemyStat(g, site, 'fight')})
@@ -2126,6 +2131,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{e.engaged != null ? ` · engaged with ${g.invs[e.engaged].name}` : ''}
 				{e.exhausted ? ' · exhausted' : ''}
 				{e.doom ? ` · ${e.doom} doom` : ''}
+				{e.bounties ? ` · ${e.bounties} bount${e.bounties === 1 ? 'y' : 'ies'}` : ''}
 				{e.snares != null ? ` · ${e.snares || 'no'} snare${e.snares === 1 ? '' : 's'}${e.snares ? '' : ': damage does nothing'}` : g.river && isJuliaCode(e.code) ? ' · no snare: damage does nothing' : ''}
 				{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === COBC.strength) ? ' · Unnatural Strength (+1 fight, +1 damage)' : ''}
 				{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === MONEY.rebirth) ? ' · Sanguine Rebirth (a Spawn of Zburamoarte rises when it is defeated)' : ''}
@@ -2148,7 +2154,8 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				</button>,
 			)
 		const fightable = fightTargets(g, me).includes(e)
-		const canFight = can || (myTurn && bonusAction(g, me, 'fight'))
+		const wanted = myTurn && heroExtra(g, me) === 'bounty' && !!e.bounties
+		const canFight = can || wanted || (myTurn && bonusAction(g, me, 'fight'))
 		if (!slumbering(e)) buttons.push(
 			<button key="f" className="btn" disabled={!canFight || !fightable} onClick={() => go({ t: 'fight', enemy: e.uid })}>
 				Fight ({skillValue(g, me, 'c', 'fight')} vs {enemyStat(g, e, 'fight')})
@@ -2159,7 +2166,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		)
 		if (e.loc === me.loc && e.engaged !== me.idx && !slumbering(e))
 			buttons.push(
-				<button key="g" className="btn" disabled={!can} onClick={() => go({ t: 'engage', enemy: e.uid })}>
+				<button key="g" className="btn" disabled={!can && !wanted} onClick={() => go({ t: 'engage', enemy: e.uid })}>
 					Engage
 				</button>,
 			)

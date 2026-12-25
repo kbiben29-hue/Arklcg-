@@ -604,6 +604,7 @@ function run(g: Game) {
 		if ((g.rock || g.heath) && gleamCheck(g)) continue
 		if (g.mael && maelWatch(g)) continue
 		if (g.seals) sealsFall(g)
+		bountyWatch(g)
 		const s = g.steps.shift()
 		if (!s) {
 			// the Waveworn Idol's action outside your turn: back to where the game was once it is spent
@@ -1481,10 +1482,15 @@ export function engagedWith(g: Game, e: Enemy, i: Investigator) {
 
 /** An investigator's own additional action goes first when the action is one it can be used for: the other three stay free. */
 function turnIntent(g: Game, i: Investigator, it: Intent): boolean | void {
-	if (!heroExtraFits(g, i, it)) return turnDo(g, i, it)
+	if (!heroExtraFits(g, i, it)) {
+		i.used = i.used.filter((u) => u !== BOUNTY_ONLY)
+		return turnDo(g, i, it)
+	}
 	const had = i.actions++
-	i.used.push('heroExtra@round')
+	i.used = [...i.used.filter((u) => u !== BOUNTY_ONLY), 'heroExtra@round']
 	const ok = turnDo(g, i, it)
+	// Tony: a card's fight paid with it can only go for an enemy with a bounty
+	if (ok !== false && i.actions === had && HERO_EXTRA[i.code] === 'bounty' && (it.t === 'play' || it.t === 'ability')) i.used.push(BOUNTY_ONLY)
 	// refused, or it cost no action after all
 	if (ok === false || i.actions > had) {
 		i.actions--
@@ -1767,7 +1773,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	const c = uid === 'inv' ? { code: i.code, uid: -1, exhausted: false } : i.play.find((x) => x.uid === uid)
 	if (!c) return false
 	const ab = abilities(c.code)[idx]
-	if (!ab || (uid !== 'inv' && blanked(g, uid))) return false
+	if (!ab || (uid !== 'inv' && (blanked(g, uid) || cardReacts(c.code, ab.timing)))) return false
 	if (uid === 'inv') {
 		if (heroReacts(i.code, ab.timing) || HERO_TEST.includes(i.code)) return false
 		if (ab.timing === 'fast' && HERO_FAST[i.code]) return heroFast(g, i, duringTest ? 'test' : 'turn')
@@ -1837,7 +1843,7 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
-	george: '11017',
+	george: '11017', tony: '06003',
 } as const
 /** George Barnaby: cards beneath him (and in his hand) at most. */
 const GEORGE_MAX = 5
@@ -1907,11 +1913,11 @@ function hero(g: Game, i: Investigator, when: HeroWhen, data: Record<string, unk
 }
 
 // "You may take an additional action during your turn, which can only be used …": one a round, on top of the three.
-type ExtraKind = 'evade' | 'parley' | 'tome' | 'event' | 'spell' | 'carson'
+type ExtraKind = 'evade' | 'parley' | 'tome' | 'event' | 'spell' | 'carson' | 'bounty'
 const HERO_EXTRA: Record<string, ExtraKind> = {
-	[HERO.daisy]: 'tome', [HERO.finn]: 'evade', [HERO.trishDeck]: 'evade', [HERO.alessandra]: 'parley', [HERO.miguel]: 'event', [HERO.marieLambeau]: 'spell', [HERO.carson]: 'carson',
+	[HERO.daisy]: 'tome', [HERO.finn]: 'evade', [HERO.trishDeck]: 'evade', [HERO.alessandra]: 'parley', [HERO.miguel]: 'event', [HERO.marieLambeau]: 'spell', [HERO.carson]: 'carson', [HERO.tony]: 'bounty',
 }
-export const EXTRA_LABEL: Record<ExtraKind, string> = { evade: 'evade', parley: 'parley', tome: 'Tome', event: 'event', spell: 'Spell', carson: 'ability' }
+export const EXTRA_LABEL: Record<ExtraKind, string> = { evade: 'evade', parley: 'parley', tome: 'Tome', event: 'event', spell: 'Spell', carson: 'ability', bounty: 'vs bounty' }
 /** What this investigator's own additional action can still be used for this turn. */
 export function heroExtra(g: Game, i: Investigator): ExtraKind | null {
 	const kind = HERO_EXTRA[i.code]
@@ -1925,19 +1931,22 @@ function heroExtraPlays(g: Game, i: Investigator, code: string) {
 	const kind = heroExtra(g, i)
 	if (!kind || isFast(code)) return false
 	const event = PCARDS[code]?.type === 'event'
+	if (kind === 'bounty') return event && /<b>Fight/.test(PCARDS[code].text ?? '') && bountyFight(g, i, 1)
 	return (kind === 'event' && event) || (kind === 'spell' && hasTrait(code, 'spell')) || (kind === 'evade' && event && /<b>Evade/.test(PCARDS[code].text ?? '')) || (kind === 'parley' && event && /<b>Parley/.test(PCARDS[code].text ?? ''))
 }
 /** … on this ➤ ability? */
-function heroExtraUses(g: Game, i: Investigator, uid: number | 'inv', code: string, ab: { timing: string; text: string } | undefined) {
+function heroExtraUses(g: Game, i: Investigator, uid: number | 'inv', code: string, ab: { timing: string; text: string; actions: number } | undefined) {
 	const kind = heroExtra(g, i)
 	if (!kind || ab?.timing !== 'action') return false
 	if (uid === 'inv') return kind === 'carson'
+	if (kind === 'bounty') return /\bFight\./.test(ab.text) && bountyFight(g, i, Math.max(1, ab.actions))
 	return (kind === 'tome' && hasTrait(code, 'tome')) || (kind === 'spell' && hasTrait(code, 'spell')) || (kind === 'evade' && /\bEvade(\.| \()/.test(ab.text)) || (kind === 'parley' && /\bParley(\.| \()/.test(ab.text))
 }
 function heroExtraFits(g: Game, i: Investigator, it: Intent): boolean {
 	const kind = heroExtra(g, i)
 	if (!kind) return false
 	if (it.t === 'evade') return kind === 'evade'
+	if (it.t === 'fight' || it.t === 'engage') return kind === 'bounty' && !!enemy(g, it.enemy)?.bounties
 	if (it.t === 'parley') return kind === 'parley' && /Parley/.test(parleyOptions(g, i).find((o) => o.code === it.code)?.label ?? '')
 	if (it.t === 'loc') return kind === 'parley' && locAbilities(g, i).some((x) => x.what === it.what && x.action && /^Parley\b/.test(x.label))
 	if (it.t === 'play') {
@@ -1949,6 +1958,11 @@ function heroExtraFits(g: Game, i: Investigator, it: Intent): boolean {
 		return !!code && heroExtraUses(g, i, it.uid, code, abilities(code)[it.ab])
 	}
 	return false
+}
+/** A fight from a card with Tony's additional action: when every enemy he could attack has a bounty, or nothing else is left to pay with. */
+function bountyFight(g: Game, i: Investigator, n: number) {
+	const t = fightTargets(g, i)
+	return t.some((e) => e.bounties) && (i.actions < n || t.every((e) => e.bounties))
 }
 /** Carson Sinclair: who at his location can still be given an action this round? */
 const carsonOthers = (g: Game, i: Investigator) => g.invs.filter((x) => x !== i && !isOut(x) && !!x.loc && x.loc === i.loc && !x.used.includes('heroCarson@round'))
@@ -1997,6 +2011,43 @@ function heroPlay(g: Game, i: Investigator, uid: number, off = 0) {
 	i.resources -= Math.max(0, costOf(g, i, c.code) - off)
 	const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
 	now(g, ...(desic ? [{ k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' }] : []), { k: 'playCard', inv: i.idx, uid, paid: true })
+}
+
+// ---- Tony Morgan: Bounty Contracts, his .38 Long Colt, his Quarry
+const CONTRACTS = '06010'
+const COLT = '06011'
+const QUARRY = '06012'
+const BOUNTY_ONLY = 'bountyOnly@round'
+/** These cards' reactions come up by themselves: no button for them. */
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT)
+const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
+/** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
+function bountyWatch(g: Game) {
+	const hunters = g.invs.filter((i) => i.code === HERO.tony && contractsOf(i))
+	if (!hunters.length) return
+	const fresh = g.met && !g.steps.some((s) => s.k === 'mulligan') ? g.enemies.filter((e) => !g.met!.includes(e.uid)) : []
+	g.met = g.enemies.map((e) => e.uid)
+	for (const i of hunters) now(g, ...fresh.map((e) => ({ k: 'heroBounty', inv: i.idx, enemy: e.uid })))
+}
+/** Tony's Quarry spawns at the location farthest from him. */
+function quarrySpots(g: Game, i: Investigator): string[] {
+	if (!i.loc) return []
+	const d = distances(g, i.loc)
+	const ids = Object.keys(d).filter((id) => loc(g, id) && loc(g, id)!.code !== LIGHT.cells)
+	const far = Math.max(...ids.map((id) => d[id]))
+	return ids.filter((id) => d[id] === far)
+}
+const bountyRoom = (g: Game, i: Investigator, e: Enemy) => {
+	const hp = enemyHp(g, e)
+	return hp === NO_HEALTH ? 0 : Math.min(3, contractsOf(i)?.uses ?? 0, hp - (e.bounties ?? 0))
+}
+/** Tony defeated an enemy with bounties on it: they become his resources. */
+function bountyPaid(g: Game, i: Investigator, n: number, src?: string) {
+	const c = contractsOf(i)
+	if (!c) return
+	i.resources += n
+	say(g, `${i.name} collects ${n} bount${n === 1 ? 'y' : 'ies'} as resources.`)
+	if (src === COLT) c.uses++
 }
 
 // ---- Daisy (90001), Vincent, Sefina, Lola, Tommy (60151), Jenny's Talents
@@ -2061,6 +2112,38 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		if (options.length) g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, ...(optional ? { optional } : {}) }
 	}
 	switch (s.k) {
+		case 'heroBounty': {
+			const e = enemy(g, s.enemy)
+			const n = e ? bountyRoom(g, i, e) : 0
+			if (!e || n < 1) return
+			g.undoAction = null
+			return choose(`${nameOf(e.code)} entered play: how many bounties on it? (${contractsOf(i)!.uses} left)`, [1, 2, 3].slice(0, n).map((k) => ({ id: String(k), label: k === 1 ? '1 bounty' : `${k} bounties`, code: e.code })), 'heroBountyPut', true, e.uid)
+		}
+		case 'heroBountyPut': {
+			const e = enemy(g, s.data as number)
+			const n = e && ch !== 'skip' ? Math.min(Number(ch), bountyRoom(g, i, e)) : 0
+			if (!e || n < 1) return
+			contractsOf(i)!.uses -= n
+			e.bounties = (e.bounties ?? 0) + n
+			return say(g, `${i.name} puts ${n} bount${n === 1 ? 'y' : 'ies'} on ${nameOf(e.code)}.`)
+		}
+		case 'heroBountyBack': {
+			const c = contractsOf(i)
+			if (c) c.uses++
+			return c && say(g, `${i.name} places 1 bounty on Bounty Contracts.`)
+		}
+		case 'heroColt':
+			return choose("Play another Tony's .38 Long Colt at no cost?", heroCards(i.hand.filter((c) => c.code === COLT && heroPlayable(g, i, c, costOf(g, i, c.code)))), 'heroColtPlay', true)
+		case 'heroColtPlay':
+			return ch === 'skip' ? undefined : heroPlay(g, i, Number(ch), costOf(g, i, COLT))
+		case 'heroQuarry': {
+			const uid = s.data as number
+			const spots = quarrySpots(g, i)
+			const at = ch ?? (spots.length === 1 ? spots[0] : undefined)
+			if (!at) return choose(`${nameOf(QUARRY)} spawns at the location farthest from ${i.name}: which?`, locOpts(g, spots), 'heroQuarry', false, uid)
+			g.enemies.push({ uid, code: QUARRY, damage: 0, doom: 1, exhausted: false, engaged: null, loc: at, keys: [], owner: i.idx, bounties: 1 })
+			return say(g, `${nameOf(QUARRY)} spawns at ${nameOf(loc(g, at)!.code)}, with 1 doom and 1 bounty on it.`)
+		}
 		case 'heroOwn':
 			if (i.code === HERO.gunTommy) return choose('Play which Firearm, with 2 more ammo?', heroCards(gunsToPlay(g, i), (c) => `Play ${nameOf(c.code)} (${costOf(g, i, c.code)})`), 'heroGun')
 			if (i.code === HERO.sefina) return choose('Draw which event from beneath Sefina?', heroCards(i.beneath ?? []), 'heroBeneath')
@@ -2778,6 +2861,7 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	const curses = seen.filter((x) => x === 'curse').length
 	if (i.code === HERO.mary && t.success) return [{ k: 'heroTokens', inv: i.idx, bless: 1 }]
 	if (i.code === HERO.george) return [{ k: 'draw', inv: i.idx, n: 1 }]
+	if (i.code === HERO.tony) return [{ k: 'heroBountyBack', inv: i.idx }]
 	if (i.code === HERO.kohaku) return [{ k: 'heroTokens', inv: i.idx, bless: 1, curse: 1 }]
 	if (i.code === HERO.mateoDeck) return [{ k: 'heroSealAsk', inv: i.idx }]
 	if (i.code === HERO.rexDeck && curses) return [{ k: 'draw', inv: i.idx, n: curses }]
@@ -3601,6 +3685,7 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 	}
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
 	if (c.type === 'enemy') {
+		if (code === QUARRY && quarrySpots(g, i).length) return now(g, { k: 'heroQuarry', inv: i.idx, data: uid })
 		if (g.light && loc(g, i.loc)?.code === LIGHT.cells) return spawnByCells(g, i, code, uid)
 		const e: Enemy = { uid, code, damage: 0, doom: 0, exhausted: false, engaged: null, loc: i.loc, keys: [], owner: i.idx }
 		g.enemies.push(e)
@@ -3957,6 +4042,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean) {
 		i.play.push(ip)
 		ensureAssetSlots(g, i, ip)
 		hero(g, i, 'played', { uid: c.uid, name: pc.name })
+		if (c.code === COLT) later(g, { k: 'heroColt', inv: i.idx })
 		if (c.code === COBC.charlie) later(g, { k: 'cobCharlie', inv: i.idx })
 		// "When you play X" etc. and passive text the engine can't read is left to the player
 		const t = (pc.text ?? '').replace(/<[^>]+>/g, '')
@@ -4011,7 +4097,11 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			return
 		case 'fight':
 		case 'evade': {
-			const opts = e.k === 'fight' ? fightTargets(g, i) : g.enemies.filter((x) => engagedWith(g, x, i))
+			let opts = e.k === 'fight' ? fightTargets(g, i) : g.enemies.filter((x) => engagedWith(g, x, i))
+			if (e.k === 'fight' && i.used.includes(BOUNTY_ONLY)) {
+				i.used = i.used.filter((u) => u !== BOUNTY_ONLY)
+				opts = opts.filter((x) => x.bounties)
+			}
 			if (!opts.length) return say(g, 'There is no enemy to target.')
 			if (opts.length === 1) {
 				if (e.k === 'fight') now(g, fightStep(g, i, opts[0], e.bonus, e.dmg, e.skill ?? 'c', nameOf(src), src))
@@ -4096,6 +4186,7 @@ function testStep(g: Game, i: Investigator, skill: Skill, diff: number, kind: Sk
 	}
 }
 function fightStep(g: Game, i: Investigator, e: Enemy, bonus: number, dmg: number, skill: Skill, src: string, srcCode?: string): Step {
+	if (srcCode === COLT) bonus += e.bounties ?? 0
 	return testStep(g, i, skill, enemyStat(g, e, 'fight'), 'fight', `${src === 'Fight' ? 'Fight' : src + ': fight'} ${nameOf(e.code)}`, {
 		target: e.uid,
 		bonus,
@@ -4466,6 +4557,11 @@ function testDone(g: Game) {
 }
 
 function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string) {
+	const marked = src === 'enc' ? [] : g.enemies.filter((e) => e.bounties)
+	hitAndReact(g, i, uid, n, src)
+	for (const e of marked) if (!g.enemies.includes(e) && e.damage > 0) bountyPaid(g, i, e.bounties!, src)
+}
+function hitAndReact(g: Game, i: Investigator, uid: number, n: number, src?: string) {
 	// "after you defeat an enemy": the reaction waits behind whatever the defeat itself sets off
 	const w = HERO_WHEN[i.code]?.on.includes('defeat') && src !== 'enc' ? ({ k: 'heroTry', inv: i.idx, when: 'defeat' } as Step) : null
 	if (!w) return strike(g, i, uid, n, src)
@@ -4623,6 +4719,7 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 		abilities(c.code).forEach((ab, idx) => {
 			const own = c.uid === 'inv' && ab.timing !== 'fast' ? heroOwn(g, i) : null
 			if (own != null && during === 'turn') return void out.push({ uid: 'inv', ab: idx, code: c.code, label: ab.text, ok: own && (ab.timing !== 'action' || i.actions > 0) })
+			if (cardReacts(c.code, ab.timing)) return
 			if (c.uid === 'inv') {
 				if (heroReacts(c.code, ab.timing) || HERO_TEST.includes(c.code)) return
 				if (ab.timing === 'fast' && HERO_FAST[c.code]) {

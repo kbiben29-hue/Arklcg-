@@ -3854,6 +3854,12 @@ input.search:focus {
 	border: 1px solid #8fc48a;
 	pointer-events: none;
 }
+.bounty-tag {
+	top: 18px;
+	color: #ffe9ad;
+	background: #3a2a0aee;
+	border-color: #d9b45a;
+}
 .strength-tag {
 	top: auto;
 	right: 1px;

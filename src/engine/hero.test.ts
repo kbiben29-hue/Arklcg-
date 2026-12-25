@@ -1154,3 +1154,108 @@ test('whole games with George', () => {
 		assert.ok(g.over, `stuck in ${scenario} on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
 	}
 })
+
+// ---- 12f: Tony Morgan and his bounties
+const CONTRACTS = '06010'
+const COLT = '06011'
+const BIG = Object.values(ENC).find((c) => c.type === 'enemy' && c.hp === 4 && !c.hpPer && !/<b>|\n/.test(c.text ?? '') && !c.victory)!.code
+const contracts = (g: Game) => g.invs[0].play.find((c) => c.code === CONTRACTS)!
+/** Tony with an enemy that just came into play, and the bounties put on it. */
+const marked = (g: Game, n: string, code = BIG) => pickOf(step(bring(g, code, g.invs[0].loc!, { engaged: 0 })), n)
+const abOf = (g: Game, code: string) => abilityOptions(g, g.invs[0], 'turn').find((a) => a.code === code)
+
+test('Tony: bounties on an enemy as it enters play, up to its health, and never in setup', () => {
+	const g = start('06003')
+	assert.equal(contracts(g).uses, 6)
+	assert.ok(g.enemies.every((e) => !e.bounties))
+	const asked = step(foe(g))
+	assert.deepEqual(opts(asked).map((o) => o.id), ['1', '2'], 'it has 2 health')
+	const a = marked(g, '3')
+	quiet(a)
+	assert.ok(last(a).bounties === 3 && contracts(a).uses === 3)
+	quiet(step(a))
+	const no = marked(g, 'skip')
+	assert.ok(!last(no).bounties && contracts(no).uses === 6)
+	quiet(step(no))
+	assert.equal(contracts(marked(a, '2')).uses, 1)
+	assert.ok(!abOf(g, CONTRACTS), 'no button: it comes up by itself')
+	// a game saved before: what is in play already is left alone
+	const old = foe(g)
+	delete old.met
+	quiet(step(old))
+})
+
+test('Tony: the bounties of an enemy he defeats are his; anybody else gets nothing', () => {
+	const g = marked(start('06003', ['01501']), '3')
+	const uid = last(g).uid
+	const mine = settle(step(g, { k: 'hitEnemy', inv: 0, enemy: uid, n: 20 }))
+	assert.equal(mine.invs[0].resources, 12)
+	assert.equal(contracts(mine).uses, 3)
+	const theirs = settle(step(g, { k: 'hitEnemy', inv: 1, enemy: uid, n: 20 }))
+	assert.ok(theirs.invs[0].resources === 9 && !theirs.enemies.some((e) => e.uid === uid))
+})
+
+test('Tony: an additional action to fight or engage an enemy with a bounty', () => {
+	const g = marked(start('06003'), '1')
+	const uid = last(g).uid
+	assert.equal(heroExtra(g, g.invs[0]), 'bounty')
+	const f = apply(g, { t: 'fight', enemy: uid })
+	assert.ok(f.prompt?.kind === 'commit' && f.invs[0].actions === 3)
+	assert.equal(heroExtra(f, f.invs[0]), null)
+	assert.equal(apply(spent(g), { t: 'fight', enemy: uid }).prompt?.kind, 'commit')
+	quiet(apply(spent(g), { t: 'evade', enemy: uid }))
+	const free = edit(spent(g), (x) => (last(x).engaged = null))
+	assert.equal(apply(free, { t: 'engage', enemy: uid }).enemies.find((e) => e.uid === uid)!.engaged, 0)
+	const plain = marked(start('06003'), 'skip')
+	quiet(apply(spent(plain), { t: 'fight', enemy: last(plain).uid }))
+	assert.equal(apply(plain, { t: 'fight', enemy: last(plain).uid }).invs[0].actions, 2)
+})
+
+test("Tony's .38 Long Colt: +1 for each bounty, a bounty back, and only bountied enemies with the additional action", () => {
+	const g = put(marked(start('06003'), '2'), COLT, 0, 3)
+	const fire = (x: Game) => apply(x, { t: 'ability', uid: x.invs[0].play.find((c) => c.code === COLT)!.uid, ab: abOf(x, COLT)!.ab })
+	const f = fire(g)
+	assert.equal(f.prompt?.kind, 'commit')
+	assert.ok(f.test!.bonus === 2 && f.test!.extraDamage === 1 && f.invs[0].actions === 3)
+	const won = settle(edit(f, (x) => (last(x).damage = 2)))
+	quiet(won)
+	assert.ok(won.invs[0].resources === 11 && contracts(won).uses === 5)
+	// two enemies, one with bounties: with actions left it is an ordinary fight at either; with none, only the bounty
+	const both = marked(g, 'skip')
+	const pick = fire(both)
+	assert.equal(opts(pick).length, 2)
+	assert.equal(pick.invs[0].actions, 2)
+	assert.equal(fire(spent(both)).test!.target, last(g).uid)
+})
+
+test("Tony: a second Colt at no cost, his elder sign, and Tony's Quarry", () => {
+	const g = edit(hand(start('06003'), COLT, COLT), (x) => (x.invs[0].resources = 3))
+	const p = apply(g, { t: 'play', uid: handUid(g, COLT) })
+	assert.deepEqual(opts(p).map((o) => o.code), [COLT])
+	const both = pickOf(p, opts(p)[0].id)
+	quiet(both)
+	assert.ok(both.invs[0].play.filter((c) => c.code === COLT).length === 2 && both.invs[0].resources === 0 && both.invs[0].actions === 2)
+	quiet(pickOf(p, 'skip'))
+	assert.equal(contracts(settle(reveal(testing(g), ['elder_sign']))).uses, 7)
+	// the Quarry: far away, not engaged, 1 doom and 1 bounty, and 2 more at most
+	let q = edit(start('06003'), (x) => x.invs[0].deck.unshift({ uid: x.uid++, code: '06012' }))
+	q = settle(step(q, { k: 'draw', inv: 0, n: 1 }))
+	if (!q.enemies.some((e) => e.code === '06012')) q = settle(pickOf(q, opts(q)[0].id))
+	const e = q.enemies.find((x) => x.code === '06012')!
+	assert.ok(e.doom === 1 && e.bounties === 1 && e.engaged == null && e.loc !== q.invs[0].loc)
+	assert.equal(opts(q).length, 2)
+	assert.equal(pickOf(q, '2').enemies.find((x) => x.code === '06012')!.bounties, 3)
+})
+
+test('whole games with Tony', () => {
+	for (const [k, scenario] of (['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood'] as Game['scenario'][]).entries()) {
+		const r = rand(k + 81)
+		let g = start2('06003', '01501', scenario, 50 + k)
+		for (let m = 0; m < 8000 && !g.over; m++) {
+			const x = apply(g, botMove(g, r))
+			g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
+			assert.ok(contracts(g).uses >= 0)
+		}
+		assert.ok(g.over, `stuck in ${scenario} on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
+	}
+})
