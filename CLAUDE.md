@@ -65,6 +65,7 @@ sound named in the notes: `grep -n name docs/*.md`.
 | --- | --- |
 | `docs/children-of-blood.md` | any Children of Blood step: links and diagrams read off the cards, blood tokens, `ark.cob`, screens |
 | `docs/drowned-city.md` | any Drowned City step: what is built, `ark.tdc`, Tasks and glyphs, One Last Job |
+| `docs/friend.md` | playing with a friend on another device (`src/net`, `Friend.tsx`, `Guest.tsx`), or adding a new kind of prompt or intent |
 | `docs/hemlock.md` | any Hemlock Vale step: `ark.fhv`, the way from scenario to scenario, tables, art, sound, known gaps |
 | `docs/hemlock-scenarios.md` | changing or reusing the rules of one Vale scenario, prelude or evening |
 | `docs/innsmouth.md` | Innsmouth's log (`ark.tic`), tables and rulings; also **for every campaign**: Upgrade decks, empty locations, giving keys, losing actions, taking an action out of turn (`actOutOfTurn`) |

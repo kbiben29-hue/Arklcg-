@@ -752,3 +752,18 @@ VERTICAL MODE  The phone or tablet held upright. Every rule here is scoped to `.
 	left: calc(50% + 134px);
 	bottom: 358px;
 }
+
+/* ---------- playing with a friend ---------- */
+.vertical .friend-invite {
+	flex-direction: column;
+}
+.vertical .qr {
+	width: 300px;
+	height: 300px;
+}
+/* between the scenario's marker and the phases */
+.vertical .seat-chip {
+	left: 180px;
+	top: 128px;
+	width: 220px;
+}

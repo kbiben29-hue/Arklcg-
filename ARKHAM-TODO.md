@@ -127,3 +127,12 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).
+
+## Part 5: Playing with a friend
+
+Background: `docs/friend.md`.
+
+- [x] (2026-12-24) **15. Play with a friend on another device.** Invite by link, QR code or code; they bring an investigator and a deck; each plays
+  their own investigators; both sides reconnect by themselves.
+- [ ] **16. The friend between scenarios.** They read the interludes and epilogues along with the host, and spend their own
+  investigator's experience and build their own replacement on their device.

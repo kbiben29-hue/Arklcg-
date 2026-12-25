@@ -37,7 +37,12 @@ export function Home({
 	onUpgrade,
 	drowned,
 	blood,
+	onFriend,
+	friendHere,
 }: {
+	/** play with a friend on another device; friendHere: the invitation is open */
+	onFriend?: () => void
+	friendHere?: string
 	canContinue: boolean
 	continueName?: string
 	onContinue: () => void
@@ -289,7 +294,12 @@ export function Home({
 						)
 					})}
 				</div>
-				<div className="muted" style={{ fontSize: 13, marginTop: 24 }}>
+				{onFriend && (
+					<button className={'btn' + (friendHere ? ' glow' : '')} style={{ width: 340, fontSize: 18, marginTop: 14 }} onClick={onFriend}>
+						{friendHere === 'connected' ? 'Your friend is here' : friendHere ? 'Waiting for your friend' : 'Play with a friend'}
+					</button>
+				)}
+				<div className="muted" style={{ fontSize: 13, marginTop: onFriend ? 10 : 24 }}>
 					Unofficial fan table. Card pictures load from ArkhamDB and arkham.build.
 				</div>
 			</div>
@@ -335,7 +345,7 @@ export function Portrait({ code, size = 96, picked, onTap }: { code: string; siz
 	)
 }
 
-export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; setParty: (p: Party) => void; onBack: () => void; onBuild: (i: number) => void }) {
+export function InvSelect({ party, setParty, onBack, onBuild, onFriend, note }: { onFriend?: () => void; note?: string; party: Party; setParty: (p: Party) => void; onBack: () => void; onBuild: (i: number) => void }) {
 	const all = useInvestigators()
 	const [cls, setCls] = useState<Cls | 'all'>('all')
 	const [q, setQ] = useState('')
@@ -367,8 +377,13 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 				<div className="title gold" style={{ fontSize: 26 }}>
 					Investigator Selection
 				</div>
-				<div className="muted">{CAMPAIGNS[party.campaign ?? 'tic'].name} · up to 4 investigators on this device</div>
+				<div className="muted">{note ?? `${CAMPAIGNS[party.campaign ?? 'tic'].name} · up to 4 investigators`}</div>
 				<div style={{ flex: 1 }} />
+				{onFriend && (
+					<button className="btn small" style={{ whiteSpace: 'nowrap' }} onClick={onFriend}>
+						Play with a friend
+					</button>
+				)}
 				<input className="search" style={{ width: 220 }} placeholder="Search investigators…" value={q} onChange={(e) => setQ(e.target.value)} />
 			</div>
 			<div className="frame v-classes" style={{ left: 8, top: 72, width: 70, bottom: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, paddingTop: 18 }}>
@@ -406,7 +421,7 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 									<div style={{ fontSize: 13 }} className={party.lead === i ? 'gold' : 'muted'}>
 										{party.lead === i ? 'Lead investigator' : <span style={{ cursor: 'pointer' }} onClick={() => setParty({ ...party, lead: i })}>Make lead</span>}
 									</div>
-									<div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={deck?.name}>{deck?.name ?? 'No deck selected'}</div>
+									<div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={deck?.name}>{m.friend ? "Your friend's" : deck?.name ?? 'No deck selected'}</div>
 								</div>
 								<div style={{ display: 'grid', gap: 4 }}>
 									<button className="btn small" onClick={() => onBuild(i)}>
@@ -430,14 +445,18 @@ export function InvSelect({ party, setParty, onBack, onBuild }: { party: Party; 
 						)
 					})}
 				</div>
-				<div className="grp">DIFFICULTY</div>
-				<div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
-					{DIFFS.map((d) => (
-						<button key={d} className={'btn small ' + (party.difficulty === d ? 'on' : '')} style={{ flex: 1, padding: '4px 2px' }} onClick={() => setParty({ ...party, difficulty: d })}>
-							{d[0].toUpperCase() + d.slice(1)}
-						</button>
-					))}
-				</div>
+				{!note && (
+					<>
+						<div className="grp">DIFFICULTY</div>
+						<div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
+							{DIFFS.map((d) => (
+								<button key={d} className={'btn small ' + (party.difficulty === d ? 'on' : '')} style={{ flex: 1, padding: '4px 2px' }} onClick={() => setParty({ ...party, difficulty: d })}>
+									{d[0].toUpperCase() + d.slice(1)}
+								</button>
+							))}
+						</div>
+					</>
+				)}
 				<div style={{ display: 'flex', gap: 8 }}>
 					<button className="btn" onClick={onBack}>
 						Back

@@ -12,6 +12,8 @@
 		"data": "node scripts/build-data.mjs ../arkhamdb-json-data ../arkham-cards-data"
 	},
 	"dependencies": {
+		"peerjs": "^1.5.5",
+		"qrcode-generator": "^2.0.4",
 		"react": "^19.2.0",
 		"react-dom": "^19.2.0"
 	},

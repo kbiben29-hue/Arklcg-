@@ -10,7 +10,8 @@ import { upgradeCost, upgradeErrors } from './data/upgrade'
 import { settleHideouts, settleReef } from './engine/engine'
 
 export interface Party {
-	members: { code: string; deck: string | null }[]
+	/** `friend`: brought by a friend from their own device */
+	members: { code: string; deck: string | null; friend?: boolean }[]
 	lead: number
 	difficulty: Difficulty
 	/** which campaign the next game starts (default The Innsmouth Conspiracy) */
@@ -760,3 +761,22 @@ export const loadRewards = (campaign?: string): string[] => [
 	...loadTtn().rewards,
 	...(campaign !== 'cob' && (read<string[]>('ark.rewards', []).includes(CHOSEN) || chosenEarned(read<{ flags?: string[] } | null>('ark.cob', null))) ? [CHOSEN] : []),
 ]
+
+/** Playing with a friend on another device: is the invitation open, its code, and the investigators the friend plays. */
+export interface Net {
+	on: boolean
+	code: string
+	codes: string[]
+}
+export const loadNet = (): Net => read<Net>('ark.net', { on: false, code: '', codes: [] })
+export const saveNet = (n: Net) => write('ark.net', n)
+/** The friend's side: their own investigators and decks to bring (not the party of their own games), and who they are. */
+export const loadGuestParty = (): Party => read<Party>('ark.guest', { members: [], lead: 0, difficulty: 'standard', campaign: 'tic' })
+export const saveGuestParty = (p: Party) => write('ark.guest', p)
+export const guestId = () => {
+	const old = read<string>('ark.who', '')
+	if (old) return old
+	const id = uid() + uid()
+	write('ark.who', id)
+	return id
+}

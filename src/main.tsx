@@ -1,6 +1,8 @@
 import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { Guest } from './ui/Guest'
+import { cleanCode } from './net/transport'
 import './ui/styles.css'
 import './ui/vertical.css'
 
@@ -49,10 +51,13 @@ class Catch extends Component<{ children: ReactNode }, { err: Error | null }> {
 	}
 }
 
+/** `?join=CODE` (the invite link or its QR code): this device sits down at a friend's table. */
+const joining = cleanCode(new URLSearchParams(location.search).get('join') ?? '')
+
 createRoot(document.getElementById('root')!).render(
 	<StrictMode>
 		<Catch>
-			<App />
+			{joining ? <Guest code={joining} /> : <App />}
 		</Catch>
 	</StrictMode>,
 )

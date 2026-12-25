@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Deck } from './data/decks'
-import { apply, isOtherworld, lightBelow, newGame, type Game, type Intent } from './engine/engine'
+import { apply, newGame, type Game, type Intent } from './engine/engine'
 import { CAMPAIGNS, GUIDE } from './data/data'
 import { canPlayFate, cobEnded, clearGame, deckById, deleteDeck, loadParty, loadSaved, loadTdcLog, loadTicLog, loadValeLog, needsReinforcements, newTdcLog, saveGame, saveParty, saveTdcLog, ticCanUpgrade, ticDecks, ticHasUpgrades, saveTdcPage, loadCobLog, newCobLog, saveCobLog, type CobLog, type DeckLog, type Party, type TdcLog } from './store'
 import { Stage } from './ui/Stage'
@@ -15,13 +15,14 @@ import { ValeManualScenario } from './ui/ValeManualScenario'
 import { SecondEvening } from './ui/SecondEvening'
 import { CobReinforce, Reinforce, TicReinforce } from './ui/Reinforce'
 import { BloodChoice, BloodInterlude, BloodLog, BloodPrologue } from './ui/Blood'
-import { plantPlace } from './ui/PlantScene'
-import { partyOver } from './ui/PartyScene'
+import { ambienceFor, useTapSounds } from './ui/ambience'
+import { useFriend } from './net/useFriend'
+import { FriendPanel, type Seat } from './ui/Friend'
 import { BloodEpilogue } from './ui/BloodEpilogue'
 import { DrownedLog, DrownedPrologue } from './ui/Drowned'
 import { TicEpilogue } from './ui/Epilogue'
 import { DrownedOffer } from './ui/Offer'
-import { play, setAmbience, unlockAudio } from './ui/sound'
+import { setAmbience } from './ui/sound'
 import { SoundButton } from './ui/fx'
 
 type Screen = 'cobEpilogue' | 'cobInterlude' | 'home' | 'select' | 'build' | 'intro' | 'play' | 'evening' | 'second' | 'finalEvening' | 'fate' | 'reinforce' | 'syzygy' | 'beneath' | 'truths' | 'prologue' | 'tdcReinforce' | 'offer' | 'ticReinforce' | 'ticEpilogue' | 'upgrade' | 'cobPrologue' | 'cobReinforce' | 'cobUpgrade' | 'cobChoice'
@@ -40,51 +41,10 @@ export default function App() {
 	const [tdcLogOpen, setTdcLogOpen] = useState(false)
 	const [cobLogOpen, setCobLogOpen] = useState(false)
 
-	useEffect(() => {
-		const tap = (e: Event) => {
-			unlockAudio()
-			if (e.type !== 'pointerdown') return
-			const el = (e.target as HTMLElement | null)?.closest?.('button, .btn, .card, .hand-card, .art, [role="button"]')
-			if (!el) return
-			if (el.matches('button, .btn')) play((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true' ? 'dull' : 'tap')
-			else play('flick')
-		}
-		window.addEventListener('pointerdown', tap, true)
-		window.addEventListener('keydown', tap, true)
-		return () => {
-			window.removeEventListener('pointerdown', tap, true)
-			window.removeEventListener('keydown', tap, true)
-		}
-	}, [])
+	useTapSounds()
 	const vale = game?.campaign === 'fhv'
-	const mine = game?.scenario === 'written_in_rock'
-	const woods = game?.scenario === 'the_twisted_hollow'
-	const rain = game?.scenario === 'dawn_of_the_second_day'
-	const house = game?.scenario === 'hemlock_house'
-	const farm = game?.scenario === 'the_longest_night'
-	const morning = game?.scenario === 'dawn_of_the_final_day'
-	const heath = game?.scenario === 'the_silent_heath'
-	const evening = game?.scenario === 'the_final_evening'
-	const town = game?.scenario === 'the_vanishing_of_elina_harper' || game?.scenario === 'in_too_deep'
-	const reef = game?.scenario === 'devil_reef'
-	// A Light in the Fog: the cliff and its foghorn, or the drowned tunnels once most of the investigators are down there
-	const light = game?.scenario === 'a_light_in_the_fog'
-	const below = !!game && light && lightBelow(game)
-	const road = game?.scenario === 'horror_in_high_gear'
-	// The Lair of Dagon: the Order chanting in its hall, the caves under it, and the dark where Dagon breathes
-	// Into the Maelstrom: the water turning about the Gateway, the city singing, then the sea on the move
-	const lair = game?.scenario === 'into_the_maelstrom' ? (game.agenda.stage === 3 ? 'cataclysm' : game.act.stage === 1 ? 'maelstrom' : 'yhanthlei') : game?.scenario === 'the_lair_of_dagon' ? (game.act.stage === 1 ? 'order' : game.act.stage === 2 ? 'undertow' : 'dagon') : null
-	const traces = game?.scenario === 'traces_to_nowhere'
-	const job = game?.scenario === 'one_last_job'
-	// Children of Blood: River of Blood by day or by night; New Horizons: the plant, the tunnels, the lair, wherever most of you are
-	const blood = game?.scenario === 'river_of_blood' ? (game.agenda.stage % 2 ? 'waterfront' : 'bloodmoon') : game?.scenario === 'new_horizons' ? { floor: game.horizon?.night ? 'afterhours' : game.act.stage > 1 ? 'closing' : 'packing', tunnels: 'burrow', brood: 'brood' }[screen === 'intro' ? 'floor' : plantPlace(game)] as 'packing' | 'afterhours' | 'closing' | 'burrow' | 'brood' : game?.scenario === 'blood_money' ? (partyOver(game) ? 'bloodmoon' : 'penthouse') : null
-	// Traces to Nowhere: the Otherworld's bed once most of the investigators are beyond the Black Door
-	const here = traces && game ? game.invs.filter((i) => !i.defeated && !i.resigned) : []
-	const beyond = here.filter((i) => isOtherworld(game!.locs.find((l) => l.id === i.loc)?.code ?? '')).length * 2 > here.length
-	useEffect(
-		() => setAmbience(screen === 'evening' ? 'feast' : screen === 'second' ? 'dance' : (screen === 'finalEvening' || screen === 'fate') ? 'commons' : screen === 'cobPrologue' || screen === 'cobInterlude' || screen === 'cobEpilogue' || screen === 'cobReinforce' || screen === 'cobUpgrade' || screen === 'cobChoice' ? 'bloodmoon' : screen === 'play' || screen === 'intro' ? (blood ? blood : traces ? (beyond ? 'otherworld' : 'arkham') : job ? 'gangland' : road ? 'road' : light ? (below ? 'grotto' : 'lighthouse') : lair ? lair : reef ? 'reef' : town ? 'innsmouth' : evening ? 'commons' : mine ? 'mine' : woods ? 'forest' : rain ? 'rain' : house ? 'house' : farm ? 'farm' : morning ? 'morning' : heath ? 'heath' : vale ? 'vale' : 'caves') : screen === 'reinforce' ? 'morning' : screen === 'ticReinforce' || screen === 'upgrade' || screen === 'truths' || screen === 'syzygy' ? 'innsmouth' : screen === 'beneath' ? 'reef' : screen === 'ticEpilogue' ? 'homeward' : screen === 'prologue' || screen === 'tdcReinforce' || screen === 'offer' ? 'arkham' : 'menu'),
-		[screen, vale, mine, woods, rain, house, farm, morning, heath, evening, town, reef, light, below, lair, road, traces, beyond, job, blood],
-	)
+	const ambience = ambienceFor(screen, game)
+	useEffect(() => setAmbience(ambience), [ambience])
 
 	const setParty = (p: Party) => {
 		setPartyState(p)
@@ -557,12 +517,16 @@ export default function App() {
 		setCobLogOpen(true)
 	}
 	const cobUpgradeReady = ticCanUpgrade(cob, game?.over ? undefined : game?.scenario) && cob.step !== 'cob_prologue' && cob.step !== 'friends_in_low_places' && !cobEnded(cob) && ticHasUpgrades(cob)
+	const live = useRef(game)
+	live.current = game
 	const act = (it: Intent) => {
-		if (!game) return
+		const cur = live.current
+		if (!cur) return
 		try {
-			const next = apply(game, it)
-			if (next === game) return
-			setHistory((h) => [...h.slice(-30), game])
+			const next = apply(cur, it)
+			if (next === cur) return
+			live.current = next
+			setHistory((h) => [...h.slice(-30), cur])
 			setGame(next)
 		} catch (e) {
 			console.error(e)
@@ -571,14 +535,22 @@ export default function App() {
 	}
 	const undo = () => {
 		if (!history.length) return
-		setGame(history[history.length - 1])
+		live.current = history[history.length - 1]
+		setGame(live.current)
 		setHistory((h) => h.slice(0, -1))
 	}
+
+	/** Playing with a friend on another device: this one runs the game, theirs shows it and sends their moves here. */
+	const [friendOpen, setFriendOpen] = useState(false)
+	const friend = useFriend({ live, game, view: screen === 'play' || screen === 'intro' ? screen : 'away', undo: history.length ? undo : undefined, act, party, setParty })
+	const seat: Seat | undefined = friend.on ? { ...friend, open: () => setFriendOpen(true) } : undefined
 
 	let body
 	if (screen === 'home')
 		body = (
 			<Home
+				onFriend={() => setFriendOpen(true)}
+				friendHere={friend.on ? friend.status : undefined}
 				canContinue={!!game && !(vale && (log?.step === 'campaign_ended' || canPlayFate(log)))}
 				continueName={game ? GUIDE[game.scenario]?.name : undefined}
 				onContinue={() => setScreen('play')}
@@ -617,6 +589,7 @@ export default function App() {
 	else if (screen === 'select')
 		body = (
 			<InvSelect
+				onFriend={() => setFriendOpen(true)}
 				party={party}
 				setParty={setParty}
 				onBack={() => setScreen('home')}
@@ -642,6 +615,8 @@ export default function App() {
 	else if (screen === 'play' && game)
 		body = (
 			<Table
+				seat={seat}
+				onFriend={() => setFriendOpen(true)}
 				onBlood={cobNext}
 				onOffer={() => (loadTdcLog()?.step === 'an_offer_you_cant_refuse' ? setScreen('offer') : setScreen('home'))}
 				game={game}
@@ -722,6 +697,7 @@ export default function App() {
 			{screen !== 'play' && <SoundButton style={{ right: 12, bottom: 12, zIndex: 40 }} />}
 			{tdcLogOpen && tdc && <DrownedLog log={tdc} onClose={() => setTdcLogOpen(false)} />}
 			{cobLogOpen && cob && <BloodLog log={cob} onClose={() => setCobLogOpen(false)} />}
+			{friendOpen && <FriendPanel friend={friend} game={game} party={party} onClose={() => setFriendOpen(false)} />}
 			<ZoomLayer />
 			{pendingDelete && (
 				<div className="overlay" style={{ zIndex: 100 }} onClick={() => setPendingDelete(null)}>

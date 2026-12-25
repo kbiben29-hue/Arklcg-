@@ -229,6 +229,8 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
 - Player cards: common text (fights, investigates, evades, resources, draws, clues, healing, skill boosts, uses,
   allies soaking damage) runs by itself, and so do the reactions and ⚡ abilities of 43 investigators (Roland, Agnes, Rex,
   Yorick, Rita…; tap your portrait when it glows to use a ⚡ ability); anything else opens a "Do this by hand" window with tools.
+- **Play with a friend**: each on your own device. Invite them with a link, a QR code or a six-letter code; they bring their own investigator
+  and deck, or take one in a game already going. The game runs on the device that invites and keeps the campaign there.
 - Menu: undo, tools, scenario rules, save and quit. The game saves itself in the browser.
 
 ## Running it

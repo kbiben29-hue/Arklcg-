@@ -152,6 +152,8 @@ import { SoundButton, useGameFx, useSoundOn } from './fx'
 import { elinaEarned, truthsApply, truthsPages } from '../engine/truths'
 import { addTrauma, deckCodes, maelApply, gearApply, lairApply, lightApply, OCEIROS, needsReinforcements, loadTdcLog, loadTicLog, loadValeLog, saveTdcLog, saveTicLog, saveTtnPlay, saveValeLog, tdcJobApply, type TicLog } from '../store'
 import { TicReinforce } from './Reinforce'
+import { GuestEnd, SeatChip, WaitNote, type Seat } from './Friend'
+import { mayAct } from '../net/seats'
 import { BloodEnd, HorizonMarker, horizonHint, MoneyMarker, moneyHint, riverHint, RiverMarker, Sealed } from './Blood'
 import { RiverScene } from './RiverScene'
 import { PlantScene } from './PlantScene'
@@ -161,15 +163,25 @@ type Act = (it: Intent) => void
 const isJuliaCode = (code: string) => code >= '13024' && code <= '13026'
 type Pop = { kind: 'loc'; id: string } | { kind: 'resident'; code: string } | { kind: 'enemy'; uid: number } | { kind: 'asset'; uid: number } | { kind: 'self' } | { kind: 'threat'; uid: number } | { kind: 'pursuit' } | { kind: 'predation' } | { kind: 'harper' } | { kind: 'abducted' } | { kind: 'car'; code: string } | { kind: 'maelstrom' } | null
 
-export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { onBlood?: () => void; onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
+export function Table({ game: g, act: send, seat, onFriend, undo, onHome, onNew, onBlood, onSurvey, onEvening, onDawn, onHouse, onSecond, onFinal, onHeath, onFinalEvening, onElina, onDeep, onReef, onGear, onLight, onLair, onTruths, onOffer, onEpilogue, onUpgrade }: { seat?: Seat; onFriend?: () => void; onBlood?: () => void; onUpgrade?: () => void; onEpilogue?: () => void; onTruths?: () => void; onOffer?: () => void; onLair?: () => void; onLight?: () => void; onGear?: () => void; game: Game; act: Act; undo?: () => void; onHome: () => void; onNew: () => void; onSurvey?: () => void; onEvening?: () => void; onDawn?: () => void; onHouse?: () => void; onSecond?: () => void; onFinal?: () => void; onHeath?: () => void; onFinalEvening?: () => void; onElina?: () => void; onDeep?: () => void; onReef?: () => void }) {
 	const p = g.prompt
 	const promptInv = p && 'inv' in p ? p.inv : g.active
-	const [view, setView] = useState(promptInv ?? 0)
+	/** playing with a friend on another device: only your own investigators answer to you */
+	const mine = (k: number) => !seat || seat.mine(k)
+	const myPrompt = !p || !('inv' in p) || mine(p.inv)
+	const [view, setView] = useState(() => (promptInv != null && mine(promptInv) ? promptInv : Math.max(0, g.invs.findIndex((i) => mine(i.idx)))))
 	useEffect(() => {
-		if (promptInv != null) setView(promptInv)
-	}, [promptInv])
+		if (promptInv != null && mine(promptInv)) setView(promptInv)
+	}, [promptInv, p?.kind])
+	const [stop, setStop] = useState(0)
+	useEffect(() => {
+		if (!stop) return
+		const t = window.setTimeout(() => setStop(0), 1800)
+		return () => window.clearTimeout(t)
+	}, [stop])
+	const act: Act = (it) => (seat && !mayAct(g, it, mine) ? setStop(Date.now()) : send(it))
 	const me = g.invs[view] ?? g.invs[0]
-	const myTurn = p?.kind === 'turn' && p.inv === me.idx
+	const myTurn = p?.kind === 'turn' && p.inv === me.idx && myPrompt
 	const [pop, setPop] = useState<Pop>(null)
 	const [menu, setMenu] = useState<null | 'menu' | 'log' | 'tools' | 'rules'>(null)
 	const [mull, setMull] = useState<number[]>([])
@@ -191,7 +203,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 		window.addEventListener('keydown', dismiss)
 		return () => window.removeEventListener('keydown', dismiss)
 	}, [menu, pop])
-	const cancellable = canCancel(g)
+	const cancellable = canCancel(g) && myPrompt
 	useEffect(() => {
 		if (menu || pop || !cancellable) return
 		const back = (event: KeyboardEvent) => {
@@ -210,7 +222,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 	const tapOpenTable = () => {
 		if (menu === 'log') return setMenu(null)
 		if (cancellable) return act({ t: 'cancel' })
-		if (p?.kind === 'pickHand' && p.optional) return act({ t: 'pickHand', uids: [] })
+		if (p?.kind === 'pickHand' && p.optional && myPrompt) return act({ t: 'pickHand', uids: [] })
 	}
 
 	const root = useRef<HTMLDivElement>(null)
@@ -218,8 +230,8 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 	useGameFx(g, root, fxLayer)
 
 	const committing = p?.kind === 'commit'
-	const pickingHand = p?.kind === 'pickHand' && p.inv === me.idx
-	const mulligan = p?.kind === 'mulligan' && p.inv === me.idx
+	const pickingHand = p?.kind === 'pickHand' && p.inv === me.idx && myPrompt
+	const mulligan = p?.kind === 'mulligan' && p.inv === me.idx && myPrompt
 
 	const tapHand = (uid: number, code: string) => {
 		if (mulligan) return setMull((m) => (m.includes(uid) ? m.filter((x) => x !== uid) : [...m, uid]))
@@ -227,7 +239,7 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 			const max = p.count
 			return setPicked((m) => (m.includes(uid) ? m.filter((x) => x !== uid) : m.length < max ? [...m, uid] : m))
 		}
-		if (committing) return act({ t: 'commit', uid })
+		if (committing && mine(me.idx)) return act({ t: 'commit', uid })
 		if (myTurn) {
 			const c = me.hand.find((x) => x.uid === uid)
 			if (c && playable(g, me, c).ok) return act({ t: 'play', uid })
@@ -263,19 +275,22 @@ export function Table({ game: g, act, undo, onHome, onNew, onBlood, onSurvey, on
 			<TopBar g={g} act={act} onMenu={() => { setPop(null); setMenu('menu') }} onLog={() => setMenu(menu === 'log' ? null : 'log')} myTurn={myTurn} onPursuit={() => (isPit(g) ? openZoom(PIT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.gear ? openZoom(GEAR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.light ? openZoom(LIGHT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.lair ? openZoom(LAIR.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.reef ? openZoom(REEF.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.deep ? openZoom(DEEP.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.job ? openZoom(JOB.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : g.river || g.horizon || g.money ? openZoom(g.money ? MONEY.scenario : g.river ? RIVER.scenario : PLANT.scenario, g.difficulty === 'hard' || g.difficulty === 'expert') : setPop({ kind: g.mael ? 'maelstrom' : g.traces ? 'abducted' : g.elina ? 'harper' : g.house ? 'predation' : 'pursuit' }))} />
 			<PhaseTrack phase={g.phase} round={g.round} />
 			<Map g={g} me={me} myTurn={myTurn} act={act} setPop={setPop} onOpen={tapOpenTable} />
-			<InvPanel g={g} me={me} setView={p?.kind === 'mulligan' || p?.kind === 'pickHand' ? () => {} : setView} setPop={setPop} />
+			<InvPanel g={g} me={me} setView={(p?.kind === 'mulligan' || p?.kind === 'pickHand') && myPrompt ? () => {} : setView} setPop={setPop} />
 			<ActionBar g={g} me={me} myTurn={myTurn} act={act} />
 			<PlayRow g={g} me={me} setPop={setPop} />
 			<Hand g={g} me={me} myTurn={myTurn} committing={committing} marked={mulligan ? mull : pickingHand ? picked : []} onTap={tapHand} />
-			<Piles g={g} me={me} committing={committing} act={act} />
-			{(p?.kind === 'commit' || p?.kind === 'result') && <TestPanel g={g} act={act} />}
-			{p && <PromptLayer g={g} act={act} mull={mull} picked={picked} me={me} />}
+			<Piles g={g} me={me} committing={committing && myPrompt} act={act} />
+			{(p?.kind === 'commit' || p?.kind === 'result') && <TestPanel g={g} act={act} mine={mine} />}
+			{p && myPrompt && <PromptLayer g={g} act={act} mull={mull} picked={picked} me={me} />}
+			{seat && !g.over && <SeatChip g={g} seat={seat} />}
+			{stop > 0 && <WaitNote key={stop} />}
 			{pop && <PopMenu g={g} me={me} pop={pop} act={act} close={() => setPop(null)} myTurn={myTurn} />}
 			{menu === 'log' && <LogPanel g={g} close={() => setMenu(null)} />}
 			{menu && menu !== 'log' && (
-				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} />
+				<MenuLayer g={g} me={me} which={menu} setWhich={setMenu} act={act} undo={undo} onHome={onHome} onNew={onNew} onFriend={onFriend} guest={seat?.guest} />
 			)}
-			{g.over && <EndScreen g={g} onBlood={onBlood} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} onEpilogue={onEpilogue} />}
+			{g.over && seat?.guest && <GuestEnd g={g} />}
+			{g.over && !seat?.guest && <EndScreen g={g} onBlood={onBlood} onUpgrade={onUpgrade} onHome={onHome} onNew={onNew} onSurvey={onSurvey} onEvening={onEvening} onDawn={onDawn} onHouse={onHouse} onSecond={onSecond} onFinal={onFinal} onHeath={onHeath} onFinalEvening={onFinalEvening} onElina={onElina} onDeep={onDeep} onReef={onReef} onGear={onGear} onLight={onLight} onLair={onLair} onTruths={onTruths} onOffer={onOffer} onEpilogue={onEpilogue} />}
 			<div ref={fxLayer} className="fx-layer" />
 		</div>
 	)
@@ -1597,7 +1612,7 @@ function Piles({ g, me, committing, act }: { g: Game; me: Investigator; committi
 }
 
 // ---------------------------------------------------------------- skill test
-function TestPanel({ g, act }: { g: Game; act: Act }) {
+function TestPanel({ g, act, mine }: { g: Game; act: Act; mine: (inv: number) => boolean }) {
 	const t = g.test!
 	const i = g.invs[t.inv]
 	const done = g.prompt?.kind === 'result'
@@ -1608,10 +1623,11 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 		return Object.values(ENC).find((c) => c.name === name)?.code ?? Object.values(PCARDS).find((c) => c.name === name)?.code
 	}, [t.label])
 	const total = done ? t.total! : testTotal(g)
-	const fast = abilityOptions(g, i, 'test')
+	const yours = mine(t.inv)
+	const fast = yours ? abilityOptions(g, i, 'test') : []
 	const icons = committedIcons(t)
 	// investigators whose own ability helps here: their card is the button
-	const heroes = heroTests(g).map((h) => (
+	const heroes = heroTests(g).filter((h) => mine(h.inv)).map((h) => (
 		<div key={`hero-${h.inv}`} style={{ width: 104, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
 			<CardView code={h.code} w={84} onClick={() => act({ t: 'hero', inv: h.inv })} />
 			<div style={{ fontSize: 12, lineHeight: 1.15 }}>{h.label}</div>
@@ -1657,7 +1673,7 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 									{t.token2 && <ChaosToken t={t.token2} size={t.seen && t.seen.length > 2 ? 44 : 64} />}
 									{(t.seen ?? []).slice(2).map((x, k) => <ChaosToken key={k} t={x} size={44} />)}
 								</div>
-							) : <Bag size={84} glow onClick={() => act({ t: 'reveal' })} />}
+							) : <Bag size={84} glow={yours} onClick={() => act({ t: 'reveal' })} />}
 							<div>
 								<div className="title" style={{ fontSize: 14, color: '#8b1e1e' }}>
 									DIFFICULTY
@@ -1680,13 +1696,17 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 									<span className={'stamp ' + (t.success ? 'win' : 'fail')}>{t.success ? 'SUCCESS' : 'FAILURE'}</span>
 								</div>
 								{heroes.length > 0 && <div style={heroRow}>{heroes}</div>}
-								<button className="btn glow" style={{ marginTop: 12, fontSize: 19, width: 170 }} onClick={() => act({ t: 'continue' })}>
-									Continue
-								</button>
+								{yours ? (
+									<button className="btn glow" style={{ marginTop: 12, fontSize: 19, width: 170 }} onClick={() => act({ t: 'continue' })}>
+										Continue
+									</button>
+								) : (
+									<div style={{ marginTop: 12, fontStyle: 'italic' }}>Waiting for your friend to continue…</div>
+								)}
 							</>
 						) : (
 							<>
-								<div style={{ fontSize: 15, marginTop: 6 }}>Tap cards to commit, then reveal a token. Other investigators here may each commit one card.</div>
+								<div style={{ fontSize: 15, marginTop: 6 }}>{yours ? 'Tap cards to commit, then reveal a token. Other investigators here may each commit one card.' : 'Your friend is taking this test. If you are at the same location you may commit one card to help.'}</div>
 								{t.autoFailOn && <div style={{ fontSize: 14, color: '#8b1e1e' }}>Revealing {t.autoFailOn.replace('_', ' ')} fails automatically.</div>}
 								{heroes.length > 0 && <div style={heroRow}>{heroes}</div>}
 								{fast.length > 0 && (
@@ -1704,6 +1724,7 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 										))}
 									</div>
 								)}
+								{yours ? (
 								<div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 10 }}>
 									<button className="btn glow" style={{ fontSize: 19, width: 200 }} onClick={() => act({ t: 'reveal' })}>
 										Reveal Token
@@ -1714,6 +1735,9 @@ function TestPanel({ g, act }: { g: Game; act: Act }) {
 										</button>
 									)}
 								</div>
+								) : (
+									<div style={{ marginTop: 10, fontStyle: 'italic' }}>Waiting for your friend to reveal a token…</div>
+								)}
 							</>
 						)}
 					</div>
@@ -2427,7 +2451,11 @@ function MenuLayer({
 	undo,
 	onHome,
 	onNew,
+	onFriend,
+	guest,
 }: {
+	onFriend?: () => void
+	guest?: boolean
 	g: Game
 	me: Investigator
 	which: 'menu' | 'tools' | 'rules'
@@ -2458,12 +2486,19 @@ function MenuLayer({
 							Scenario rules
 						</button>
 						<SoundMenuItem />
+						{onFriend && (
+							<button className="btn" onClick={() => (setWhich(null), onFriend())}>
+								Play with a friend
+							</button>
+						)}
 						<button className="btn" onClick={onHome}>
-							Save and quit to title
+							{guest ? "Leave your friend's game" : 'Save and quit to title'}
 						</button>
-						<button className="btn" onClick={() => confirm('Abandon this game and start a new one?') && onNew()}>
-							New game
-						</button>
+						{!guest && (
+							<button className="btn" onClick={() => confirm('Abandon this game and start a new one?') && onNew()}>
+								New game
+							</button>
+						)}
 					</div>
 				)}
 				{which === 'tools' && (
