@@ -150,8 +150,10 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     (asked when a copy is drawn), Prophecy of the End (`ENC['11016']`, shuffled into the encounter deck at the start; three copies of both even if the deck lists one), who draws first in the mythos phase. Scrying (both levels)
     works by itself for everyone: `heroLook` is the step for any card that looks at the encounter deck. Older saved games: a Prophecy drawn from her own deck moves to the encounter deck. Guesses: only "look at" sets her off,
     not "search" or "reveal"; Scrying (3) counts only its own three cards for the horror; the order is hers for encounter cards only, not for the Enemy deck of The Longest Night.
-  - Left, Gloria: her replacements Ruth Westmacott and Liber Omnium Finium; the other cards that look at the encounter deck (Alyssa Graham, Parallel Fates 08066 and 60415, First Watch, Scroll of Secrets) are by hand, and her
-    reaction to them too: give them `heroLook`.
+  - Done 2026-12-25 (12j, fourth part: cards that look at a deck; `LOOKERS`, `heroAlyssa`, `heroFates`, `heroFatesToken` in engine.ts): Alyssa Graham and Parallel Fates (08066 and 60415), for everyone; Gloria answers them.
+    `Look.next` names the step that follows the look. Doom on an asset now shows on the table. Guesses: when Gloria looked at 1 more, Alyssa may put either card on the bottom; Parallel Fates then counts the extra card as looked at too.
+  - Left, Gloria (next): First Watch, Scroll of Secrets (05116, 05188, 05189), by hand, and her reaction to them too: give them `heroLook` (it only knows the top of the deck; Scroll looks at the bottom). Then her
+    replacements Ruth Westmacott and Liber Omnium Finium.
   - Left, starter decks: `starterDeck` puts in 1 copy of signature cards that come in 2, 3 or 4 (Sefina, both Lolas, Tony, Lily, Carson, Vincent, Alessandra, Marion, George, Subject 5U-21, Stella); Gloria's are made up at the start of a game.
   - Left, 12j (the rest, one or two per chat): Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an

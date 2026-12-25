@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
 import { check, starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, totalDoom, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -1906,12 +1906,72 @@ test('Scrying: three cards of any deck, back in any order; Gloria answers a look
 	assert.deepEqual(pickOf(pickOf(mine, '2'), '2').invs[0].deck.slice(0, 3).map((c) => c.uid), [ids[2], ids[1], ids[0]])
 })
 
+test('Alyssa Graham: the top card of a deck, and 1 doom on her to put it on the bottom', () => {
+	const g = put(gloria([RATS, UNDERTOW, RATS]), '02232')
+	const uid = g.invs[0].play.find((c) => c.code === '02232')!.uid
+	const asked = apply(g, { t: 'ability', uid, ab: 0 })
+	const doom = (x: Game) => x.invs[0].play.find((c) => c.uid === uid)!.doom
+	// Gloria looks at 1 more, and leaves Undertow on top
+	let x = pickOf(pickOf(pickOf(pickOf(asked, 'enc'), 'yes'), '1'), 'top')
+	assert.deepEqual(opts(x).map((o) => o.code), [UNDERTOW, RATS])
+	const kept = pickOf(x, 'skip')
+	quiet(kept)
+	assert.deepEqual([kept.encDeck, doom(kept)], [[UNDERTOW, RATS, RATS], 0])
+	x = pickOf(x, '0')
+	quiet(x)
+	assert.deepEqual([x.encDeck, doom(x)], [[RATS, RATS, UNDERTOW], 1])
+	assert.equal(totalDoom(x), totalDoom(g) + 1)
+	const first = g.invs[0].deck[0].uid
+	assert.equal(pickOf(pickOf(asked, '0'), '0').invs[0].deck.at(-1)!.uid, first)
+	// the card is gone from the top: nothing left to ask when it was the only one
+	const alone = pickOf(pickOf(pickOf(pickOf(apply(edit(g, (y) => void (y.encDeck = [RATS])), { t: 'ability', uid, ab: 0 }), 'enc'), 'yes'), '0'), 'beneath')
+	quiet(alone)
+	assert.equal(doom(alone), 0)
+})
+
+test('Parallel Fates: six cards back in order or shuffled in, and a card for the deck\'s owner', () => {
+	const base = hand(edit(start('01501', ['01505']), (y) => void (y.encDeck = [RATS, UNDERTOW, RATS])), '08066')
+	const g = apply(base, { t: 'play', uid: base.invs[0].hand[0].uid })
+	assert.deepEqual(opts(g).map((o) => o.id), ['enc', '0', '1'])
+	let x = pickOf(pickOf(g, 'enc'), 'sort')
+	x = pickOf(pickOf(x, '1'), 'skip')
+	quiet(x)
+	assert.deepEqual(x.encDeck, [UNDERTOW, RATS, RATS])
+	const ids = (y: Game) => y.invs[1].deck.map((c) => c.uid)
+	x = pickOf(pickOf(g, '1'), 'shuffle')
+	assert.equal(x.prompt && 'inv' in x.prompt && x.prompt.inv, 1)
+	assert.deepEqual([...ids(x)].sort(), [...ids(g)].sort())
+	// back on top as they were: an asset is drawn, not a weakness
+	x = pickOf(pickOf(pickOf(g, '1'), 'sort'), 'skip')
+	const n = x.invs[1].hand.length
+	assert.equal(settle(pickOf(x, 'yes')).invs[1].hand.length, n + 1)
+	assert.equal(pickOf(x, 'skip').invs[1].hand.length, n)
+})
+
+test('Parallel Fates (60415): a symbol shuffles the four cards in, any other token puts them back', () => {
+	const play = (tok: string) => {
+		const g = hand(edit(start('01501'), (y) => void ((y.encDeck = [RATS, UNDERTOW, RATS, UNDERTOW, RATS]), (y.bag = [tok]))), '60415')
+		const x = apply(g, { t: 'play', uid: g.invs[0].hand[0].uid })
+		assert.equal(opts(x).length, 5)
+		return settle(pickOf(x, 'reveal'))
+	}
+	const plain = play('-1')
+	assert.equal(opts(plain).length, 4)
+	const back = pickOf(pickOf(plain, '1'), 'skip')
+	quiet(back)
+	assert.deepEqual(back.encDeck, [UNDERTOW, RATS, RATS, UNDERTOW, RATS])
+	const hit = play('skull')
+	quiet(hit)
+	assert.equal(hit.encDeck.length, 5)
+	assert.ok(play('bless').bag.length === 0)
+})
+
 test('a bot plays Gloria to the end, alone and with others', () => {
 	const inv = (c: string) => ({ code: c, deck: starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1) })
 	for (const scenario of ['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['11014'], ['01501', '11014', '01505']]) {
 			const r = rand(7)
-			let g = newGame({ investigators: team.map((c) => ({ ...inv(c), deck: c === '11014' ? [...inv(c).deck, '01561', '01690'] : inv(c).deck })), difficulty: 'standard', seed: 7, scenario })
+			let g = newGame({ investigators: team.map((c) => ({ ...inv(c), deck: c === '11014' ? [...inv(c).deck, '01561', '01690', '02232', '08066', '60415'] : inv(c).deck })), difficulty: 'standard', seed: 7, scenario })
 			let n = 0
 			while (!g.over && n++ < 6000) g = apply(g, botMove(g, r))
 			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
