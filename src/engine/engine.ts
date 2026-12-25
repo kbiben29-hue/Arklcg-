@@ -2765,6 +2765,12 @@ function heroStep(g: Game, s: Step) {
 			if (!s.n || isOut(i)) return
 			say(g, `${i.name} gains ${s.n} resource${s.n === 1 ? '' : 's'}.`)
 			return now(g, { k: 'gain', inv: i.idx, n: s.n })
+		case 'heroDuke': {
+			const duke = i.play.find((c) => c.code === '02014' && c.exhausted)
+			if (!duke) return
+			duke.exhausted = false
+			return say(g, `${i.name} readies Duke.`)
+		}
 		case 'heroMarie': {
 			const drawn = i.hand.filter((c) => !(s.had as number[]).includes(c.uid) && !PCARDS[c.code]?.subtype)
 			if (drawn.length) g.prompt = { kind: 'choose', inv: i.idx, title: 'Discard 1 of the cards you drew', options: heroCards(drawn), then: 'heroDiscard' }
@@ -3045,8 +3051,31 @@ function signExtra(g: Game, i: Investigator, seen: string[]): number {
 	const n = (tok: string) => seen.filter((x) => x === tok).length
 	if (i.code === HERO.zoeyDeck) return inBag(g, 'bless') - n('bless') - elderSign(i.code).n
 	if (i.code === HERO.rexDeck) return 2 * n('curse') - elderSign(i.code).n
-	if (i.code === HERO.bob) return i.play.filter((c) => isItem(c.code)).length - elderSign(i.code).n
-	return 0
+	const count = SIGN_COUNT[i.code]?.(g, i)
+	return count == null ? 0 : count - elderSign(i.code).n
+}
+/** Elder signs worth "+1 for each" of something (Norman: the cost of his top card). */
+const SIGN_COUNT: Record<string, (g: Game, i: Investigator) => number> = {
+	[HERO.roland]: (g, i) => loc(g, i.loc)?.clues ?? 0,
+	[HERO.agnes]: (_, i) => i.horror,
+	[HERO.mark]: (_, i) => i.damage,
+	[HERO.finn]: (g) => g.enemies.filter((e) => e.loc && e.exhausted).length,
+	[HERO.lucius]: (g, i) => foesBy(g, i).length,
+	[HERO.bob]: (_, i) => i.play.filter((c) => isItem(c.code)).length,
+	'98001': (_, i) => i.resources,
+	'08004': (_, i) => Math.max(0, PCARDS[i.deck[0]?.code]?.cost ?? 0),
+}
+const foesBy = (g: Game, i: Investigator) => g.enemies.filter((e) => i.loc && e.loc === i.loc)
+/** Elder signs that make the test succeed: Father Mateo, Wendy with her Amulet in play, Kymani beside an exhausted enemy, Daniela once attacked this round. */
+function signWins(g: Game, i: Investigator, draws: string[]) {
+	if (mateoSign(g, i, draws)) return true
+	if (!draws.includes('elder_sign')) return false
+	const wins =
+		(i.code === HERO.wendy && g.invs.some((x) => x.play.some((c) => nameOf(c.code) === "Wendy's Amulet"))) ||
+		(i.code === HERO.kymani && foesBy(g, i).some((e) => e.exhausted)) ||
+		(i.code === HERO.daniela && i.used.includes('attacked@round'))
+	if (wins) g.test!.tokenNote = `${g.test!.tokenNote ?? ''} You succeed automatically.`.trim()
+	return wins
 }
 /** What an elder sign does once the test is over (`first`: before its results). */
 function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
@@ -3061,8 +3090,41 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (i.code === HERO.mateoDeck) return [{ k: 'heroSealAsk', inv: i.idx }]
 	if (i.code === HERO.rexDeck && curses) return [{ k: 'draw', inv: i.idx, n: curses }]
 	if (i.code === HERO.jenny && t.success) return [{ k: 'heroGain', inv: i.idx, n: 3 }]
+	const plain = signPlain(i, !!t.success)
+	if (plain.length) return plain
 	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack' }[i.code as string]
 	if (ask) return [{ k: ask, inv: i.idx, optional: true }]
+	return []
+}
+/** Elder signs that only draw, gain, heal or ready something: nothing to choose. */
+function signPlain(i: Investigator, ok: boolean): Step[] {
+	const draw = (n: number): Step[] => (n ? [{ k: 'draw', inv: i.idx, n }] : [])
+	const gain = (n: number): Step[] => (n ? [{ k: 'heroGain', inv: i.idx, n }] : [])
+	const heal = (dmg: number, hor: number): Step[] => ((dmg && i.damage) || (hor && i.horror) ? [{ k: 'eff', inv: i.idx, eff: { k: 'heal', dmg, hor }, src: i.code }] : [])
+	const mine = (trait: string) => i.play.filter((c) => PCARDS[c.code]?.type === 'asset' && hasTrait(c.code, trait)).length
+	switch (i.code) {
+		case HERO.daisy:
+			return ok ? draw(mine('tome')) : []
+		case HERO.skids:
+			return ok ? gain(2) : []
+		case HERO.joe:
+			return ok ? [...draw(1), ...gain(1)] : []
+		case HERO.isabelle:
+			return ok ? heal(0, 1) : []
+		case HERO.marie:
+			return ok ? heal(1, 0) : []
+		case HERO.harvey:
+		case HERO.carson:
+			return draw(1)
+		case HERO.andre:
+			return gain(1)
+		case HERO.montereyDeck:
+			return gain(mine('charm') + mine('relic'))
+		case HERO.pete:
+			return [{ k: 'heroDuke', inv: i.idx }]
+		case '90017': // Agnes (the parallel card)
+			return heal(1, 0)
+	}
 	return []
 }
 /** Father Mateo (the bless deck): whom he can seal a bless token on. */
@@ -3945,6 +4007,7 @@ function attack(g: Game, uid: number, idx: number, exhaust: boolean, aoo = false
 	const dmg = enemyDmg(g, e) + (g.gear && e.code === GEAR.motorcar && !ride ? 2 : 0) + salt
 	say(g, `${nameOf(e.code)} attacks ${i.name}: ${dmg} damage, ${c.hor ?? 0} horror.`)
 	// (not an attack of opportunity you provoked)
+	if (i.code === HERO.daniela && !i.used.includes('attacked@round')) i.used.push('attacked@round')
 	if (!aoo) hero(g, i, 'attacked', { enemy: uid })
 	for (const x of g.invs) if (x.code === HERO.danielaNew && !isOut(x) && x.loc && x.loc === i.loc) hero(g, x, 'attackedNear', { enemy: uid })
 	if (salt) saltOff(g)
@@ -4669,10 +4732,10 @@ function revealToken(g: Game, forced: string[] = []) {
 	const sign = signExtra(g, i, draws)
 	if (sign) {
 		t.tokenValue += sign
-		t.tokenNote += ` (${sign > 0 ? '+' : ''}${sign} by the tokens)`
+		t.tokenNote += SIGN_COUNT[i.code] ? ` (now +${sign + elderSign(i.code).n})` : ` (${sign > 0 ? '+' : ''}${sign} by the tokens)`
 	}
-	// Father Mateo's elder sign: he automatically succeeds
-	if (mateoSign(g, i, draws)) autoWin = true
+	// Elder signs that succeed automatically
+	if (signWins(g, i, draws)) autoWin = true
 	// The Lair of Dagon, cultist: a curse token revealed during the same test means automatic failure
 	if (g.lair && t.seen.includes('cultist') && t.seen.includes('curse')) {
 		tv.auto = true
@@ -4730,6 +4793,8 @@ function testDone(g: Game) {
 	const i = g.invs[t.inv]
 	const steps: Step[] = signSteps(i, t, true)
 	if (t.success) {
+		// Zoey's elder sign: her attack deals +1 damage
+		if (i.code === HERO.zoey && t.kind === 'fight' && t.draws?.includes('elder_sign')) t.extraDamage++
 		const draws: Step[] = []
 		for (const c of t.committed) {
 			const b = skillBonus(c.code)
@@ -22351,7 +22416,7 @@ function cobReveal(g: Game, forced: string[] = []) {
 	if (blood && t.perBlood === 'damage') t.extraDamage += blood
 	if (blood && t.perBlood === 'clue') t.extraClues += blood
 	t.total = auto ? 0 : testTotal(g)
-	t.success = !auto && (mateoSign(g, i, seen) || t.total >= t.diff)
+	t.success = !auto && (signWins(g, i, seen) || t.total >= t.diff)
 	t.by = t.success ? Math.max(0, t.total - t.diff) : Math.max(1, t.diff - t.total)
 	say(g, `${i.name} tests ${SKILL_NAME[t.skill]} (${t.label}): ${seen.map((x) => x.replace('_', ' ')).join(', ')} → ${t.total} vs ${t.diff}: ${t.success ? 'success' : 'failure'}.`)
 	if (blood && (t.sealAll || !t.success)) t.after.push({ k: 'cobSeal', inv: i.idx, n: t.sealAll ? blood : 1 })

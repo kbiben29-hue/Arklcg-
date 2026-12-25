@@ -1481,3 +1481,71 @@ test('whole games with Kate', () => {
 	}
 	assert.ok(used > 0)
 })
+
+// ---- Elder signs that count, succeed by themselves, or only draw, gain and heal
+const signed = (g: Game, base = 9) => draw(g, base, ['elder_sign'])
+const value = (g: Game) => signed(g).test!.tokenValue
+
+test('elder signs worth +1 for each: Roland, Agnes, Mark, Finn, Lucius, Bob, Jenny, Norman', () => {
+	assert.equal(value(clues(start('01501'), 0)), 0)
+	assert.equal(value(clues(start('01501'), 3)), 3)
+	assert.match(signed(clues(start('01501'), 3)).test!.tokenNote!, /now \+3/)
+	assert.equal(value(edit(start('01504'), (x) => void (x.invs[0].horror = 2))), 2)
+	assert.equal(value(edit(start('03001'), (x) => void (x.invs[0].damage = 4))), 4)
+	const two = foe(foe(start('04003'), { exhausted: true }))
+	assert.equal(value(two), 1)
+	assert.equal(value(foe(foe(start('11004')))), 2)
+	assert.equal(value(start('11004')), 0)
+	assert.equal(value(edit(start('98001'), (x) => void (x.invs[0].resources = 7))), 7)
+	// (start() puts a 2-cost asset on top)
+	assert.equal(value(start('08004')), 2)
+	assert.equal(value(edit(start('08004'), (x) => void (x.invs[0].deck = []))), 0)
+	// a +1 for each can still fail
+	assert.equal(signed(clues(start('01501'), 1), 0).test!.success, false)
+})
+
+test('elder signs that succeed automatically: Wendy with her Amulet, Kymani, Daniela', () => {
+	const won = (g: Game) => signed(g, 0).test!.success
+	assert.ok(!won(start('01505')) && won(put(start('01505'), '01514')))
+	assert.ok(!won(foe(start('09008'))) && won(foe(start('09008'), { exhausted: true })))
+	const d = foe(start('08001'))
+	assert.ok(!won(d))
+	const hit = settle(step(d, { k: 'attack', enemy: last(d).uid, inv: 0 }))
+	assert.ok(hit.invs[0].used.includes('attacked@round'))
+	assert.ok(won(hit))
+	// other tokens are only tokens
+	assert.ok(!draw(put(start('01505'), '01514'), 0, ['0']).test!.success)
+})
+
+test('elder signs that draw, gain, heal or ready: after the test, and "if you succeed" only then', () => {
+	const after = (g: Game, base = 9) => {
+		const s = settle(signed(g, base))
+		quiet(s)
+		return { cards: s.invs[0].hand.length - g.invs[0].hand.length, res: s.invs[0].resources - g.invs[0].resources, dmg: s.invs[0].damage, hor: s.invs[0].horror, g: s }
+	}
+	const hurt = (code: string) => edit(start(code), (x) => void ((x.invs[0].damage = 2), (x.invs[0].horror = 2)))
+	assert.equal(after(start('01503')).res, 2)
+	assert.equal(after(start('01503'), 0).res, 0)
+	assert.equal(after(start('60351'), 0).res, 1)
+	assert.equal(after(start('09001'), 0).cards, 1)
+	const joe = after(start('12004'))
+	assert.ok(joe.cards >= 1 && joe.res === 1)
+	const tomes = put(put(start('01502'), '01531'), '01531')
+	assert.equal(after(tomes).cards, 2)
+	assert.equal(after(tomes, 0).cards, 0)
+	assert.deepEqual([after(hurt('12013')).hor, after(hurt('12013'), 0).hor], [1, 2])
+	assert.deepEqual([after(hurt('60451')).dmg, after(hurt('60451'), 0).dmg], [1, 2])
+	assert.equal(after(hurt('90017'), 0).dmg, 1)
+	const duke = edit(put(start('02005'), '02014'), (x) => x.invs[0].play.forEach((c) => (c.exhausted = true)))
+	assert.ok(after(duke).g.invs[0].play.filter((c) => c.code === '02014').every((c) => !c.exhausted))
+})
+
+test("Zoey's elder sign: +1 damage on a successful attack only", () => {
+	const g = foe(start('02001'))
+	const fight = (tok: string) => {
+		const t = edit(apply(g, { t: 'fight', enemy: last(g).uid } as never), (x) => void ((x.test!.base = 9), (x.bag = [tok]), (x.enemies.at(-1)!.damage = -9)))
+		const s = settle(apply(t, { t: 'reveal' }))
+		return s.enemies.find((e) => e.uid === last(g).uid)!.damage + 9
+	}
+	assert.equal(fight('elder_sign') - fight('0'), 1)
+})
