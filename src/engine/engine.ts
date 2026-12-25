@@ -238,7 +238,7 @@ export function enemyDmg(g: Game, e: Enemy) {
 }
 export function maxSan(g: Game, i: Investigator) {
 	// Innsmouth Look: -1 sanity
-	return i.san - i.threat.filter((t) => t.code === DREAMS || t.code === ELINA.look || t.code === COBC.blighted).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0) + tomesOf(i)
+	return i.san - i.threat.filter((t) => t.code === DREAMS || t.code === ELINA.look || t.code === COBC.blighted).length + (controls(g, i, HOLLOW.bertie) ? 1 : 0) + tomesOf(i) + (directive(g, i, DIRECTIVE.doubt) ? 3 : 0)
 }
 export function maxHp(g: Game, i: Investigator) {
 	return i.hp + (controls(g, i, HOLLOW.bertie) ? 1 : 0)
@@ -1448,9 +1448,11 @@ function spendAction(g: Game, i: Investigator, n = ACTION_COST, provoke = true) 
 
 export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean; why?: string; fast: boolean } {
 	const pc = PCARDS[c.code]
-	const fast = isFast(c.code)
+	const fast = isFast(c.code) || tapeFast(g, i, c.code)
 	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
 	if (offRole(i, c.code)) return { ok: false, why: `Not your role (${i.role})`, fast }
+	if (regulated(g, i, DIRECTIVE.tape) && timesOf(i, 'played') >= 2) return { ok: false, why: 'Red Tape: 2 cards this round', fast }
+	if (pc.type === 'event' && fightBarred(g, i) && eventEffects(c.code).effects.some((e) => e.k === 'fight')) return { ok: false, why: 'Due Diligence: 2 fights this round', fast }
 	// Dissonant Voices: you cannot play assets or events
 	if (i.threat.some((t) => t.code === NIGHT.voices)) return { ok: false, why: 'Dissonant Voices', fast }
 	if (costOf(g, i, c.code) - (aminaCan(i, c.code) ? 3 : 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
@@ -1475,6 +1477,7 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 }
 
 export function fightTargets(g: Game, i: Investigator) {
+	if (fightBarred(g, i)) return []
 	return g.enemies.filter((e) => e.loc === i.loc && (e.engaged != null || !isAloof(g, e)))
 }
 /** Card text with the other time of day's keywords left out ((Day) Aloof. (Night) Massive.). */
@@ -1528,7 +1531,7 @@ function turnDo(g: Game, i: Investigator, it: Intent): boolean | void {
 			return
 		}
 		case 'move': {
-			if (!needAction(1 + frozen(g, i)) || !connected(g, l.id).includes(it.loc)) return false
+			if (!needAction(1 + frozen(g, i)) || moveBarred(g, i) || !connected(g, l.id).includes(it.loc)) return false
 			// In Too Deep: barriers block the way
 			if (g.deep && !deepOpen(g, l.id, it.loc)) return false
 			// A Light in the Fog: captives can't move; the locked basement asks for the blue key
@@ -1621,7 +1624,15 @@ function turnDo(g: Game, i: Investigator, it: Intent): boolean | void {
 				}
 				return
 			}
-			payAndPlay(g, i, c)
+			if (tapeFast(g, i, c.code) && i.actions > 0) {
+				g.prompt = {
+					kind: 'choose', inv: i.idx, title: `Play ${nameOf(c.code)}: exhaust Red Tape to make it fast?`,
+					options: [{ id: 'fast', label: 'Exhaust Red Tape: no action', code: DIRECTIVE.tape }, { id: 'act', label: 'Play it as an action', code: c.code }],
+					then: 'heroTape', data: c.uid,
+				}
+				return
+			}
+			payAndPlay(g, i, c, 0, tapeFast(g, i, c.code))
 			return
 		}
 		case 'ability':
@@ -1771,13 +1782,15 @@ function turnDo(g: Game, i: Investigator, it: Intent): boolean | void {
 }
 
 /** Pay for a card with resources (and an action, unless it is fast) and play it. */
-function payAndPlay(g: Game, i: Investigator, c: PlayerCard, off = 0) {
+/** `tape`: Red Tape is exhausted, and the event gains fast. */
+function payAndPlay(g: Game, i: Investigator, c: PlayerCard, off = 0, tape = false) {
+	if (tape) directive(g, i, DIRECTIVE.tape)!.exhausted = true
 	i.resources -= Math.max(0, costOf(g, i, c.code) - off)
 	// Desiccation: as an additional cost to play a card, take 1 damage (each copy)
 	const desic = (g.house ?? g.night ?? g.heath)?.desiccation ?? 0
 	if (desic) later(g, { k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' })
 	const combat = PCARDS[c.code].type === 'event' && eventEffects(c.code).effects.some((e) => e.k === 'fight' || e.k === 'evade')
-	if (!isFast(c.code)) spendAction(g, i, 1, !combat)
+	if (!isFast(c.code) && !tape) spendAction(g, i, 1, !combat)
 	later(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true })
 }
 
@@ -1803,6 +1816,15 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 			return void later(g, { k: 'heroOwn', inv: i.idx })
 		}
 	}
+	if (c.code === DIRECTIVE.diligence) {
+		const n = duringTest ? diligence(g, i) : 0
+		if (!n) return false
+		;(c as InPlay).exhausted = true
+		g.test!.bonus += n
+		g.test!.bonusNotes.push(`Due Diligence +${n}`)
+		return say(g, `${i.name} exhausts Due Diligence: +${n}.`)
+	}
+	if (fightBarred(g, i) && ab.effects.some((e) => e.k === 'fight')) return false
 	if (i.code === HERO.lola && uid !== 'inv' && offRole(i, c.code)) return false
 	if (duringTest && ab.timing === 'action') return false
 	if (ab.timing === 'action' && !free && i.actions < Math.max(1, ab.actions)) return false
@@ -1860,7 +1882,7 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
-	george: '11017', tony: '06003', bob: '08016', kate: '10004', suzi: '89001',
+	george: '11017', tony: '06003', bob: '08016', kate: '10004', suzi: '89001', rolandFed: '90024',
 } as const
 /** George Barnaby: cards beneath him (and in his hand) at most. */
 const GEORGE_MAX = 5
@@ -1913,7 +1935,7 @@ const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, 
 /** ⚡ abilities the engine runs: in your turn, during your skill test, or both. */
 const HERO_FAST: Record<string, 'turn' | 'test' | 'both'> = {
 	[HERO.skids]: 'turn', [HERO.pete]: 'turn', [HERO.dexterOld]: 'turn', [HERO.kymani]: 'turn', [HERO.skidsOld]: 'turn', [HERO.charlie]: 'test', [HERO.winifred]: 'test',
-	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test', [HERO.jenny]: 'turn', [HERO.tomeDaisy]: 'turn', [HERO.lola]: 'both', [HERO.kate]: 'turn', [HERO.suzi]: 'turn',
+	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test', [HERO.jenny]: 'turn', [HERO.tomeDaisy]: 'turn', [HERO.lola]: 'both', [HERO.kate]: 'turn', [HERO.suzi]: 'turn', [HERO.rolandFed]: 'both',
 }
 /** Does this reaction on an investigator card come up by itself? (then it is not offered as a button) */
 const heroReacts = (code: string, timing: string) => timing === 'reaction' && !!HERO_WHEN[code]
@@ -2079,7 +2101,7 @@ const COLT = '06011'
 const QUARRY = '06012'
 const BOUNTY_ONLY = 'bountyOnly@round'
 /** These cards' reactions come up by themselves: no button for them. */
-const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON)
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === DIRECTIVE.tape || code === DIRECTIVE.truth)
 const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
 /** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
 function bountyWatch(g: Game) {
@@ -2108,6 +2130,58 @@ function bountyPaid(g: Game, i: Investigator, n: number, src?: string) {
 	i.resources += n
 	say(g, `${i.name} collects ${n} bount${n === 1 ? 'y' : 'ies'} as resources.`)
 	if (src === COLT) c.uses++
+}
+
+// ---- Roland Banks (The Fed): his Directives. The regulation on each binds him unless it is facedown or ignored this round.
+const DIRECTIVE = { diligence: '90025', tape: '90026', experts: '90027', truth: '90028', doubt: '90029' } as const
+const DIRECTIVES: string[] = Object.values(DIRECTIVE)
+const directive = (g: Game, i: Investigator, code: string) => i.play.find((c) => c.code === code && !blanked(g, c.uid))
+const ignoredKey = (c: InPlay) => `ignore${c.uid}@round`
+const regulated = (g: Game, i: Investigator, code: string) => {
+	const c = directive(g, i, code)
+	return !!c && !i.used.includes(ignoredKey(c))
+}
+/** What he did this round, counted only for somebody with Directives. */
+type Counted = 'fought' | 'played' | 'walked' | 'clued'
+const countOf = (what: Counted) => `${what}@round`
+const timesOf = (i: Investigator, what: Counted) => i.used.filter((u) => u === countOf(what)).length
+function count(i: Investigator, what: Counted) {
+	if (i.play.some((c) => DIRECTIVES.includes(c.code))) i.used.push(countOf(what))
+}
+const fightBarred = (g: Game, i: Investigator) => regulated(g, i, DIRECTIVE.diligence) && timesOf(i, 'fought') >= 2
+/** Leave No Doubt: no third move of his own this round (being moved by the scenario still happens, and counts). */
+export const moveBarred = (g: Game, i: Investigator) => regulated(g, i, DIRECTIVE.doubt) && timesOf(i, 'walked') >= 2
+/** Consult Experts: no damage or horror for his Allies. */
+export const maySoak = (g: Game, i: Investigator, code: string) => !(hasTrait(code, 'ally') && regulated(g, i, DIRECTIVE.experts))
+/** Red Tape: can this Insight or Tactic event be made fast? */
+function tapeFast(g: Game, i: Investigator, code: string) {
+	const c = directive(g, i, DIRECTIVE.tape)
+	return !!c && !c.exhausted && PCARDS[code]?.type === 'event' && !isFast(code) && (hasTrait(code, 'insight') || hasTrait(code, 'tactic'))
+}
+/** Due Diligence: what it would add to the test going on. */
+function diligence(g: Game, i: Investigator) {
+	const c = directive(g, i, DIRECTIVE.diligence)
+	const t = g.test
+	if (!c || c.exhausted || !t || t.inv !== i.idx || !(t.kind === 'investigate' || t.kind === 'evade' || t.parley)) return 0
+	return 2 * g.enemies.filter((e) => engagedWith(g, e, i)).length
+}
+/** He discovered a clue: Seek the Truth. */
+function sought(g: Game, i: Investigator) {
+	count(i, 'clued')
+	const c = directive(g, i, DIRECTIVE.truth)
+	if (c && !c.exhausted) now(g, { k: 'heroTruth', inv: i.idx })
+}
+/** How a Directive stands, for its window: facedown, ignored, or what is used up this round. */
+export function directiveNote(g: Game, i: Investigator, c: InPlay): string {
+	if (c.down) return 'facedown'
+	if (!DIRECTIVES.includes(c.code)) return ''
+	if (i.used.includes(ignoredKey(c))) return 'regulation ignored this round'
+	const of = (what: Counted, name: string) => `${name} this round: ${timesOf(i, what)} of 2`
+	if (c.code === DIRECTIVE.diligence) return of('fought', 'fights')
+	if (c.code === DIRECTIVE.tape) return of('played', 'cards played')
+	if (c.code === DIRECTIVE.doubt) return of('walked', 'moves')
+	if (c.code === DIRECTIVE.truth) return timesOf(i, 'clued') ? 'clue discovered this round' : 'no clue discovered this round'
+	return ''
 }
 
 // ---- Subject 5U-21: Ravenous, what she has devoured (`beneath` it, or `eaten`: set aside), Regurgitation, Reality Acid
@@ -2244,6 +2318,42 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		if (options.length) g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, ...(optional ? { optional } : {}) }
 	}
 	switch (s.k) {
+		case 'heroFlip': {
+			const c = i.play.find((x) => String(x.uid) === ch)
+			if (!c) return
+			i.used.push('heroFlip@game')
+			c.down = true
+			say(g, `${i.name} turns ${PCARDS[c.code].sub} facedown.`)
+			return void now(g, { k: 'checkDefeat' }, { k: 'heroAllies', inv: i.idx })
+		}
+		// one ally slot fewer: an Ally may have to go
+		case 'heroAllies': {
+			const allies = i.play.filter((x) => assetSlots(g, x.code).includes('ally'))
+			const gone = allies.find((x) => String(x.uid) === ch)
+			if (gone) return discardInPlay(g, i, gone)
+			if (allies.length <= slotLimit(i, 'ally')) return
+			return choose('Too many ally slots: discard an asset', heroCards(allies.filter((x) => !PCARDS[x.code]?.permanent)), 'heroAllies')
+		}
+		case 'heroIgnore': {
+			const c = i.play.find((x) => String(x.uid) === ch)
+			if (!c) return ch ? undefined : choose('Ignore the regulation of which Directive this round?', heroCards(i.play.filter((x) => DIRECTIVES.includes(x.code) && !blanked(g, x.uid)), (x) => PCARDS[x.code].sub ?? nameOf(x.code)), 'heroIgnore', true)
+			i.used.push(ignoredKey(c))
+			return say(g, `${i.name} ignores the regulation of ${PCARDS[c.code].sub} this round.`)
+		}
+		case 'heroTape': {
+			const c = i.hand.find((x) => x.uid === s.data)
+			if (c) payAndPlay(g, i, c, 0, ch === 'fast')
+			return
+		}
+		case 'heroTruth': {
+			const c = directive(g, i, DIRECTIVE.truth)
+			if (!c || c.exhausted || !i.loc || !g.enemies.some((e) => e.loc === i.loc)) return
+			if (!ch) return choose('Seek the Truth: draw 1 card?', [{ id: 'yes', label: 'Exhaust it: draw 1 card', code: c.code }], 'heroTruth', true)
+			if (ch !== 'yes') return
+			c.exhausted = true
+			say(g, `Seek the Truth: ${i.name} draws 1 card.`)
+			return void now(g, { k: 'draw', inv: i.idx, n: 1 })
+		}
 		case 'heroClue': {
 			const c = kateRoom(i).find((x) => String(x.uid) === ch)
 			if (!c) return
@@ -3224,7 +3334,7 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (i.code === HERO.jenny && t.success) return [{ k: 'heroGain', inv: i.idx, n: 3 }]
 	const plain = signPlain(i, !!t.success)
 	if (plain.length) return plain
-	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack', [HERO.suzi]: 'heroSpit' }[i.code as string]
+	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack', [HERO.suzi]: 'heroSpit', [HERO.rolandFed]: 'heroIgnore' }[i.code as string]
 	if (ask) return [{ k: ask, inv: i.idx, optional: true }]
 	return []
 }
@@ -3409,11 +3519,15 @@ function heroFastOk(g: Game, i: Investigator, during: 'turn' | 'test'): boolean 
 			return kateRoom(i).length > 0
 		case HERO.suzi:
 			return !!ravenousOf(i) && edible(g, i).length > 0
+		case HERO.rolandFed:
+			return !i.used.includes('heroFlip@game') && flippable(g, i, during).length > 0
 		case HERO.winifred:
 			return g.test?.inv === i.idx && new Set(g.test.committed.filter((c) => (c.owner ?? i.idx) === i.idx && !PCARDS[c.code]?.subtype).map((c) => nameOf(c.code))).size >= 2
 	}
 	return false
 }
+/** Roland's Directives still faceup. In a skill test not the one whose sanity keeps him standing. */
+const flippable = (g: Game, i: Investigator, during: 'turn' | 'test') => i.play.filter((c) => DIRECTIVES.includes(c.code) && !c.down && !(during === 'test' && c.code === DIRECTIVE.doubt && directive(g, i, c.code) && i.horror >= maxSan(g, i) - 3))
 function heroFast(g: Game, i: Investigator, during: 'turn' | 'test'): boolean | void {
 	if (!heroFastOk(g, i, during)) return false
 	g.prompt = null
@@ -3430,6 +3544,9 @@ function heroFast(g: Game, i: Investigator, during: 'turn' | 'test'): boolean | 
 			return choose('Gamble how many resources? (base 3, win twice as many)', [1, 2, 3].filter((n) => n <= i.resources).map((n) => ({ id: String(n), label: `Spend ${n}: win ${2 * n}`, code: i.code })), 'heroGamble', true)
 		case HERO.kate:
 			return choose('Move 1 clue from you to which asset?', heroCards(kateRoom(i)), 'heroClue', true)
+		case HERO.rolandFed:
+			if (during === 'test') now(g, { k: 'heroCommit', inv: i.idx })
+			return choose('Turn which Directive facedown? (once per game)', heroCards(flippable(g, i, during), (c) => PCARDS[c.code].sub ?? nameOf(c.code)), 'heroFlip', true)
 		case HERO.suzi:
 			return choose('Devour which card?', heroCards(edible(g, i), (c) => `Devour ${nameOf(c.code)}`), 'heroDevour', true)
 		case HERO.pete:
@@ -3764,6 +3881,7 @@ function moveTo(g: Game, i: Investigator, id: string, ignore = false) {
 	// A Light in the Fog: enemies cannot follow you into the Holding Cells
 	if (g.job || g.light) for (const e of g.enemies) if (e.engaged === i.idx && e.loc !== id) e.engaged = null
 	say(g, `${i.name} moves to ${to.revealed ? nameOf(to.code) : g.elina || g.deep || g.reef || g.traces || g.gear || g.job || g.light || g.lair || g.mael || g.cob ? ((card(to.code) as { backName?: string }).backName ?? nameOf(to.code)) : isRock(g) ? 'an unexplored cavern' : isHollow(g) ? 'the Western Woods' : 'a Tidal Tunnel'}.`)
+	if (from && from !== id) count(i, 'walked')
 	if (from !== id) hero(g, i, 'moved')
 	if (g.rock) rockMoved(g, i)
 	if (g.heath && from !== id) heathMoved(g, i)
@@ -4232,7 +4350,7 @@ function assignIntent(g: Game, p: Extract<Prompt, { kind: 'assign' }>, it: Inten
 	} else {
 		const c = i.play.find((x) => x.uid === it.target)
 		const pc = c && soakOf(c.code)
-		if (!c || !pc) return false
+		if (!c || !pc || !maySoak(g, i, c.code)) return false
 		if (it.kind === 'damage') {
 			if ((pc.hp ?? 0) <= c.damage) return false
 			c.damage++
@@ -4358,6 +4476,7 @@ function discover(g: Game, i: Investigator, n: number, investigating = false) {
 	i.clues += k
 	say(g, `${i.name} discovers ${k} clue${k > 1 ? 's' : ''} at ${nameOf(l.code)}.`)
 	hero(g, i, 'clue', { loc: l.id })
+	sought(g, i)
 	// The Old Mill: after you discover a clue here, (codex 12)
 	if (isVale(g) && l.code === VALE.mill && !g.vale!.codex.includes('12')) later(g, { k: 'valeCodex', inv: i.idx, n: 12 })
 	if (g.hollow) hollowDiscovered(g, i, l)
@@ -4417,7 +4536,7 @@ export function assetSlots(g: Game, code: string): string[] {
 	return slotsOf(code)
 }
 /** Charlie Kane: 2 additional ally slots (3 as an investigator). Marion Tavares: 1 fewer hand slot. */
-const slotLimit = (i: Investigator, slot: string) => (SLOT_LIMIT[slot] ?? 1) + (slot === 'ally' && i.play.some((x) => x.code === COBC.charlie) ? 2 : 0) + (slot === 'ally' && i.code === HERO.charlie ? 3 : 0) - (slot === 'hand' && i.code === HERO.marion ? 1 : 0)
+const slotLimit = (i: Investigator, slot: string) => (SLOT_LIMIT[slot] ?? 1) + (slot === 'ally' && i.play.some((x) => x.code === COBC.charlie) ? 2 : 0) + (slot === 'ally' && i.code === HERO.charlie ? 3 : 0) + (slot === 'ally' && i.play.some((x) => x.code === DIRECTIVE.experts && !x.down) ? 1 : 0) - (slot === 'hand' && i.code === HERO.marion ? 1 : 0)
 function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
 	const slots = (code: string) => assetSlots(g, code)
 	for (const slot of new Set(slots(played.code))) {
@@ -4454,6 +4573,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	const holder = g.invs[to ?? from]
 	if (!paid) i.resources -= pc.cost ?? 0
 	giver.hand = giver.hand.filter((x) => x !== c)
+	count(i, 'played')
 	if (improvised(i, c.code)) i.used = i.used.filter((u) => u !== IMPROV)
 	say(g, `${i.name} plays ${pc.name}${giver !== i ? ` from ${giver.name}'s hand` : ''}${holder !== i ? `, for ${holder.name}` : ''}.`)
 	if (pc.type === 'asset') {
@@ -4484,7 +4604,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 }
 
 /** Where a card's move can take you. */
-const cardMoves = (g: Game, i: Investigator) => connected(g, i.loc!).filter((id) => deepOpen(g, i.loc!, id) && lightOpen(g, i, id) && swims(g, i, id) && (!g.cob || (cobMoveCost(g, i, id) < 9 && leaveCost(g, i, id) <= i.actions)))
+const cardMoves = (g: Game, i: Investigator) => (moveBarred(g, i) ? [] : connected(g, i.loc!)).filter((id) => deepOpen(g, i.loc!, id) && lightOpen(g, i, id) && swims(g, i, id) && (!g.cob || (cobMoveCost(g, i, id) < 9 && leaveCost(g, i, id) <= i.actions)))
 /** The same, when the move is one choice among others: nowhere from a car or the vessel. */
 function moveOptions(g: Game, i: Investigator): Location[] {
 	if (!i.loc || (g.reef && aboard(g, i)) || (g.gear && (carOf(g, i) || i.actions < 2))) return []
@@ -4635,6 +4755,7 @@ function startTest(g: Game, s: Step) {
 	const i = g.invs[s.inv]
 	if (isOut(i)) return
 	for (const x of g.invs) x.used = x.used.filter((u) => !u.endsWith('@test'))
+	if (s.kind === 'fight') count(i, 'fought')
 	g.test = {
 		inv: s.inv,
 		skill: s.skill,
@@ -4688,6 +4809,8 @@ export function canCommit(g: Game, i: Investigator, c: PlayerCard): boolean {
 	const t = g.test
 	if (!t || isOut(i) || !iconsFor(c.code, t.skill) || offRole(i, c.code)) return false
 	if (c.code === MEND && i.idx !== t.inv) return false
+	// Seek the Truth: no cards while his location has clues, until he has discovered one this round
+	if ((loc(g, i.loc)?.clues ?? 0) > 0 && !timesOf(i, 'clued') && regulated(g, i, DIRECTIVE.truth)) return false
 	if (i.idx === t.inv) return true
 	return i.loc === g.invs[t.inv].loc && !t.committed.some((x) => x.owner === i.idx)
 }
@@ -5152,6 +5275,7 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 			const own = c.uid === 'inv' && ab.timing !== 'fast' ? heroOwn(g, i) : null
 			if (own != null && during === 'turn') return void out.push({ uid: 'inv', ab: idx, code: c.code, label: ab.text, ok: own && (ab.timing !== 'action' || i.actions > 0) })
 			if (cardReacts(c.code, ab.timing)) return
+			if (c.code === DIRECTIVE.diligence) return void (during === 'test' && out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok: diligence(g, i) > 0 }))
 			if (c.uid === 'inv') {
 				if (heroReacts(c.code, ab.timing) || HERO_TEST.includes(c.code)) return
 				if (ab.timing === 'fast' && HERO_FAST[c.code]) {
@@ -5165,6 +5289,7 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 			const limitKey = `${c.code}#${idx}@${ab.limit === 'phase' ? 'phase' : ab.limit === 'game' ? 'game' : 'round'}`
 			const ok =
 				!(ab.exhaust && c.exhausted) &&
+				!(fightBarred(g, i) && ab.effects.some((e) => e.k === 'fight')) &&
 				!(ab.spend && c.uses < ab.spend.n) &&
 				!(ab.resources && i.resources < ab.resources) &&
 				!(ab.limit && i.used.includes(limitKey)) &&
@@ -9194,7 +9319,7 @@ export function canInvestigate(g: Game, l: Location) {
 }
 /** Is Fungal Rot blanking this asset's text box? */
 export function blanked(g: Game, uid: number) {
-	return !!(g.house ?? g.night ?? g.heath)?.rot.some((r) => r.asset === uid)
+	return !!(g.house ?? g.night ?? g.heath)?.rot.some((r) => r.asset === uid) || g.invs.some((i) => i.play.some((c) => c.uid === uid && c.down))
 }
 
 function houseConnected(g: Game, l: Location): string[] {
@@ -22851,6 +22976,7 @@ function clueFrom(g: Game, i: Investigator, l: Location) {
 	l.clues--
 	i.clues++
 	say(g, `${i.name} discovers 1 clue at ${nameOf(l.code)}.`)
+	sought(g, i)
 	cobDiscovered(g, i, l)
 }
 const groupHas = (g: Game, l: Location) => active(g).filter((x) => x.loc === l.id).reduce((n, x) => n + x.clues, 0)
@@ -24759,6 +24885,7 @@ function moneyStep(g: Game, s: Step) {
 			l.clues -= k
 			i!.clues += k
 			say(g, `${i!.name} discovers ${k} clue${k > 1 ? 's' : ''} at ${nameOf(l.code)}.`)
+			sought(g, i!)
 			return cobDiscovered(g, i!, l)
 		}
 		case 'moneyTrip': {

@@ -3,7 +3,7 @@
 // title costs the difference (at least 1) and replaces the old copy, an Exceptional card costs double, and cards may leave
 // the deck for free as long as the deck stays legal.
 import { PCARDS, requirements, type PCard } from './data'
-import { check, pool } from './decks'
+import { check, isDirective, pool } from './decks'
 
 export interface Change {
 	/** the card that joined the deck (null: a card that only left) */
@@ -105,6 +105,8 @@ export function offers(inv: PCard, from: string[], to: string[], out: string | n
 	const fits = out ? !PCARDS[out]?.permanent : check(inv, to).count < size
 	const was = check(inv, to, {}, Infinity).errors.length
 	return pool(inv, {}, rewards)
+		// Directives are chosen when the deck is made
+		.filter((c) => !isDirective(inv, c.code))
 		.filter((c) => (out ? !c.permanent && fits : c.permanent || fits))
 		// the newest printing of a card stands for all of them; one already in the deck stands for itself
 		.sort((a, b) => Number(to.includes(b.code)) - Number(to.includes(a.code)) || Number(from.includes(b.code)) - Number(from.includes(a.code)))

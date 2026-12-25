@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
-import { starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxHand, maxSan, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
+import { check, starterDeck } from '../data/decks'
+import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -1670,4 +1670,129 @@ test('Subject 5U-21: whole games, and an older saved game plays on', () => {
 		assert.ok(g.over, `seed ${seed} ends`)
 	}
 	assert.ok(ate > 2)
+})
+
+// ---------------------------------------------------------------- Roland Banks (The Fed) and his Directives
+const [DILIGENCE, TAPE, EXPERTS, TRUTH, DOUBT] = ['90025', '90026', '90027', '90028', '90029']
+/** Him with only these Directives in play. */
+const fed = (...codes: string[]) => codes.reduce((g, c) => put(g, c), edit(start('90024'), (x) => void (x.invs[0].play = [])))
+const did = (g: Game, what: string, n: number) => edit(g, (x) => void x.invs[0].used.push(...Array(n).fill(`${what}@round`)))
+const card0 = (g: Game, code: string) => g.invs[0].play.find((c) => c.code === code)!
+const abIn = (g: Game, code: string, during: 'turn' | 'test') => abilityOptions(g, g.invs[0], during).find((a) => a.code === code)
+const TACTIC = cardOf((c) => c.type === 'event' && /Tactic|Insight/.test(c.traits ?? '') && !/Fast/.test(c.text ?? '') && c.cost === 1 && !c.subtype && !/Fight|Evade/.test(c.text ?? ''))
+
+test('Roland (90024): 3 different Directives make a legal deck; more, or the same one twice, do not', () => {
+	const inv = INVESTIGATORS.find((c) => c.code === '90024')!
+	const deck = starterDeck(inv, weaknessPool()[0], 1)
+	assert.deepEqual(check(inv, deck).errors, [])
+	assert.equal(check(inv, deck).limits.find((l) => l.label === 'Directives')!.used, 3)
+	// a deck saved before Directives counted stays legal
+	assert.ok(check(inv, deck.filter((c) => PCARDS[c].name !== 'Directive')).ok)
+	assert.ok(!check(inv, [...deck, DILIGENCE]).ok)
+	assert.ok(!check(inv, [...deck.filter((c) => c !== TAPE), DOUBT]).ok)
+	assert.equal(start('90024').invs[0].play.filter((c) => PCARDS[c.code].name === 'Directive').length, 3)
+})
+
+test('Roland (90024): ⚡ turns a Directive facedown, once per game', () => {
+	const g = fed(DOUBT, TAPE)
+	assert.equal(maxSan(g, g.invs[0]), g.invs[0].san + 3)
+	let x = use(g)
+	assert.deepEqual(opts(x).map((o) => o.code).filter(Boolean).sort(), [TAPE, DOUBT])
+	assert.ok(abIn(pickOf(x, 'skip'), '90024', 'turn')!.ok)
+	x = settle(pickOf(x, String(card0(x, DOUBT).uid)))
+	assert.ok(card0(x, DOUBT).down)
+	assert.equal(maxSan(x, x.invs[0]), x.invs[0].san)
+	assert.ok(!moveBarred(did(x, 'walked', 2), did(x, 'walked', 2).invs[0]))
+	assert.ok(!abIn(x, '90024', 'turn')!.ok)
+	// the 3 sanity were all he had left
+	const mad = edit(g, (y) => void (y.invs[0].horror = y.invs[0].san))
+	assert.ok(settle(pickOf(use(mad), String(card0(mad, DOUBT).uid))).invs[0].defeated)
+	// in a skill test it goes back to the test, and that one is not offered
+	const t = use(testing(mad))
+	assert.deepEqual(opts(t).map((o) => o.code).filter(Boolean), [TAPE])
+	assert.equal(pickOf(t, String(card0(t, TAPE).uid)).prompt?.kind, 'commit')
+})
+
+test('Consult Experts: one more ally slot, no damage for Allies; facedown an Ally has to go', () => {
+	const g = put(put(fed(EXPERTS), ALLY), ALLY)
+	assert.ok(!maySoak(g, g.invs[0], ALLY) && maySoak(g, g.invs[0], ASSET))
+	const x = pickOf(use(g), String(card0(g, EXPERTS).uid))
+	assert.deepEqual(opts(x).map((o) => o.code), [ALLY, ALLY])
+	const y = pickOf(x, opts(x)[0].id)
+	assert.equal(y.invs[0].play.filter((c) => c.code === ALLY).length, 1)
+	assert.ok(maySoak(y, y.invs[0], ALLY))
+	quiet(y)
+})
+
+test('Leave No Doubt and Due Diligence: two moves, two fights a round', () => {
+	const g = fed(DOUBT)
+	const to = (x: Game) => connected(x, x.invs[0].loc!)[0]
+	const one = settle(step(g, { k: 'moveTo', inv: 0, loc: to(g) } as never))
+	assert.equal(one.invs[0].used.filter((u) => u === 'walked@round').length, 1)
+	const two = did(g, 'walked', 2)
+	assert.equal(apply(two, { t: 'move', loc: to(two) }).invs[0].loc, two.invs[0].loc)
+	const h = foe(fed(DILIGENCE))
+	const f = apply(h, { t: 'fight', enemy: last(h).uid })
+	assert.equal(f.prompt?.kind, 'commit')
+	assert.equal(f.invs[0].used.filter((u) => u === 'fought@round').length, 1)
+	quiet(apply(did(h, 'fought', 2), { t: 'fight', enemy: last(h).uid }))
+	// anybody else is not counted at all
+	const r = foe(start('01501'))
+	assert.ok(!apply(r, { t: 'fight', enemy: last(r).uid }).invs[0].used.includes('fought@round'))
+})
+
+test('Due Diligence: +2 for each enemy engaged with him, not in a fight', () => {
+	const g = foe(foe(fed(DILIGENCE)))
+	const t = apply(g, { t: 'evade', enemy: last(g).uid })
+	const ab = abIn(t, DILIGENCE, 'test')!
+	assert.ok(ab.ok)
+	const x = apply(t, { t: 'ability', uid: ab.uid, ab: ab.ab })
+	assert.equal(testTotal(x) - testTotal(t), 4)
+	assert.ok(card0(x, DILIGENCE).exhausted && !abIn(x, DILIGENCE, 'test')!.ok)
+	assert.ok(!abIn(apply(g, { t: 'fight', enemy: last(g).uid }), DILIGENCE, 'test')!.ok)
+	assert.ok(!abIn(g, DILIGENCE, 'turn'))
+})
+
+test('Red Tape: an Insight or Tactic event fast, two cards a round', () => {
+	const g = hand(fed(TAPE), TACTIC, '01535')
+	const x = apply(g, { t: 'play', uid: g.invs[0].hand[0].uid })
+	assert.deepEqual(opts(x).map((o) => o.code), [TAPE, TACTIC])
+	const fast = pickOf(x, 'fast')
+	assert.equal(fast.invs[0].actions, g.invs[0].actions)
+	assert.ok(card0(fast, TAPE).exhausted)
+	const slow = pickOf(x, 'act')
+	assert.equal(slow.invs[0].actions, g.invs[0].actions - 1)
+	assert.ok(!card0(slow, TAPE).exhausted)
+	assert.equal(slow.invs[0].used.filter((u) => u === 'played@round').length, 1)
+	// no actions left: still playable, and fast at once
+	const none = edit(g, (y) => void (y.invs[0].actions = 0))
+	assert.ok(playable(none, none.invs[0], none.invs[0].hand[0]).ok && !playable(none, none.invs[0], none.invs[0].hand[1]).ok)
+	const full = did(g, 'played', 2)
+	assert.ok(!playable(full, full.invs[0], full.invs[0].hand[1]).ok)
+})
+
+test('Seek the Truth: no commits until he discovers a clue; a card when an enemy is near', () => {
+	const g = foe(hand(clues(fed(TRUTH), 3), ALLY))
+	const uid = g.invs[0].hand[0].uid
+	assert.equal(apply(testing(g), { t: 'commit', uid }).test!.committed.length, 0)
+	assert.equal(apply(testing(clues(g, 0)), { t: 'commit', uid }).test!.committed.length, 1)
+	const x = step(g, { k: 'eff', inv: 0, eff: { k: 'discover', n: 1 }, src: ASSET } as never)
+	assert.deepEqual(opts(x).map((o) => o.code).filter(Boolean), [TRUTH])
+	const y = settle(pickOf(x, 'yes'))
+	assert.equal(y.invs[0].hand.length, 2)
+	assert.ok(card0(y, TRUTH).exhausted)
+	assert.equal(apply(testing(y), { t: 'commit', uid }).test!.committed.length, 1)
+	const alone = edit(g, (z) => void (z.enemies = []))
+	quiet(step(alone, { k: 'eff', inv: 0, eff: { k: 'discover', n: 1 }, src: ASSET } as never))
+})
+
+test("Roland (90024)'s elder sign: a regulation ignored until the round ends", () => {
+	const g = did(fed(DOUBT, TAPE), 'walked', 2)
+	assert.ok(moveBarred(g, g.invs[0]))
+	let x = reveal(testing(g), ['elder_sign'], 9)
+	for (let n = 0; n < 9 && x.prompt?.kind !== 'choose'; n++) x = apply(x, { t: 'continue' })
+	assert.deepEqual(opts(x).map((o) => o.code).filter(Boolean).sort(), [TAPE, DOUBT])
+	x = pickOf(x, String(card0(x, DOUBT).uid))
+	assert.ok(!moveBarred(x, x.invs[0]))
+	assert.equal(maxSan(x, x.invs[0]), x.invs[0].san + 3)
 })

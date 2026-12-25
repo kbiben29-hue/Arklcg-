@@ -20,6 +20,8 @@ export interface InPlay extends PlayerCard {
 	clues: number
 	/** encounter treacheries in a threat area */
 	enc?: boolean
+	/** turned facedown: blank (Roland Banks' Directives); missing in games saved before December 24, 2026 */
+	down?: boolean
 }
 
 export interface Investigator {

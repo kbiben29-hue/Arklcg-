@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CLASSES, PCARDS, requirements, type PCard } from '../data/data'
-import { allowedBy, check, pool, starterDeck, type Deck } from '../data/decks'
+import { allowedBy, check, isDirective, pool, starterDeck, type Deck } from '../data/decks'
 import { weaknessPool } from '../engine/engine'
 import { deckById, loadDecks, loadHistory, loadRewards, pushHistory, saveDeck, uid, type Party } from '../store'
 import { Art, CardView, CROP, openZoom, usePress } from './Card'
@@ -123,7 +123,7 @@ export function Builder({
 		for (const c of cards) m.set(c, (m.get(c) ?? 0) + 1)
 		return m
 	}, [cards])
-	const byName = (c: PCard) => cards.filter((x) => PCARDS[x]?.name === c.name && (PCARDS[x]?.xp ?? 0) === (c.xp ?? 0)).length
+	const byName = (c: PCard) => isDirective(inv, c.code) ? (cards.filter((x) => isDirective(inv, x)).length >= 3 ? 9 : (counts.get(c.code) ?? 0)) : cards.filter((x) => PCARDS[x]?.name === c.name && (PCARDS[x]?.xp ?? 0) === (c.xp ?? 0)).length
 
 	const allPool = useMemo(() => pool(inv, {}, loadRewards(party.campaign)), [inv.code, party.campaign])
 	const shown = allPool

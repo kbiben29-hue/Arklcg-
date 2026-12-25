@@ -23,6 +23,9 @@ import {
 	fightTargets,
 	locAbilities,
 	maxSan,
+	maySoak,
+	moveBarred,
+	directiveNote,
 	parleyOptions,
 	residentsAt,
 	RESIDENT_KEY,
@@ -807,7 +810,7 @@ function Map({ g, me, myTurn, act, setPop, onOpen }: { g: Game; me: Investigator
 	const ch = gear ? Math.max(H * 1.3, Math.min(H * 1.6, area.h / rows)) : vertical ? Math.max(H * 1.15, Math.min(H * 1.4, area.h / rows)) : Math.min(H * 1.1, area.h / rows)
 	const ox = area.x + Math.max(0, area.w - cw * cols) / 2
 	const oy = area.y + Math.max(0, area.h - ch * rows) / 2
-	const near = new Set(myTurn ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && lightOpen(g, me, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.gear || (gearMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.cob || 1 + cobMoveCost(g, me, id) <= me.actions)) : [])
+	const near = new Set(myTurn && !moveBarred(g, me) ? connected(g, me.loc!).filter((id) => !(g.rock && rockCantMove(g, me, id)) && deepOpen(g, me.loc!, id) && lightOpen(g, me, id) && (!g.reef || (reefMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.gear || (gearMoveCost(g, me, id) ?? 99) <= me.actions) && (!g.cob || 1 + cobMoveCost(g, me, id) <= me.actions)) : [])
 	const at = (x: number, y: number) => ({ left: ox + (x - minX) * cw + (cw - W) / 2, top: oy + (y - minY) * ch + (ch - H) / 2 })
 	const pos = (l: Location) => at(...flat(l))
 	const pick = mapPick(g)
@@ -1501,8 +1504,9 @@ function PlayRow({ g, me, setPop }: { g: Game; me: Investigator; setPop: (p: Pop
 				<div key={c.uid} className={isRemains(c.code) ? 'remains-chip' : undefined} onClick={() => setPop({ kind: 'asset', uid: c.uid })} style={{ position: 'relative', cursor: 'pointer' }} title={isRemains(c.code) ? `Crystal Remains (${card(c.code).sub}): bring it to Crystal Grove or out of the heath at the Ruins` : card(c.code).name}>
 					<Art
 						code={c.code}
-						style={{ width: 66, height: 52, border: isRemains(c.code) ? '2px solid #bfe6ff' : '2px solid var(--gold-dim)', borderRadius: 4, filter: c.exhausted ? 'grayscale(1) brightness(.6)' : undefined, transform: c.exhausted ? 'rotate(8deg)' : undefined }}
+						style={{ width: 66, height: 52, border: isRemains(c.code) ? '2px solid #bfe6ff' : '2px solid var(--gold-dim)', borderRadius: 4, filter: c.exhausted ? 'grayscale(1) brightness(.6)' : undefined, transform: c.exhausted ? 'rotate(8deg)' : undefined, opacity: c.down ? 0.35 : 1 }}
 					/>
+					{c.down && <div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', padding: '0 3px', borderRadius: 2 }}>facedown</div>}
 					{(c.uses > 0 || c.damage > 0 || c.horror > 0 || c.clues > 0) && (
 						<div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', padding: '0 3px', borderRadius: 2 }}>
 							{c.uses > 0 && `${c.uses} ${c.useKind}`} {c.damage > 0 && `${c.damage}♥`} {c.horror > 0 && `${c.horror}☁`} {c.clues > 0 && <span style={{ color: '#8c8' }}>{c.clues > 1 && c.clues}◉</span>}
@@ -1986,7 +1990,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 		}
 		case 'assign': {
 			const i = g.invs[p.inv]
-			const sk = soakers(i)
+			const sk = soakers(i).filter((c) => maySoak(g, i, c.code))
 			return (
 				<div className="overlay fade-in">
 					<Parch title="Assign Damage and Horror" sub={p.source} w={900}>
@@ -2226,6 +2230,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{soakOf(c.code).hp != null && `${(soakOf(c.code).hp ?? 0) - c.damage} health · `}
 				{soakOf(c.code).san != null && `${(soakOf(c.code).san ?? 0) - c.horror} sanity · `}
 				{c.exhausted ? 'exhausted' : 'ready'}
+				{directiveNote(g, me, c) && ` · ${directiveNote(g, me, c)}`}
 			</div>
 		)
 		for (const ab of abilityOptions(g, me, 'turn').filter((a) => a.uid === c.uid))

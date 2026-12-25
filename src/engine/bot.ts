@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { bloodOn, isBeast, isHoward, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, committable, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { bloodOn, isBeast, isHoward, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, maySoak, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, committable, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -58,7 +58,7 @@ export function botMove(g: Game, r: () => number): Intent {
 		case 'assign': {
 			const i = g.invs[p.inv]
 			const kind = p.damage > 0 ? 'damage' : 'horror'
-			const soak = i.play.find((c) => (kind === 'damage' ? (PCARDS[c.code]?.hp ?? 0) > c.damage : (PCARDS[c.code]?.san ?? 0) > c.horror))
+			const soak = i.play.find((c) => maySoak(g, i, c.code) && (kind === 'damage' ? (PCARDS[c.code]?.hp ?? 0) > c.damage : (PCARDS[c.code]?.san ?? 0) > c.horror))
 			return { t: 'assign', target: soak && r() < 0.7 ? soak.uid : 'inv', kind }
 		}
 		case 'commit': {

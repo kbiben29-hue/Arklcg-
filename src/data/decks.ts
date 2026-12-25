@@ -95,6 +95,11 @@ export interface Check {
 	xp: number
 }
 
+/** Roland Banks (The Fed): 3 different Directives, chosen when the deck is made. They share one title. */
+export const DIRECTIVES = ['90025', '90026', '90027', '90028', '90029']
+const FED = '90024'
+export const isDirective = (inv: PCard, code: string) => inv.code === FED && DIRECTIVES.includes(code)
+
 export function check(inv: PCard, cards: string[], choices: Record<string, string> = {}, xpAvailable = 0): Check {
 	const req = requirements(inv)
 	const reqCodes = new Set(req.cards.flat())
@@ -114,6 +119,7 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 		if (reqCodes.has(code) || c.restrict) continue
 		// permanent cards don't count toward the deck's size
 		if (!c.permanent) count++
+		if (isDirective(inv, code)) continue
 		xp += (c.xp ?? 0) * (c.exceptional ? 2 : 1)
 		// copies are counted by title, whatever their level
 		perName.set(c.name, [...(perName.get(c.name) ?? []), c])
@@ -133,6 +139,12 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 		limits.push({ label: /class|guardian|seeker|rogue|mystic|survivor/i.test(label) ? 'Other Classes' : label, used, max: o.limit })
 		if (used > o.limit) errors.push(o.error ?? `Too many cards from option ${k + 1}.`)
 	})
+	if (inv.code === FED) {
+		const mine = cards.filter((c) => isDirective(inv, c))
+		limits.push({ label: 'Directives', used: mine.length, max: 3 })
+		if (mine.length > 3) errors.push(`Too many Directives (${mine.length}/3).`)
+		if (new Set(mine).size < mine.length) errors.push('Each Directive can be in the deck only once.')
+	}
 	const missing = req.cards.filter((alts) => !alts.some((a) => cards.includes(a)))
 	if (missing.length) errors.push(`Missing required cards: ${missing.map((m) => PCARDS[m[0]]?.name ?? m[0]).join(', ')}.`)
 	if (count !== req.size) errors.push(`A deck needs ${req.size} cards (has ${count}).`)
@@ -217,6 +229,7 @@ export function starterDeck(inv: PCard, weakness: string, seed = Date.now()): st
 		const code = alts.find((a) => PCARDS[a]) ?? alts[0]
 		out.push(code)
 	}
+	if (inv.code === FED) out.push('90026', '90028', '90029')
 	for (let k = 0; k < req.random; k++) out.push(weakness)
 	return out
 }
