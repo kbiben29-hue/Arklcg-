@@ -374,12 +374,12 @@ function setUp(s: Setup): Game {
 		}
 		// Lola (90087) begins in the Neutral role
 		if (p.code === HERO.lolaDeck) i.role = 'neutral'
-		const deck = p.deck.map((code) => ({ uid: g.uid++, code }))
+		const deck = [...p.deck, ...(p.code === HERO.gloria ? gloriaShort(p.deck, SENSITIVITY) : [])].map((code) => ({ uid: g.uid++, code }))
 		// permanent cards start in play
 		for (const pc of deck.filter((x) => PCARDS[x.code]?.permanent)) i.play.push(inPlay(g, pc, idx))
 		i.deck = shuffle(
-			// Vincent's On the Mend begins set aside
-			deck.filter((x) => !PCARDS[x.code]?.permanent && x.code !== MEND),
+			// Vincent's On the Mend begins set aside; Gloria's Prophecies go into the encounter deck (heroBegins)
+			deck.filter((x) => !PCARDS[x.code]?.permanent && x.code !== MEND && x.code !== PROPHECY),
 			rng(g),
 		)
 		g.invs.push(i)
@@ -773,7 +773,7 @@ function exec(g: Game, s: Step) {
 		case 'testDone':
 			return testDone(g)
 		case 'revealEnc':
-			return revealEncounter(g, g.invs[s.inv], s.code)
+			return revealEncounter(g, g.invs[s.inv], s.code, !!s.sure)
 		case 'surge':
 			if (i && !isOut(i)) drawEncounter(g, i)
 			return
@@ -873,7 +873,9 @@ function phase(g: Game, p: Game['phase']) {
 		// Traces to Nowhere: after doom is placed on agendas 2–4
 		if (g.traces) later(g, { k: 'tracesDoom' })
 		later(g, { k: 'checkDoom' })
-		for (const i of rotate(g)) later(g, { k: 'mythosDraw', inv: i.idx })
+		const seer = g.invs.find((i) => i.code === HERO.gloria && !isOut(i))
+		if (seer) later(g, { k: 'heroOrder', inv: seer.idx, data: rotate(g).map((i) => i.idx) })
+		else for (const i of rotate(g)) later(g, { k: 'mythosDraw', inv: i.idx })
 		// Hemlock House, agendas 2 and 3: when the mythos phase ends, make a predation test
 		if (g.house) later(g, { k: 'houseMythosEnds' })
 		// Wizard of the Order: 1 doom at the end of the mythos phase
@@ -1450,6 +1452,7 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 	const pc = PCARDS[c.code]
 	const fast = isFast(c.code) || tapeFast(g, i, c.code)
 	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
+	if (c.code === SENSITIVITY) return { ok: false, why: 'Offered when a card you have beneath you is drawn', fast }
 	if (offRole(i, c.code)) return { ok: false, why: `Not your role (${i.role})`, fast }
 	if (regulated(g, i, DIRECTIVE.tape) && timesOf(i, 'played') >= 2) return { ok: false, why: 'Red Tape: 2 cards this round', fast }
 	if (pc.type === 'event' && fightBarred(g, i) && eventEffects(c.code).effects.some((e) => e.k === 'fight')) return { ok: false, why: 'Due Diligence: 2 fights this round', fast }
@@ -1864,8 +1867,9 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	}
 	if (uid === 'inv' && i.code === HERO.carson) return void later(g, { k: 'heroCarson', inv: i.idx })
 	if (ab.discardSelf && uid !== 'inv') discardInPlay(g, i, ip)
-	for (const e of ab.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
-	if (!ab.effects.length || !ab.auto) later(g, { k: 'manual', inv: i.idx, code: c.code, text: ab.text })
+	if (SCRYING.includes(c.code)) later(g, { k: 'heroScry', inv: i.idx, data: c.code })
+	else for (const e of ab.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
+	if (!SCRYING.includes(c.code) && (!ab.effects.length || !ab.auto)) later(g, { k: 'manual', inv: i.idx, code: c.code, text: ab.text })
 	if (ip.useKind && ip.uses === 0 && /supply|supplies|charge|secret|ammo/.test(ip.useKind) && /discard .* if it has no/i.test(PCARDS[c.code]?.text ?? '')) discardInPlay(g, i, ip)
 }
 
@@ -1882,7 +1886,7 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
-	george: '11017', tony: '06003', bob: '08016', kate: '10004', suzi: '89001', rolandFed: '90024',
+	george: '11017', tony: '06003', bob: '08016', kate: '10004', suzi: '89001', rolandFed: '90024', gloria: '11014',
 } as const
 /** George Barnaby: cards beneath him (and in his hand) at most. */
 const GEORGE_MAX = 5
@@ -2311,7 +2315,146 @@ function setRole(g: Game, i: Investigator, role: string) {
 	say(g, `${i.name} is now in the ${key(role)} role.`)
 }
 
+// ---- Gloria Goldberg: looking at the encounter deck, and the cards beneath her
+const SENSITIVITY = '11015'
+const PROPHECY = '11016'
+const SCRYING = ['01561', '01690']
+const GLORIA_MAX = 3
+/** Her signature cards come in threes, and the starter deck lists one of each: the copies missing. */
+const gloriaShort = (deck: string[], code: string): string[] => {
+	const n = deck.filter((c) => c === code).length
+	return n ? Array(Math.max(0, 3 - n)).fill(code) : []
+}
+type Look = { n: number; sort?: boolean; at?: number }
+const fillEnc = (g: Game) => {
+	if (g.encDeck.length) return
+	g.encDeck = shuffle(g.encDiscard, rng(g))
+	g.encDiscard = []
+}
+/** Can Gloria answer this draw with Psychic Sensitivity? (Peril: only when she draws the card herself) */
+const senses = (x: Investigator, who: Investigator, code: string) =>
+	x.code === HERO.gloria && !isOut(x) && !!x.beneath?.some((c) => c.code === code) && x.hand.some((c) => c.code === SENSITIVITY) &&
+	!x.threat.some((t) => t.code === NIGHT.voices) && (x === who || !/\bPeril\./.test(card(code).text ?? ''))
+function sense(g: Game, i: Investigator, s: Step) {
+	const { who, code } = s.data as { who: number; code: string }
+	const ev = i.hand.find((c) => c.code === SENSITIVITY)
+	if (!s.choice && ev) {
+		g.undoAction = null
+		g.prompt = {
+			kind: 'choose', inv: i.idx, title: `${g.invs[who].name} draws ${nameOf(code)}, and a copy is beneath Gloria: cancel it?`,
+			options: [{ id: 'see', label: 'Drawn', code, disabled: true, look: true }, { id: 'yes', label: 'Cancel it, discard both, draw 1 card', code: SENSITIVITY }], then: 'heroSense', data: s.data, optional: true,
+		}
+		return
+	}
+	const under = i.beneath?.find((c) => c.code === code)
+	if (s.choice !== 'yes' || !ev || !under) return now(g, { k: 'revealEnc', inv: who, code, sure: true })
+	i.hand = i.hand.filter((c) => c !== ev)
+	i.discard.push(ev)
+	i.beneath = i.beneath!.filter((c) => c !== under)
+	g.encDiscard.push(code, code)
+	count(i, 'played')
+	say(g, `${i.name} plays ${nameOf(SENSITIVITY)}: ${nameOf(code)} is cancelled, and both copies are discarded.`)
+	now(g, { k: 'draw', inv: i.idx, n: 1 })
+}
+function gloriaStep(g: Game, i: Investigator, s: Step): unknown {
+	const ch = s.choice as string | undefined
+	const d = (s.data ?? { n: 1 }) as Look
+	const ask = (title: string, options: Option[], then: string, data: unknown, optional = false) => {
+		g.undoAction = null
+		if (options.length) g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, ...(optional ? { optional } : {}) }
+	}
+	const top = (n: number, ok: (code: string) => boolean): Option[] => g.encDeck.slice(0, n).map((code, k) => ({ id: String(k), label: nameOf(code), code, ...(ok(code) ? {} : { disabled: true, look: true }) }))
+	const back = (n: number) => (d.sort && n > 1 ? now(g, { k: 'heroSort', inv: i.idx, data: { n, at: 0 } }) : undefined)
+	switch (s.k) {
+		// look at the top cards of the encounter deck; Gloria may answer
+		case 'heroLook': {
+			fillEnc(g)
+			const n = Math.min(d.n, g.encDeck.length)
+			if (!n) return
+			say(g, `${i.name} looks at the top ${n === 1 ? 'card' : `${n} cards`} of the encounter deck.`)
+			if (i.code !== HERO.gloria) return back(n)
+			return ask(n === 1 ? 'The top card of the encounter deck. Look at 1 more and choose one of them?' : `The top ${n} cards of the encounter deck. Look at 1 more and choose one of them?`, [...top(n, () => false), { id: 'yes', label: 'Look at 1 more', code: i.code }], 'heroLooked', { ...d, n }, true)
+		}
+		case 'heroLooked': {
+			if (ch !== 'yes') return back(d.n)
+			const n = Math.min(d.n + 1, g.encDeck.length)
+			const at = g.encDeck.slice(0, n).indexOf(PROPHECY)
+			if (at >= 0) return now(g, { k: 'heroProphecy', inv: i.idx, data: { ...d, n, at } })
+			const free = (code: string) => !hasTrait(code, 'elite')
+			if (!g.encDeck.slice(0, n).some(free)) return ask('Only Elite cards: none can be chosen', top(n, () => false), 'heroSeen', { ...d, n }, true)
+			return ask('Choose a card', top(n, free), 'heroFate', { ...d, n })
+		}
+		case 'heroSeen':
+			return back(d.n)
+		case 'heroFate': {
+			const at = Number(ch)
+			const code = g.encDeck[at]
+			const o = (id: string, label: string): Option => ({ id, label, code })
+			return ask(`${nameOf(code)}: where to?`, [o('discard', 'Discard it'), o('top', 'On top of the deck'), ...((i.beneath?.length ?? 0) < GLORIA_MAX ? [o('beneath', 'Beneath Gloria')] : [])], 'heroFated', { ...d, at })
+		}
+		case 'heroFated': {
+			const [code] = g.encDeck.splice(d.at!, 1)
+			if (ch === 'top') g.encDeck.unshift(code)
+			else if (ch === 'beneath') (i.beneath ??= []).push({ uid: g.uid++, code })
+			else g.encDiscard.push(code)
+			say(g, ch === 'top' ? `${i.name} puts a card on top of the encounter deck.` : ch === 'beneath' ? `${i.name} places a card facedown beneath her.` : `${i.name} discards ${nameOf(code)}.`)
+			return back(ch === 'top' ? d.n : d.n - 1)
+		}
+		// Prophecy of the End among them: it goes beneath her, whatever has to make room
+		case 'heroProphecy': {
+			i.beneath ??= []
+			const out = i.beneath.find((c) => String(c.uid) === ch)
+			if (out) {
+				i.beneath = i.beneath.filter((c) => c !== out)
+				g.encDiscard.push(out.code)
+			}
+			if (i.beneath.length >= GLORIA_MAX) return ask(`${nameOf(PROPHECY)} must go beneath you: discard which card to make room?`, heroCards(i.beneath.filter((c) => c.code !== PROPHECY)), 'heroProphecy', d)
+			g.encDeck.splice(d.at!, 1)
+			i.beneath.push({ uid: g.uid++, code: PROPHECY })
+			const n = i.beneath.filter((c) => c.code === PROPHECY).length
+			notice(g, { kind: 'notice', style: 'card', title: nameOf(PROPHECY), code: PROPHECY, text: n < 3 ? `It is placed facedown beneath Gloria Goldberg (${n} of 3).` : 'The third copy beneath Gloria Goldberg: she is defeated and suffers 1 mental trauma.' })
+			back(d.n - 1)
+			if (n < 3) return
+			i.horror = Math.max(i.horror, maxSan(g, i))
+			return now(g, { k: 'checkDefeat' })
+		}
+		// Scrying: which deck?
+		case 'heroScry': {
+			const own = s.data as string
+			const decks = g.invs.filter((x) => !isOut(x) && x.deck.length)
+			if (!ch) {
+				return ask('Scrying: look at the top 3 cards of which deck?', [
+					...(g.encDeck.length || g.encDiscard.length ? [{ id: 'enc', label: 'The encounter deck', code: own }] : []),
+					...decks.map((x) => ({ id: String(x.idx), label: `${x.name}'s deck`, code: x.code })),
+				], 'heroScry', own)
+			}
+			const who = decks.find((x) => String(x.idx) === ch)
+			if (!who) fillEnc(g)
+			const three = who ? who.deck.slice(0, 3).map((c) => c.code) : g.encDeck.slice(0, 3)
+			const hurts = own === SCRYING[1] && three.some((c) => hasTrait(c, 'terror') || hasTrait(c, 'omen'))
+			if (who) say(g, `${i.name} looks at the top ${three.length} cards of ${who.name}'s deck.`)
+			return now(g,
+				who ? { k: 'heroSort', inv: i.idx, data: { who: who.idx, n: three.length, at: 0 } } : { k: 'heroLook', inv: i.idx, data: { n: 3, sort: true } },
+				...(hurts ? [{ k: 'damage', inv: i.idx, dmg: 0, hor: 1, src: 'Scrying' }] : []),
+			)
+		}
+		// put them back in any order: the top one first; Skip leaves the rest as they are
+		case 'heroSort': {
+			const { who, n, at } = s.data as { who?: number; n: number; at: number }
+			const pile: (string | PlayerCard)[] = who == null ? g.encDeck : g.invs[who].deck
+			const codeAt = (c: string | PlayerCard) => (typeof c === 'string' ? c : c.code)
+			if (ch === 'skip') return
+			let k = at
+			if (ch != null) pile.splice(k++, 0, ...pile.splice(Number(ch), 1))
+			if (k && k >= n - 1) return
+			return ask(k ? 'Which card comes next?' : 'Put them back in any order: which card goes on top?', pile.slice(k, n).map((c, x) => ({ id: String(k + x), label: nameOf(codeAt(c)), code: codeAt(c) })), 'heroSort', { who, n, at: k }, true)
+		}
+	}
+}
+const GLORIA_STEPS = ['heroLook', 'heroLooked', 'heroSeen', 'heroFate', 'heroFated', 'heroProphecy', 'heroScry', 'heroSort']
+
 function heroOwnStep(g: Game, i: Investigator, s: Step): void {
+	if (GLORIA_STEPS.includes(s.k) && !isOut(i)) return void gloriaStep(g, i, s)
 	if (isOut(i)) return
 	const ch = s.choice as string
 	const choose = (title: string, options: Option[], then: string, optional = false, data?: unknown) => {
@@ -3001,6 +3144,17 @@ function heroStep(g: Game, s: Step) {
 			return heroOwnStep(g, i, s)
 		case 'heroTry':
 			return heroTry(g, i, s)
+		// these go on even when Gloria is defeated in between
+		case 'heroOrder': {
+			const left = (s.data as number[]).filter((n) => !isOut(g.invs[n]))
+			const next = s.choice != null ? Number(s.choice) : -1
+			if (left.includes(next)) return now(g, { k: 'mythosDraw', inv: next }, { k: 'heroOrder', inv: i.idx, data: left.filter((n) => n !== next) })
+			if (isOut(i) || left.length < 2) return now(g, ...left.map((n) => ({ k: 'mythosDraw', inv: n })))
+			g.prompt = { kind: 'choose', inv: i.idx, title: 'Who draws the next encounter card?', options: left.map((n) => ({ id: String(n), label: g.invs[n].name, code: g.invs[n].code })), then: 'heroOrder', data: left }
+			return
+		}
+		case 'heroSense':
+			return sense(g, i, s)
 		case 'heroDo':
 			return heroDo(g, i, s)
 		case 'heroGain':
@@ -3280,6 +3434,8 @@ function tokensSpent(g: Game, seen: string[], keepBless = false) {
 /** Sister Mary begins with 2 bless tokens in the bag. */
 function heroBegins(g: Game): Game {
 	for (const i of g.invs) if (i.code === HERO.mary) addTokens(g, 'bless', 2)
+	const seen = g.invs.flatMap((i) => (i.code === HERO.gloria && i.start?.includes(PROPHECY) ? Array(3).fill(PROPHECY) : []))
+	if (seen.length && g.encDeck.length) g.encDeck = shuffle([...g.encDeck, ...seen], rng(g))
 	return g
 }
 /** A card done by hand that seals, cancels or ignores a token: Agatha's reaction waits for that. */
@@ -3334,7 +3490,7 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (i.code === HERO.jenny && t.success) return [{ k: 'heroGain', inv: i.idx, n: 3 }]
 	const plain = signPlain(i, !!t.success)
 	if (plain.length) return plain
-	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack', [HERO.suzi]: 'heroSpit', [HERO.rolandFed]: 'heroIgnore' }[i.code as string]
+	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack', [HERO.suzi]: 'heroSpit', [HERO.rolandFed]: 'heroIgnore', [HERO.gloria]: 'heroLook' }[i.code as string]
 	if (ask) return [{ k: ask, inv: i.idx, optional: true }]
 	return []
 }
@@ -4008,8 +4164,10 @@ function drawEncounter(g: Game, i: Investigator) {
 	now(g, { k: 'revealEnc', inv: i.idx, code })
 }
 
-function revealEncounter(g: Game, i: Investigator, code: string) {
+function revealEncounter(g: Game, i: Investigator, code: string, sure = false) {
 	const c = ENC[code]
+	const seer = sure ? undefined : g.invs.find((x) => senses(x, i, code))
+	if (seer) return now(g, { k: 'heroSense', inv: seer.idx, data: { who: i.idx, code } })
 	say(g, `${i.name} draws ${c.name}.`)
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
 	const l = loc(g, i.loc)
@@ -4017,6 +4175,10 @@ function revealEncounter(g: Game, i: Investigator, code: string) {
 		if (g.light) return lightSurge(g, i, code)
 		say(g, `${c.name} gains surge.`)
 		now(g, { k: 'surge', inv: i.idx })
+	}
+	if (code === PROPHECY) {
+		g.encDiscard.push(code)
+		return surge()
 	}
 	if (c.type === 'enemy' && isHollow(g)) return hollowEnemyDrawn(g, i, code)
 	if (c.type === 'enemy' && isHouse(g)) return houseEnemyDrawn(g, i, code)
@@ -4197,6 +4359,12 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 		i.discard.push({ uid, code })
 		say(g, `${agendaCard(g).name}: ${c.name} is cancelled and discarded.`)
 		return
+	}
+	// a game saved before the Prophecies went into the encounter deck
+	if (code === PROPHECY) {
+		g.encDeck = shuffle([...g.encDeck, code], rng(g))
+		say(g, `${c.name} is shuffled into the encounter deck.`)
+		return now(g, { k: 'draw', inv: i.idx, n: 1 })
 	}
 	notice(g, { kind: 'notice', style: 'card', title: c.name, code, text: c.text })
 	if (c.type === 'enemy') {
@@ -4403,6 +4571,7 @@ function checkDefeat(g: Game) {
 			for (const k of i.keys) (l.keys.push(k), l.hiddenKeys.push(k))
 		}
 		for (const c of i.play) kateDrops(g, i, c)
+		if (i.code === HERO.gloria) g.encDiscard.push(...(i.beneath ?? []).splice(0).map((c) => c.code))
 		i.clues = 0
 		i.keys = []
 		for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null

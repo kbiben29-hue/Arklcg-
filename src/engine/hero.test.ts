@@ -1796,3 +1796,124 @@ test("Roland (90024)'s elder sign: a regulation ignored until the round ends", (
 	assert.ok(!moveBarred(x, x.invs[0]))
 	assert.equal(maxSan(x, x.invs[0]), x.invs[0].san + 3)
 })
+
+const PROPHECY = '11016'
+const SENSITIVITY = '11015'
+const RATS = '01159'
+const UNDERTOW = Object.values(ENC).find((c) => c.name === 'Undertow')!.code
+const gloria = (deck: string[], ...under: string[]) =>
+	edit(start('11014'), (g) => {
+		g.encDeck = deck
+		if (under.length) g.invs[0].beneath = under.map((code) => ({ uid: g.uid++, code }))
+	})
+const below = (g: Game) => (g.invs[0].beneath ?? []).map((c) => c.code)
+const look = (g: Game, n = 1, sort = false) => step(g, { k: 'heroLook', inv: 0, data: { n, sort } })
+
+test('Gloria: her Prophecies start in the encounter deck, in every scenario that has one', () => {
+	const all: NonNullable<Parameters<typeof newGame>[0]['scenario']>[] = ['the_pit_of_despair', 'written_in_rock', 'the_twisted_hollow', 'hemlock_house', 'the_longest_night', 'the_silent_heath', 'the_vanishing_of_elina_harper', 'in_too_deep', 'devil_reef', 'horror_in_high_gear', 'a_light_in_the_fog', 'the_lair_of_dagon', 'into_the_maelstrom', 'traces_to_nowhere', 'one_last_job', 'river_of_blood', 'new_horizons', 'blood_money', 'fhv_prologue']
+	const inv = INVESTIGATORS.find((x) => x.code === '11014')!
+	for (const scenario of all) {
+		const g = newGame({ investigators: [{ code: '11014', deck: starterDeck(inv, weaknessPool()[0], 1) }], difficulty: 'standard', seed: 5, scenario })
+		assert.equal(g.encDeck.filter((c) => c === PROPHECY).length, scenario === 'fhv_prologue' ? 0 : 3, scenario)
+		assert.ok(![...g.invs[0].deck, ...g.invs[0].hand].some((c) => c.code === PROPHECY), scenario)
+		assert.equal([...g.invs[0].deck, ...g.invs[0].hand].filter((c) => c.code === SENSITIVITY).length, 3, scenario)
+	}
+})
+
+test("Gloria's elder sign: a look at the top card, 1 more, and one of them discarded, on top or beneath her", () => {
+	let g = reveal(testing(gloria([RATS, UNDERTOW, RATS])), ['elder_sign'], 9)
+	for (let n = 0; n < 9 && g.prompt?.kind !== 'choose'; n++) g = apply(g, { t: 'continue' })
+	assert.deepEqual(opts(g).map((o) => o.code), [RATS, '11014'])
+	assert.ok(!canCancel(g))
+	assert.deepEqual(settle(pickOf(g, 'skip')).encDeck, [RATS, UNDERTOW, RATS])
+	g = pickOf(g, 'yes')
+	assert.deepEqual(opts(g).map((o) => o.code), [RATS, UNDERTOW])
+	g = pickOf(g, '1')
+	assert.deepEqual(pickOf(g, 'top').encDeck, [UNDERTOW, RATS, RATS])
+	assert.equal(pickOf(g, 'discard').encDiscard.at(-1), UNDERTOW)
+	const kept = pickOf(g, 'beneath')
+	assert.deepEqual([kept.encDeck, below(kept)], [[RATS, RATS], [UNDERTOW]])
+	// three beneath her: no room for a fourth; an Elite enemy cannot be chosen
+	const full = pickOf(pickOf(look(gloria([RATS, UNDERTOW], RATS, RATS, RATS)), 'yes'), '0')
+	assert.deepEqual(opts(full).map((o) => o.id), ['discard', 'top'])
+	const elite = Object.values(ENC).find((c) => c.type === 'enemy' && /Elite/.test(c.traits ?? ''))!.code
+	assert.deepEqual(opts(pickOf(look(gloria([elite, RATS])), 'yes')).map((o) => !!o.disabled), [true, false])
+})
+
+test('Prophecy of the End: surges when drawn; looked at, it goes beneath her, and the third defeats her', () => {
+	const drawn = step(gloria([PROPHECY, RATS, RATS]), { k: 'mythosDraw', inv: 0 })
+	assert.equal(settle(drawn).encDeck.length, 1)
+	assert.ok(settle(drawn).encDiscard.includes(PROPHECY))
+	const one = settle(pickOf(look(gloria([RATS, PROPHECY, UNDERTOW])), 'yes'))
+	quiet(one)
+	assert.deepEqual([one.encDeck, below(one)], [[RATS, UNDERTOW], [PROPHECY]])
+	let g = pickOf(look(gloria([PROPHECY, RATS], PROPHECY, UNDERTOW, RATS)), 'yes')
+	assert.deepEqual(opts(g).map((o) => o.code), [UNDERTOW, RATS])
+	g = settle(pickOf(g, opts(g)[0].id))
+	assert.deepEqual(below(g), [PROPHECY, RATS, PROPHECY])
+	assert.ok(!g.invs[0].defeated)
+	const end = settle(pickOf(look(gloria([RATS, PROPHECY], PROPHECY, PROPHECY)), 'yes'))
+	assert.ok(end.invs[0].defeated)
+	assert.deepEqual([end.invs[0].mental, end.invs[0].physical], [1, 0])
+	// a game saved with one in her own deck: it moves over when she draws it
+	const old = settle(step(gloria([RATS]), { k: 'weakness', inv: 0, uid: 9999, code: PROPHECY }))
+	assert.deepEqual([...old.encDeck].sort(), [RATS, PROPHECY].sort())
+})
+
+test('Psychic Sensitivity: offered when a copy of a card beneath her is drawn', () => {
+	const g = hand(gloria([UNDERTOW, RATS], UNDERTOW), SENSITIVITY)
+	assert.ok(!playable(g, g.invs[0], g.invs[0].hand[0]).ok)
+	const ask = step(g, { k: 'mythosDraw', inv: 0 })
+	assert.deepEqual(opts(ask).map((o) => o.code), [UNDERTOW, SENSITIVITY])
+	const x = settle(pickOf(ask, 'yes'))
+	quiet(x)
+	assert.deepEqual([below(x), x.encDiscard.slice(-2), x.invs[0].hand.map((c) => c.code)], [[], [UNDERTOW, UNDERTOW], [ASSET]])
+	assert.equal(x.invs[0].threat.length, g.invs[0].threat.length)
+	const no = pickOf(ask, 'skip')
+	assert.equal(no.prompt?.kind, 'notice')
+	assert.deepEqual(below(no), [UNDERTOW])
+	// no copy beneath her: nothing asked
+	assert.equal(step(edit(g, (y) => void (y.encDeck = [RATS])), { k: 'mythosDraw', inv: 0 }).prompt?.kind, 'notice')
+})
+
+test('Gloria chooses who draws first in the mythos phase; everyone draws once', () => {
+	const g = edit(start('11014', ['01501', '01503']), (x) => void (x.encDeck = [PROPHECY, PROPHECY, PROPHECY, RATS, RATS, RATS]))
+	let x = step(edit(g, (y) => void (y.steps = [])), { k: 'heroOrder', inv: 0, data: [0, 1, 2] })
+	assert.deepEqual(opts(x).map((o) => o.code), ['11014', '01501', '01503'])
+	x = settle(pickOf(x, '2'))
+	assert.deepEqual(opts(x).map((o) => o.id), ['0', '1'])
+	// defeated in between: the others still draw
+	x = edit(x, (y) => void (y.invs[0].defeated = true))
+	const y = pickOf(x, '1')
+	assert.ok(y.log.some((l) => JSON.stringify(l).includes('Roland Banks draws')))
+})
+
+test('Scrying: three cards of any deck, back in any order; Gloria answers a look at the encounter deck', () => {
+	const g = put(gloria([RATS, UNDERTOW, RATS, UNDERTOW]), '01561', 0, 3)
+	const uid = g.invs[0].play.find((c) => c.code === '01561')!.uid
+	const deck = apply(g, { t: 'ability', uid, ab: 0 })
+	assert.deepEqual(opts(deck).map((o) => o.id), ['enc', '0'])
+	let x = pickOf(deck, 'enc')
+	assert.equal(opts(x).length, 4)
+	x = pickOf(pickOf(x, 'yes'), '3')
+	x = pickOf(x, 'beneath')
+	x = pickOf(x, '1')
+	x = pickOf(x, 'skip')
+	quiet(x)
+	assert.deepEqual([x.encDeck, below(x)], [[UNDERTOW, RATS, RATS], [UNDERTOW]])
+	const mine = pickOf(deck, '0')
+	const ids = g.invs[0].deck.slice(0, 3).map((c) => c.uid)
+	assert.deepEqual(pickOf(pickOf(mine, '2'), '2').invs[0].deck.slice(0, 3).map((c) => c.uid), [ids[2], ids[1], ids[0]])
+})
+
+test('a bot plays Gloria to the end, alone and with others', () => {
+	const inv = (c: string) => ({ code: c, deck: starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1) })
+	for (const scenario of ['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood'] as const)
+		for (const team of [['11014'], ['01501', '11014', '01505']]) {
+			const r = rand(7)
+			let g = newGame({ investigators: team.map((c) => ({ ...inv(c), deck: c === '11014' ? [...inv(c).deck, '01561', '01690'] : inv(c).deck })), difficulty: 'standard', seed: 7, scenario })
+			let n = 0
+			while (!g.over && n++ < 6000) g = apply(g, botMove(g, r))
+			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
+		}
+})

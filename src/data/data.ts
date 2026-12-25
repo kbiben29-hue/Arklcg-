@@ -143,6 +143,8 @@ export const PCARDS: Record<string, PCard> = Object.fromEntries(PLAYER.map((c) =
 // let any printing's code find the card
 for (const c of PLAYER) for (const a of c.alt ?? []) if (!PCARDS[a]) PCARDS[a] = c
 export const ENC: Record<string, ECard> = { ...T.cards, ...F.cards, ...TT.cards, ...TD.cards, ...CB.cards }
+// Gloria Goldberg's Prophecy of the End is shuffled into the encounter deck
+if (PCARDS['11016']) ENC['11016'] = { code: '11016', name: PCARDS['11016'].name, type: 'treachery', set: 'gloria_goldberg', qty: 3, traits: PCARDS['11016'].traits, text: PCARDS['11016'].text }
 // Blood Money's Foyer has two revealed sides: (Boring Party), and (Bloody Night) as a card of its own
 if (ENC['13076']) ENC['13076b'] = { ...ENC['13076'], code: '13076b', sub: 'Bloody Night', text: ENC['13076'].back, back: undefined, double: undefined }
 /** Hemlock Vale story assets the campaign adds to decks (The First Evening: Worry Rock, Helen Peters; the heirlooms;

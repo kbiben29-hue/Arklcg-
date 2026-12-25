@@ -63,7 +63,7 @@ export interface Investigator {
 	mulligan: boolean
 	/** doom on the investigator card (The Silent Heath: Dawn of the Final Day ended without a resolution) */
 	doom?: number
-	/** the events beneath Sefina Rousseau, the cards beneath George Barnaby or Subject 5U-21's Ravenous; missing in games saved before December 24, 2026 */
+	/** the events beneath Sefina Rousseau, the cards beneath George Barnaby, Gloria Goldberg (encounter cards) or Subject 5U-21's Ravenous; missing in games saved before December 24, 2026 */
 	beneath?: (PlayerCard & { owner?: number })[]
 	/** what Subject 5U-21 devoured with Uncontrolled Hunger faceup: set aside (the rest is `beneath` Ravenous) */
 	eaten?: (PlayerCard & { owner?: number })[]
@@ -120,6 +120,8 @@ export interface Option {
 	code?: string
 	sub?: string
 	disabled?: boolean
+	/** with `disabled`: only to be looked at, still shown as a card */
+	look?: boolean
 	/** show the card's other side (an unrevealed location) */
 	back?: boolean
 	/** chaos tokens shown as the choice itself */

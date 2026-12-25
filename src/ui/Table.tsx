@@ -1936,9 +1936,9 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 										<div>{o.tokens.map((x, k) => <ChaosToken key={k} t={x} size={56} />)}</div>
 										<div style={{ fontSize: 14, marginTop: 4 }}>{o.label}</div>
 									</div>
-								) : o.code && !o.disabled ? (
-									<div key={o.id} style={{ textAlign: 'center', width: 130 }}>
-										<CardView code={o.code} back={o.back} w={130} onClick={() => act({ t: 'choose', id: o.id })} />
+								) : o.code && (o.look || !o.disabled) ? (
+									<div key={o.id} style={{ textAlign: 'center', width: 130, opacity: o.disabled ? 0.75 : 1 }}>
+										<CardView code={o.code} back={o.back} w={130} onClick={o.disabled ? undefined : () => act({ t: 'choose', id: o.id })} />
 										<div style={{ fontSize: 14, marginTop: 4 }}>
 											{p.then === 'heroRoleDo' && <ClassIcon cls={o.id} size={22} style={{ verticalAlign: 'middle', marginRight: 5 }} />}
 											{o.label}

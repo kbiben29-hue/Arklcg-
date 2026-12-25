@@ -146,12 +146,19 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     deck illegal), his ⚡ (tap his portrait, in his turn or his skill test: `InPlay.down`), all five Directives with their regulations (counted in `used`), his elder sign. Tapping a Directive says how much of it is used up.
     A deck or saved game with fewer than 3 still works; Upgrade decks does not offer them. Guesses: being moved by the scenario or an enemy is never stopped but counts as a move, as does every move a card makes; an
     Ally cannot take damage or horror at all while Consult Experts binds him. By hand: the bonuses of his advanced .38 Special. Not offered: his ⚡ on another investigator's turn or test.
-  - Left, 12j (the rest, one or two per chat): Gloria (next), Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
+  - Done 2026-12-25 (12j, third part: Gloria Goldberg; `gloriaStep`, `sense`, `heroOrder` in engine.ts), 71 in all: her reaction, elder sign, cards beneath her (`Investigator.beneath`, encounter cards), Psychic Sensitivity
+    (asked when a copy is drawn), Prophecy of the End (`ENC['11016']`, shuffled into the encounter deck at the start; three copies of both even if the deck lists one), who draws first in the mythos phase. Scrying (both levels)
+    works by itself for everyone: `heroLook` is the step for any card that looks at the encounter deck. Older saved games: a Prophecy drawn from her own deck moves to the encounter deck. Guesses: only "look at" sets her off,
+    not "search" or "reveal"; Scrying (3) counts only its own three cards for the horror; the order is hers for encounter cards only, not for the Enemy deck of The Longest Night.
+  - Left, Gloria: her replacements Ruth Westmacott and Liber Omnium Finium; the other cards that look at the encounter deck (Alyssa Graham, Parallel Fates 08066 and 60415, First Watch, Scroll of Secrets) are by hand, and her
+    reaction to them too: give them `heroLook`.
+  - Left, starter decks: `starterDeck` puts in 1 copy of signature cards that come in 2, 3 or 4 (Sefina, both Lolas, Tony, Lily, Carson, Vincent, Alessandra, Marion, George, Subject 5U-21, Stella); Gloria's are made up at the start of a game.
+  - Left, 12j (the rest, one or two per chat): Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,
     Joe (05002), Preston, Diana, Rita, Marie (05006), Tommy (06001), Mandy, Luke, Patrice, Amanda, Silas, Norman's swap, Monterey (08007), Lily, Carson on another's test, Amina, Darrell, Charlie, Wilson,
-    Alessandra, Hank, Marion, Michael, Gloria, Nathaniel, Winifred, Stella, Miguel, "Skids" (90008), Pete (90046), Jim (90049). Several per chat.
+    Alessandra, Hank, Marion, Michael, Nathaniel, Winifred, Stella, Miguel, "Skids" (90008), Pete (90046), Jim (90049). Several per chat.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).
 
