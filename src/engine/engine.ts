@@ -1447,6 +1447,10 @@ export function playable(g: Game, i: Investigator, c: PlayerCard): { ok: boolean
 	if (i.threat.some((t) => t.code === NIGHT.voices)) return { ok: false, why: 'Dissonant Voices', fast }
 	if (costOf(g, i, c.code) - (aminaCan(i, c.code) ? 3 : 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
 	if (!fast && i.actions < 1 && !heroExtraPlays(g, i, c.code)) return { ok: false, why: 'No actions left', fast }
+	if (AETHERIC.includes(c.code)) {
+		if (fluxOf(i)?.code !== FLUX_ON) return { ok: false, why: 'Flux Stabilizer is inactive', fast }
+		if (!aetherAt(g, i, c.code).length) return { ok: false, why: 'No enemy to use it on', fast }
+	}
 	if (pc.type === 'asset') {
 		const slots = slotsOf(c.code)
 		const fixed = i.play.filter((x) => PCARDS[x.code]?.permanent).flatMap((x) => slotsOf(x.code))
@@ -1848,7 +1852,7 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
-	george: '11017', tony: '06003', bob: '08016',
+	george: '11017', tony: '06003', bob: '08016', kate: '10004',
 } as const
 /** George Barnaby: cards beneath him (and in his hand) at most. */
 const GEORGE_MAX = 5
@@ -1901,7 +1905,7 @@ const HERO_TEST: string[] = [HERO.wendy, HERO.mateo, HERO.silas, HERO.isabelle, 
 /** ⚡ abilities the engine runs: in your turn, during your skill test, or both. */
 const HERO_FAST: Record<string, 'turn' | 'test' | 'both'> = {
 	[HERO.skids]: 'turn', [HERO.pete]: 'turn', [HERO.dexterOld]: 'turn', [HERO.kymani]: 'turn', [HERO.skidsOld]: 'turn', [HERO.charlie]: 'test', [HERO.winifred]: 'test',
-	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test', [HERO.jenny]: 'turn', [HERO.tomeDaisy]: 'turn', [HERO.lola]: 'both',
+	[HERO.mateoDeck]: 'turn', [HERO.zoeyDeck]: 'test', [HERO.jenny]: 'turn', [HERO.tomeDaisy]: 'turn', [HERO.lola]: 'both', [HERO.kate]: 'turn',
 }
 /** Does this reaction on an investigator card come up by itself? (then it is not offered as a button) */
 const heroReacts = (code: string, timing: string) => timing === 'reaction' && !!HERO_WHEN[code]
@@ -2019,6 +2023,30 @@ function heroPlay(g: Game, i: Investigator, uid: number, off = 0) {
 	now(g, ...(desic ? [{ k: 'damage', inv: i.idx, dmg: desic, hor: 0, direct: false, src: 'Desiccation' }] : []), { k: 'playCard', inv: i.idx, uid, paid: true })
 }
 
+// ---- Kate Winthrop: clues on her Science and Tool assets, Flux Stabilizer and Aetheric Current
+const FLUX = '10005'
+const FLUX_ON = '10005b'
+const YUGGOTH = '10006'
+const AETHERIC = [YUGGOTH, '10007']
+/** One for each +2 waiting for her next skill test this phase. */
+const FLUX_BOOST = 'flux@phase'
+const fluxOf = (i: Investigator) => i.play.find((c) => c.code === FLUX || c.code === FLUX_ON)
+/** The Science and Tool assets she can put a clue on. */
+const kateRoom = (i: Investigator) => (i.clues > 0 ? i.play.filter((c) => !c.clues && PCARDS[c.code]?.type === 'asset' && (hasTrait(c.code, 'science') || hasTrait(c.code, 'tool'))) : [])
+const kateClues = (i: Investigator) => i.play.filter((c) => c.clues > 0)
+/** Forced: an asset with a clue on it leaves play, and its clue goes to her location. */
+function kateDrops(g: Game, i: Investigator, c: InPlay) {
+	const l = loc(g, i.loc)
+	if (i.code !== HERO.kate || !c.clues || !l) return
+	l.clues += c.clues
+	say(g, `The clue on ${nameOf(c.code)} falls at ${nameOf(l.code)}.`)
+	c.clues = 0
+}
+/** Whom an Aetheric Current can be used on: attacked (Yuggoth) or evaded (Yoth). */
+const aetherAt = (g: Game, i: Investigator, code: string) => (code === YUGGOTH ? fightTargets(g, i) : g.enemies.filter((e) => engagedWith(g, e, i)))
+/** Copies of Aetheric Current that Flux Stabilizer can find: set aside (nowhere else), or in the discard pile. */
+const aetherFree = (i: Investigator) => AETHERIC.filter((code) => i.discard.some((c) => c.code === code) || ![...i.deck, ...i.hand, ...(i.beneath ?? [])].some((c) => c.code === code))
+
 // ---- Bob Jenkins: Item assets from other hands, and Shrewd Dealings
 const SHREWD = '08017'
 const isItem = (code: string) => PCARDS[code]?.type === 'asset' && hasTrait(code, 'item')
@@ -2043,7 +2071,7 @@ const COLT = '06011'
 const QUARRY = '06012'
 const BOUNTY_ONLY = 'bountyOnly@round'
 /** These cards' reactions come up by themselves: no button for them. */
-const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD)
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON)
 const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
 /** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
 function bountyWatch(g: Game) {
@@ -2136,6 +2164,119 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		if (options.length) g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, ...(optional ? { optional } : {}) }
 	}
 	switch (s.k) {
+		case 'heroClue': {
+			const c = kateRoom(i).find((x) => String(x.uid) === ch)
+			if (!c) return
+			i.clues--
+			c.clues++
+			say(g, `${i.name} places 1 clue on ${nameOf(c.code)}.`)
+			if (c.code === FLUX) return void now(g, { k: 'heroFlux', inv: i.idx })
+			const flux = fluxOf(i)
+			if (flux?.code !== FLUX_ON || blanked(g, flux.uid)) return
+			i.used.push(FLUX_BOOST)
+			return say(g, `Flux Stabilizer: +2 skill value for ${i.name}'s next skill test this phase.`)
+		}
+		case 'heroFlux': {
+			const free = aetherFree(i)
+			if (free.length > 1 && !ch) return choose('Flux Stabilizer: shuffle which Aetheric Current into your deck?', free.map((code) => ({ id: code, label: `${nameOf(code)} (${PCARDS[code].sub})`, code })), 'heroFlux')
+			const code = ch ?? free[0]
+			if (code) {
+				const old = i.discard.find((c) => c.code === code)
+				i.discard = i.discard.filter((c) => c !== old)
+				i.deck = shuffle([...i.deck, old ?? { uid: g.uid++, code }], rng(g))
+				say(g, `${nameOf(code)} (${PCARDS[code].sub}) is shuffled into ${i.name}'s deck.`)
+			}
+			const flux = fluxOf(i)
+			if (flux) flux.code = FLUX_ON
+			return say(g, 'Flux Stabilizer is active.')
+		}
+		case 'heroClueBack':
+			return choose('Elder sign: move 1 clue back to you from which asset?', heroCards(kateClues(i)), 'heroClueTake', true)
+		case 'heroClueTake': {
+			const c = kateClues(i).find((x) => String(x.uid) === ch)
+			if (!c) return
+			c.clues--
+			i.clues++
+			return say(g, `${i.name} takes 1 clue back from ${nameOf(c.code)}.`)
+		}
+		case 'heroAether': {
+			const code = (s.code ?? s.data) as string
+			const at = aetherAt(g, i, code)
+			if (at.length > 1 && !ch) return choose(`${nameOf(code)}: choose an enemy`, at.map((e) => ({ id: String(e.uid), label: nameOf(e.code), code: e.code })), 'heroAether', false, code)
+			const e = ch ? enemy(g, Number(ch)) : at[0]
+			const n = kateClues(i).reduce((k, c) => k + c.clues, 0)
+			for (const c of i.play) c.clues = 0
+			i.clues += n
+			if (n) say(g, `${i.name} takes back ${n} clue${n === 1 ? '' : 's'} from their assets.`)
+			const after: Step = { k: 'heroAetherEnd', inv: i.idx }
+			if (!e) return void now(g, after)
+			const kind = code === YUGGOTH ? 'fight' : 'evade'
+			const plain: Skill = kind === 'fight' ? 'c' : 'a'
+			const skill: Skill = skillValue(g, i, 'i', kind) >= skillValue(g, i, plain, kind) ? 'i' : plain
+			const t = kind === 'fight' ? fightStep(g, i, e, 0, 0, skill, nameOf(code), code) : evadeStep(g, i, e, 0, skill)
+			t.onWin = [...t.onWin, { k: kind === 'fight' ? 'heroAetherPush' : 'heroAetherGone', inv: i.idx, enemy: e.uid }]
+			return void now(g, t, after)
+		}
+		case 'heroAetherEnd': {
+			const flux = fluxOf(i)
+			if (flux) flux.code = FLUX
+			say(g, 'Flux Stabilizer is inactive again.')
+			return void now(g, { k: 'draw', inv: i.idx, n: 1 })
+		}
+		case 'heroAetherPush': {
+			const e = enemy(g, s.enemy)
+			if (!e?.loc || e.site || isElite(e.code)) return
+			// (a place nothing connects to cannot be reached by an enemy either: the Holding Cells)
+			const spots = g.locs.filter((l) => l.id !== e.loc && connected(g, l.id).length).map((l) => l.id)
+			return choose(`Exhaust ${nameOf(e.code)} and move it to which location?`, locOpts(g, spots), 'heroAetherTo', true, e.uid)
+		}
+		case 'heroAetherTo': {
+			const e = enemy(g, s.data as number)
+			if (!e || ch === 'skip' || !loc(g, ch)) return
+			e.exhausted = true
+			// (exhausted, so it engages nobody where it lands; The Longest Night has traps and barriers there)
+			if (g.night) return moveEnemy(g, e, ch)
+			e.engaged = null
+			e.loc = ch
+			return say(g, `${nameOf(e.code)} is thrown to ${spotName(g, loc(g, ch)!)}, exhausted.`)
+		}
+		case 'heroAetherGone': {
+			const e = enemy(g, s.enemy)
+			if (!e || e.site || isElite(e.code)) return
+			heroDiscardEnemy(g, i, e)
+			// a weakness stays in its owner's discard pile
+			if (PCARDS[e.code]) return
+			for (const pile of [g.night?.enemyDiscard, g.encDiscard]) {
+				const at = pile?.lastIndexOf(e.code) ?? -1
+				if (at < 0) continue
+				pile!.splice(at, 1)
+				// (The Longest Night's enemies have a deck of their own)
+				if (pile === g.night?.enemyDiscard) g.night!.enemyDeck = shuffle([...g.night!.enemyDeck, e.code], rng(g))
+				else g.encDeck = shuffle([...g.encDeck, e.code], rng(g))
+				return say(g, `${nameOf(e.code)} is shuffled into the encounter deck.`)
+			}
+			return
+		}
+		case 'heroFailed': {
+			// Failed Experiment: 1 horror or 1 clue for each point
+			const n = s.n as number
+			const horror = (k: number) => now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: k, direct: false, src: 'Failed Experiment' })
+			if (n < 1) return
+			if (i.clues < 1 || !loc(g, i.loc)) return void horror(n)
+			return choose(`Failed Experiment: ${n} to go`, [
+				{ id: 'horror', label: 'Take 1 horror', code: i.code },
+				{ id: 'clue', label: 'Place 1 of your clues here', code: loc(g, i.loc)!.code },
+			], 'heroFailedDo', false, n)
+		}
+		case 'heroFailedBy':
+			return void now(g, { k: 'heroFailed', inv: i.idx, n: g.test?.by ?? 1 })
+		case 'heroFailedDo': {
+			now(g, { k: 'heroFailed', inv: i.idx, n: (s.data as number) - 1 })
+			if (ch === 'horror') return void now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: false, src: 'Failed Experiment' })
+			i.clues--
+			loc(g, i.loc)!.clues++
+			return say(g, `${i.name} places 1 clue at ${nameOf(loc(g, i.loc)!.code)}.`)
+		}
 		case 'heroDeal':
 			return choose('Play which Item from another hand?', bobItems(g, i).map(({ x, c, cost }) => ({ id: String(c.uid), label: `${x.name}: costs ${cost}`, code: c.code })), 'heroDealPay')
 		case 'heroDealPay': {
@@ -2920,7 +3061,7 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (i.code === HERO.mateoDeck) return [{ k: 'heroSealAsk', inv: i.idx }]
 	if (i.code === HERO.rexDeck && curses) return [{ k: 'draw', inv: i.idx, n: curses }]
 	if (i.code === HERO.jenny && t.success) return [{ k: 'heroGain', inv: i.idx, n: 3 }]
-	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole' }[i.code as string]
+	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack' }[i.code as string]
 	if (ask) return [{ k: ask, inv: i.idx, optional: true }]
 	return []
 }
@@ -3070,6 +3211,8 @@ function heroFastOk(g: Game, i: Investigator, during: 'turn' | 'test'): boolean 
 			return !i.used.includes('heroRead@game') && daisyReads(g, i, []).length > 0
 		case HERO.lola:
 			return !roleHeld(i)
+		case HERO.kate:
+			return kateRoom(i).length > 0
 		case HERO.winifred:
 			return g.test?.inv === i.idx && new Set(g.test.committed.filter((c) => (c.owner ?? i.idx) === i.idx && !PCARDS[c.code]?.subtype).map((c) => nameOf(c.code))).size >= 2
 	}
@@ -3089,6 +3232,8 @@ function heroFast(g: Game, i: Investigator, during: 'turn' | 'test'): boolean | 
 			return say(g, `${i.name} spends 2 resources for an additional action.`)
 		case HERO.skidsOld:
 			return choose('Gamble how many resources? (base 3, win twice as many)', [1, 2, 3].filter((n) => n <= i.resources).map((n) => ({ id: String(n), label: `Spend ${n}: win ${2 * n}`, code: i.code })), 'heroGamble', true)
+		case HERO.kate:
+			return choose('Move 1 clue from you to which asset?', heroCards(kateRoom(i)), 'heroClue', true)
 		case HERO.pete:
 			return choose('Ready which asset?', heroCards(i.play.filter((c) => c.exhausted)), 'heroPete')
 		case HERO.dexterOld:
@@ -3754,6 +3899,9 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 			i.discard.push({ uid, code })
 			now(g, { k: 'amnesia', inv: i.idx })
 			return
+		case 'Failed Experiment':
+			i.discard.push({ uid, code })
+			return now(g, testStep(g, i, 'w', 3 + kateClues(i).length, 'treachery', c.name, { onFail: [{ k: 'heroFailedBy', inv: i.idx }] }))
 		case 'Paranoia':
 			say(g, `${i.name} discards all ${i.resources} resources.`)
 			i.resources = 0
@@ -3932,6 +4080,7 @@ function checkDefeat(g: Game) {
 			l.clues += i.clues
 			for (const k of i.keys) (l.keys.push(k), l.hiddenKeys.push(k))
 		}
+		for (const c of i.play) kateDrops(g, i, c)
 		i.clues = 0
 		i.keys = []
 		for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
@@ -4040,6 +4189,7 @@ function discardFromHand(g: Game, i: Investigator, c: PlayerCard) {
 }
 function discardInPlay(g: Game, i: Investigator, c: InPlay) {
 	i.play = i.play.filter((x) => x.uid !== c.uid)
+	kateDrops(g, i, c)
 	// Daisy (90001): a Tome gone is 1 sanity less
 	if (i.code === HERO.tomeDaisy && hasTrait(c.code, 'tome')) later(g, { k: 'checkDefeat' })
 	// Diving Suit: when it leaves play, it is out of the game
@@ -4118,6 +4268,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	i.discard.push({ uid: c.uid, code: c.code })
 	if (i.role && c.code === IMPROVISATION) return later(g, { k: 'heroRole', inv: i.idx }, { k: 'heroImprov', inv: i.idx })
 	if (i.role && LEADING.includes(c.code)) return later(g, { k: 'heroLead', inv: i.idx, code: c.code })
+	if (AETHERIC.includes(c.code)) return later(g, { k: 'heroAether', inv: i.idx, code: c.code })
 	const ev = eventEffects(c.code)
 	for (const e of ev.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
 	if (!ev.effects.length) later(g, { k: 'manual', inv: i.idx, code: c.code, text: pc.text ?? '' })
@@ -4299,6 +4450,12 @@ function startTest(g: Game, s: Step) {
 		...(s.twice ? { twice: true } : {}),
 		...(s.perBlood ? { perBlood: s.perBlood } : {}),
 		...(s.sealAll ? { sealAll: true } : {}),
+	}	// Flux Stabilizer: +2 for each clue she placed since her last test this phase
+	const flux = i.used.filter((u) => u === FLUX_BOOST).length
+	if (flux) {
+		i.used = i.used.filter((u) => u !== FLUX_BOOST)
+		g.test.bonus += 2 * flux
+		g.test.bonusNotes = [...g.test.bonusNotes, `Flux Stabilizer +${2 * flux}`]
 	}
 	g.prompt = { kind: 'commit', inv: s.inv }
 }
@@ -4751,7 +4908,7 @@ function toolCard(g: Game, it: Extract<Intent, { t: 'toolCard' }>) {
 			if (it.what === 'discard') discardInPlay(g, i, c)
 			if (it.what === 'exhaust') c.exhausted = !c.exhausted
 			if (it.what === 'uses') c.uses = Math.max(0, c.uses + (it.delta ?? -1))
-			if (it.what === 'hand') (i.play = i.play.filter((x) => x !== c)), i.hand.push({ uid: c.uid, code: c.code })
+			if (it.what === 'hand') (i.play = i.play.filter((x) => x !== c)), kateDrops(g, i, c), i.hand.push({ uid: c.uid, code: c.code })
 			if (g.prompt?.kind === 'turn') g.prompt = null
 			return
 		}
@@ -14570,6 +14727,7 @@ function abductInPlay(g: Game, i: Investigator, uid: number) {
 	const c = i.play.find((x) => x.uid === uid)
 	if (!c) return
 	i.play = i.play.filter((x) => x !== c)
+	kateDrops(g, i, c)
 	if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
 	abduct(g, { code: c.code, owner: i.idx, uid: c.uid }, `${i.name}'s`)
 }
@@ -19742,6 +19900,7 @@ function capture(g: Game, i: Investigator) {
 	for (const e of g.enemies) if (e.engaged === i.idx) e.engaged = null
 	for (const c of i.play.filter((c) => slotsOf(c.code).includes('hand') && !PCARDS[c.code]?.permanent)) {
 		i.play = i.play.filter((x) => x !== c)
+		kateDrops(g, i, c)
 		i.hand.push({ uid: c.uid, code: c.code })
 	}
 	i.loc = cells.id

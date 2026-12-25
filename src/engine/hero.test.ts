@@ -1352,3 +1352,132 @@ test('whole games with Bob', () => {
 	}
 	assert.ok(deals > 0)
 })
+
+// ---- Kate Winthrop
+const FLASH = '01587'
+const kate = (clue = 3) => edit(put(put(hand(start('10004')), FLASH), '12034'), (x) => {
+	x.invs[0].clues = clue
+	x.invs[0].discard = []
+})
+const inPlayOf = (g: Game, code: string) => g.invs[0].play.find((c) => c.code === code)!
+const placeOn = (g: Game, code: string) => pickOf(use(g), String(inPlayOf(g, code).uid))
+/** Flux Stabilizer active, with a clue on it and the Yuggoth or Yoth current in hand. */
+const active = (code: string) => {
+	const g = pickOf(placeOn(kate(), '10005'), code)
+	return edit(g, (x) => {
+		const i = x.invs[0]
+		const c = i.deck.find((d) => d.code === code)!
+		i.deck = i.deck.filter((d) => d !== c)
+		i.hand.push(c)
+	})
+}
+
+test('Kate: a clue on a Science or Tool asset, one each; Flux Stabilizer turns active and finds an Aetheric Current', () => {
+	const g = kate()
+	assert.ok(inPlayOf(g, '10005'), 'Flux Stabilizer starts in play')
+	const p = use(g)
+	assert.deepEqual(opts(p).map((o) => o.code).sort(), ['01587', '10005', '12034'])
+	quiet(apply(p, { t: 'cancel' }))
+	const find = placeOn(g, '10005')
+	assert.deepEqual(opts(find).map((o) => o.code), ['10006', '10007'])
+	const on = pickOf(find, '10007')
+	quiet(on)
+	assert.ok(inPlayOf(on, '10005b').clues === 1 && on.invs[0].clues === 2 && on.invs[0].actions === 3)
+	assert.equal(on.invs[0].deck.filter((c) => c.code === '10007').length, 1)
+	assert.deepEqual(opts(use(on)).map((o) => o.code).sort(), ['01587', '12034'])
+	// no clues, or nowhere to put one
+	const can = (x: Game) => abilityOptions(x, x.invs[0], 'turn').some((a) => a.uid === 'inv' && a.ok)
+	assert.ok(can(on) && !can(kate(0)) && !can(edit(g, (x) => x.invs[0].play.forEach((c) => (c.clues = 1)))))
+	// nothing is offered by hand on the active side
+	assert.ok(!abilityOptions(on, on.invs[0], 'turn').some((a) => a.code === '10005b'))
+})
+
+test('Kate: active Flux Stabilizer gives +2 for the next test only, twice for two clues', () => {
+	const on = pickOf(placeOn(kate(), '10005'), '10006')
+	const bonus = (x: Game) => testing(x).test!.bonus
+	assert.equal(bonus(on), 0)
+	assert.equal(bonus(placeOn(on, FLASH)), 2)
+	const two = testing(placeOn(placeOn(on, FLASH), '12034'))
+	assert.equal(two.test!.bonus, 4)
+	assert.equal(bonus(settle(two)), 0)
+	// inactive: nothing
+	assert.equal(bonus(placeOn(kate(), FLASH)), 0)
+})
+
+test('Kate: an asset leaving play drops its clue; her elder sign takes one back', () => {
+	const g = placeOn(kate(), FLASH)
+	const here = (x: Game) => x.locs.find((l) => l.id === x.invs[0].loc)!.clues
+	const off = apply(g, { t: 'toolCard', uid: inPlayOf(g, FLASH).uid, what: 'discard' })
+	assert.equal(here(off), here(g) + 1)
+	const back = settle(reveal(testing(g), ['elder_sign'], 9))
+	assert.deepEqual(opts(back).map((o) => o.code), [FLASH])
+	const took = pickOf(back, opts(back)[0].id)
+	assert.ok(took.invs[0].clues === 3 && inPlayOf(took, FLASH).clues === 0)
+	const gone = settle(step(g, { k: 'damage', inv: 0, dmg: 6, hor: 0, direct: true, src: 'Test' }))
+	assert.ok(gone.invs[0].defeated && here(gone) === here(g) + 3)
+})
+
+test('Kate: Aetheric Current (Yuggoth) takes the clues back, attacks with intellect, pushes the enemy off, turns Flux Stabilizer off', () => {
+	const g = active('10006')
+	const c = (x: Game) => x.invs[0].hand.find((h) => h.code === '10006')!
+	assert.ok(!playable(g, g.invs[0], c(g)).ok, 'no enemy')
+	const f = bring(g, '01170', g.invs[0].loc!, { engaged: 0, damage: -5 })
+	assert.ok(playable(f, f.invs[0], c(f)).ok)
+	const inactive = edit(f, (x) => (inPlayOf(x, '10005b').code = '10005'))
+	assert.ok(!playable(inactive, inactive.invs[0], c(inactive)).ok)
+	const t = apply(f, { t: 'play', uid: c(f).uid })
+	assert.ok(t.test!.skill === 'i' && t.test!.kind === 'fight' && t.invs[0].clues === 3)
+	const p = settle(t)
+	assert.equal(p.prompt?.kind, 'choose')
+	const to = opts(p)[0].id
+	const done = settle(pickOf(p, to))
+	quiet(done)
+	const e = last(done)
+	assert.ok(e.loc === to && e.exhausted && e.engaged == null)
+	assert.ok(inPlayOf(done, '10005') && done.invs[0].hand.length === 1 && done.invs[0].discard.some((h) => h.code === '10006'))
+	// failed: no push, but a card and the flip all the same
+	const lost = settle(t, false)
+	assert.ok(inPlayOf(lost, '10005') && lost.invs[0].hand.length === 1)
+	// the copy in the discard pile can be found again
+	const again = placeOn(done, '10005')
+	const found = pickOf(again, '10006')
+	assert.ok(!found.invs[0].discard.some((h) => h.code === '10006') && found.invs[0].deck.filter((h) => h.code === '10006').length === 1)
+})
+
+test('Kate: Aetheric Current (Yoth) shuffles the evaded enemy into the encounter deck', () => {
+	const g = foe(active('10007'))
+	const n = g.encDeck.length
+	const t = apply(g, { t: 'play', uid: g.invs[0].hand.find((h) => h.code === '10007')!.uid })
+	assert.ok(t.test!.skill === 'i' && t.test!.kind === 'evade')
+	const done = settle(t)
+	quiet(done)
+	assert.ok(done.encDeck.length === n + 1 && !done.enemies.some((e) => e.uid === last(g).uid) && !done.encDiscard.includes('01170'))
+	assert.ok(inPlayOf(done, '10005'))
+})
+
+test('Kate: Failed Experiment, 1 horror or 1 clue for each point', () => {
+	const g = placeOn(kate(2), FLASH)
+	const w = settle(step(g, { k: 'weakness', inv: 0, uid: 9999, code: '10008' }), false)
+	assert.equal(w.prompt?.kind, 'choose')
+	const paid = settle(pickOf(w, 'clue'))
+	assert.ok(paid.invs[0].clues === 0 && paid.invs[0].horror === 1)
+	quiet(paid)
+})
+
+test('whole games with Kate', () => {
+	let used = 0
+	for (const [k, scenario] of (['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood', 'a_light_in_the_fog'] as Game['scenario'][]).entries()) {
+		const r = rand(k + 31)
+		// (both currents in hand from the start, so that they are played)
+		let g = edit(start2('10004', '01501', scenario, 80 + k), (x) => x.invs[0].hand.push(...['10006', '10007'].map((code) => ({ uid: x.uid++, code }))))
+		for (let m = 0; m < 8000 && !g.over; m++) {
+			const own = g.prompt?.kind === 'turn' ? abilityOptions(g, g.invs[g.prompt.inv], 'turn').find((a) => a.uid === 'inv' && a.ok) : undefined
+			const cur = g.prompt?.kind === 'turn' ? g.invs[g.prompt.inv].hand.find((c) => /^1000[67]$/.test(c.code) && playable(g, g.invs[(g.prompt as { inv: number }).inv], c).ok) : undefined
+			if (cur) used++
+			const x = apply(g, cur ? { t: 'play', uid: cur.uid } : own ? { t: 'ability', uid: 'inv', ab: own.ab } : botMove(g, r))
+			g = x === g && g.prompt?.kind === 'turn' ? apply(g, { t: 'endTurn' }) : x
+		}
+		assert.ok(g.over, `stuck in ${scenario} on ${JSON.stringify(g.prompt)?.slice(0, 300)}`)
+	}
+	assert.ok(used > 0)
+})
