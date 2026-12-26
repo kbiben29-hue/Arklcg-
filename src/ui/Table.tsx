@@ -1794,7 +1794,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 							? `Fight ${c.fight} · Health ${c.hp ?? '–'}${c.type === 'enemy_location' ? '+' : ''} · Evade ${c.evade} · ${c.dmg ?? 0} damage, ${c.hor ?? 0} horror${c.type === 'enemy_location' ? ` · Shroud ${c.shroud}` : ''}`
 							: ''
 				return (
-					<div className="overlay fade-in" onClick={() => act({ t: 'continue' })}>
+					<div className="overlay fade-in" data-back onClick={() => act({ t: 'continue' })}>
 						<div className="duo" style={{ display: 'flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
 							<div className={'v-reveal pop' + (c.type === 'enemy' || c.type === 'enemy_location' ? ' monster' : '')} style={{ width: 560, height: 400, borderRadius: 6, overflow: 'hidden', border: '2px solid #2a2117', boxShadow: '0 10px 40px #000', position: 'relative' }}>
 								<div key={p.code} className={'creep ' + c.type + (isBeast({ code: p.code! }) ? ' colossus brood' : p.code === LAIR.dagon || p.code === MAEL.dagon || p.code === MAEL.hydra ? ' colossus' : p.code === LAIR.awake || p.code === MAEL.dagonAwake || p.code === MAEL.hydraAwake ? ' colossus awake' : '') + (p.code === MAEL.hydra || p.code === MAEL.hydraAwake ? ' hydra' : '')} style={{ position: 'absolute', inset: 0 }}>
@@ -1831,7 +1831,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 			}
 			const story = p.story ? GUIDE[g.scenario].story[p.story]?.text : undefined
 			return (
-				<div className="overlay fade-in">
+				<div className="overlay fade-in" data-back>
 					<div className="duo" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
 						{p.code &&
 							(p.style === 'act' || p.style === 'agenda' ? (
@@ -1844,7 +1844,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 						<Parch title={p.title} sub={p.style === 'story' ? GUIDE[g.scenario].name : p.style === 'agenda' ? 'Agenda advances' : p.style === 'act' ? 'Act advances' : undefined} w={p.code ? 520 : 680}>
 							{story && <div className="story">{strip(story)}</div>}
 							{p.text && <div className="story" style={{ marginTop: story ? 12 : 0, fontWeight: story ? 600 : 400 }}>{strip(p.text)}</div>}
-							<button className="btn glow" style={{ marginTop: 14, fontSize: 20, width: 170 }} onClick={() => act({ t: 'continue' })}>
+							<button data-back-go className="btn glow" style={{ marginTop: 14, fontSize: 20, width: 170 }} onClick={() => act({ t: 'continue' })}>
 								Continue
 							</button>
 						</Parch>
@@ -1927,7 +1927,7 @@ function PromptLayer({ g, act, mull, picked, me }: { g: Game; act: Act; mull: nu
 			}
 			const back = canCancel(g) ? () => act({ t: 'cancel' }) : p.optional ? () => act({ t: 'choose', id: 'skip' }) : null
 			return (
-				<div className="overlay fade-in" onClick={(e) => e.target === e.currentTarget && back?.()}>
+				<div className="overlay fade-in" data-back={back ? '' : undefined} onClick={(e) => e.target === e.currentTarget && back?.()}>
 					<Parch title={g.invs[p.inv]?.name ?? 'Choose'} sub="Choose" w={p.options.some((o) => o.code) ? 860 : 600}>
 						<div style={{ fontSize: 19, marginBottom: 6 }}>{p.title}</div>
 						{p.text && <div style={{ fontSize: 15, marginBottom: 10 }}>{p.text}</div>}
@@ -2263,7 +2263,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 		const h = g.house
 		const sym: Record<string, string> = { cultist: 'cultist', tablet: 'tablet', elder_thing: 'elder_thing' }
 		return (
-			<div className="overlay" onClick={close}>
+			<div className="overlay" data-back onClick={close}>
 				<div className="frame pop" style={{ position: 'relative', padding: 18, width: 800, display: 'flex', gap: 16 }} onClick={(e) => e.stopPropagation()}>
 					<CardView code={h?.bagMade ? HOUSE.storyB : HOUSE.story} w={260} />
 					<div style={{ flex: 1 }}>
@@ -2328,7 +2328,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 	if (pop.kind === 'pursuit') {
 		const p = g.hollow?.pursuit ?? []
 		return (
-			<div className="overlay" onClick={close}>
+			<div className="overlay" data-back onClick={close}>
 				<div className="frame pop" style={{ position: 'relative', padding: 18, width: 760 }} onClick={(e) => e.stopPropagation()}>
 					<div className="title gold" style={{ fontSize: 22 }}>The pursuit area</div>
 					<div className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>
@@ -2385,7 +2385,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 			)
 	}
 	return (
-		<div className="overlay" onClick={close}>
+		<div className="overlay" data-back onClick={close}>
 			<div className="frame pop" style={{ position: 'relative', display: 'flex', gap: 16, padding: 18 }} onClick={(e) => e.stopPropagation()}>
 				<CardView code={code} back={back} w={220} onClick={useCard} />
 				<div style={{ width: 300, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2483,7 +2483,7 @@ function MenuLayer({
 	onNew: () => void
 }) {
 	return (
-		<div className="overlay" style={{ zIndex: 48 }} onClick={() => setWhich(null)}>
+		<div className="overlay" style={{ zIndex: 48 }} data-back onClick={() => setWhich(null)}>
 			<div className="frame pop" style={{ position: 'relative', width: which === 'menu' ? 340 : 640, padding: 22, maxHeight: 640, display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
 				{which === 'menu' && (
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -3723,7 +3723,7 @@ function HarperNotebook({ g, close }: { g: Game; close: () => void }) {
 		)
 	}
 	return (
-		<div className="overlay" onClick={close}>
+		<div className="overlay" data-back onClick={close}>
 			<div className="parch pop" style={{ width: 860, maxHeight: 640, display: 'flex', flexDirection: 'column' }} onClick={(ev) => ev.stopPropagation()}>
 				<div className="head">
 					<h2>Finding Agent Harper</h2>
@@ -4830,7 +4830,7 @@ function AbductedPile({ g, close }: { g: Game; close: () => void }) {
 	]
 	const mine = (who: number) => abductedAll(g).filter((a) => a.owner === who).length
 	return (
-		<div className="overlay" onClick={close}>
+		<div className="overlay" data-back onClick={close}>
 			<div className="frame pop" style={{ position: 'relative', padding: 18, width: 760 }} onClick={(e) => e.stopPropagation()}>
 				<div className="title gold" style={{ fontSize: 22 }}>Something abducts…</div>
 				<div className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>
@@ -5333,7 +5333,7 @@ function MaelWindow({ g, close }: { g: Game; close: () => void }) {
 					...f.done.map((v): [string, string] => [MAEL.city[v], 'Done']),
 				]
 	return (
-		<div className="overlay" onClick={close}>
+		<div className="overlay" data-back onClick={close}>
 			<div className="frame pop" style={{ position: 'relative', padding: 18, maxWidth: '94%' }} onClick={(e) => e.stopPropagation()}>
 				<div className="title gold" style={{ fontSize: 22 }}>Into the Maelstrom</div>
 				<div className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>Tap a card to read it.</div>

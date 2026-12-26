@@ -13,7 +13,7 @@ export function CampaignGuide({ campaign, onClose }: { campaign: 'tdc' | 'cob'; 
 	const [open, setOpen] = useState('')
 	const newcomers = [...new Set(INVESTIGATORS.filter((c) => campaign === 'tdc' && c.pack === 'tdcp').map((c) => c.name))]
 	return (
-		<div className="overlay" style={{ zIndex: 60 }} onClick={onClose}>
+		<div className="overlay" style={{ zIndex: 60 }} data-back onClick={onClose}>
 			<div className="parch pop" style={{ width: 760, maxHeight: 640, display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
 				<div className="head">
 					<span className="stars" style={{ left: 14 }}>
@@ -277,7 +277,7 @@ export function DrownedLog({ log, onClose }: { log: TdcLog; onClose: () => void 
 	)
 	const none = (t: string) => <div style={{ color: '#5c4a2c', fontStyle: 'italic' }}>{t}</div>
 	return (
-		<div className="overlay" style={{ zIndex: 60 }} onClick={onClose}>
+		<div className="overlay" style={{ zIndex: 60 }} data-back onClick={onClose}>
 			<div className="parch pop" style={{ width: 760, maxHeight: 640, display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
 				<div className="head">
 					<span className="stars" style={{ left: 14 }}>✶ ✶</span>

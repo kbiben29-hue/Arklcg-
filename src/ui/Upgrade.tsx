@@ -254,7 +254,7 @@ export function Upgrade({ onHome, onNext, book = TIC_BOOK }: { onHome: () => voi
 			</div>
 
 			{leaving && (
-				<div className="overlay" onClick={() => setLeaving(false)}>
+				<div className="overlay" data-back onClick={() => setLeaving(false)}>
 					<div className="frame pop" role="alertdialog" aria-modal="true" style={{ position: 'relative', width: 440, padding: 22 }} onClick={(e) => e.stopPropagation()}>
 						<div className="title gold" style={{ fontSize: 22 }}>
 							Leave without these changes?

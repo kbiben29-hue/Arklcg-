@@ -700,7 +700,7 @@ export default function App() {
 			{friendOpen && <FriendPanel friend={friend} game={game} party={party} onClose={() => setFriendOpen(false)} />}
 			<ZoomLayer />
 			{pendingDelete && (
-				<div className="overlay" style={{ zIndex: 100 }} onClick={() => setPendingDelete(null)}>
+				<div className="overlay" style={{ zIndex: 100 }} data-back onClick={() => setPendingDelete(null)}>
 					<div className="frame pop" role="alertdialog" aria-modal="true" aria-labelledby="delete-deck-title" style={{ position: 'relative', width: 430, padding: 22 }} onClick={(event) => event.stopPropagation()}>
 						<div className="title gold" id="delete-deck-title" style={{ fontSize: 22 }}>Delete “{pendingDelete.name}”?</div>
 						<p>This removes the deck from your saved decks.</p>

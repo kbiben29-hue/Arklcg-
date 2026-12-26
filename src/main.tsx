@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { Guest } from './ui/Guest'
 import { cleanCode } from './net/transport'
+import { installSwipeBack } from './ui/swipe'
 import './ui/styles.css'
 import './ui/vertical.css'
 
@@ -22,6 +23,8 @@ for (const type of ['focusout', 'orientationchange', 'pageshow']) window.addEven
 document.addEventListener('visibilitychange', settleSoon)
 window.addEventListener('scroll', settlePage)
 window.visualViewport?.addEventListener('resize', settlePage)
+
+installSwipeBack()
 
 /** Shows what went wrong instead of a blank page. */
 class Catch extends Component<{ children: ReactNode }, { err: Error | null }> {

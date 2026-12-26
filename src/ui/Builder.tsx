@@ -393,7 +393,7 @@ export function Builder({
 			</button>
 
 			{modal && (
-				<div className="overlay" onClick={() => setModal(null)}>
+				<div className="overlay" data-back onClick={() => setModal(null)}>
 					<div className="frame pop" style={{ position: 'relative', width: 620, maxHeight: 600, overflowY: 'auto', padding: '20px 24px' }} onClick={(e) => e.stopPropagation()}>
 						{modal === 'errors' && (
 							<>

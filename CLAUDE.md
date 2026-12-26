@@ -86,6 +86,8 @@ a new file and a line here); only what every scenario needs goes here.
   in the few `vertical ?` branches (Map, Hand, card sizes in windows, Intro, Builder page size); the `v-*` classes are its hooks. A change to
   one mode must not move anything in the other, and new screens or windows need a look in both. The vertical map is its
   own box (`.v-map`): it scrolls and follows you when places would get smaller than `V_MIN_TILE`.
+- Swipe right closes a window (`src/ui/swipe.ts`): every new `.overlay` that can be closed gets `data-back`, and its `onClick`
+  closes it (or a button inside has `data-back-go`). Windows that need a decision don't get it.
 - `.safe` is `position: absolute` and `main.tsx` (`settlePage`) puts the page back to the top after the iOS keyboard
   closes: a fixed root is drawn in place while its taps land shifted.
 - A `.parch` window directly in an `.overlay` must stop at the screen and scroll in its `.body` (vertical.css order).

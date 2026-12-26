@@ -151,7 +151,7 @@ export function BloodPrologue({ log, onHome, onNext, onUpgrade }: { log: CobLog;
 export function BloodLog({ log, onClose }: { log: CobLog; onClose: () => void }) {
 	const head = (t: string) => <b className="title" style={{ display: 'block', fontSize: 18, margin: '14px 0 4px', borderBottom: '1px solid #0002' }}>{t}</b>
 	return (
-		<div className="overlay" style={{ zIndex: 60 }} onClick={onClose}>
+		<div className="overlay" style={{ zIndex: 60 }} data-back onClick={onClose}>
 			<div className="parch pop" style={{ width: 720, maxHeight: 640, display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
 				<div className="head">
 					<span className="stars" style={{ left: 14 }}>✶ ✶</span>

@@ -72,7 +72,7 @@ export function FriendPanel({ friend, game, party, onClose }: { friend: Friend; 
 	const here = friend.status === 'connected'
 	const brought = party.members.filter((m) => m.friend)
 	return (
-		<div className="overlay" style={{ zIndex: 60 }} onClick={onClose}>
+		<div className="overlay" style={{ zIndex: 60 }} data-back onClick={onClose}>
 			<div className="frame pop friend-panel" role="dialog" aria-label="Play with a friend" onClick={(e) => e.stopPropagation()}>
 				<div className="title gold" style={{ fontSize: 26 }}>
 					Play with a friend

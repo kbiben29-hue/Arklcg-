@@ -170,7 +170,7 @@ export function ManualTable({ scenario, table, log, onSave, onGuide, onHome, onF
 				</div>
 			</footer>
 
-			{menu && <div className="overlay manual-overlay" onClick={() => setMenu(null)}>
+			{menu && <div className="overlay manual-overlay" data-back onClick={() => setMenu(null)}>
 				<section role="dialog" aria-modal="true" aria-label={menu === 'bag' ? 'Chaos bag' : menu === 'notes' ? 'Table notes' : menu === 'campaign' ? 'Campaign log' : 'Menu'} className="frame pop manual-dialog" onClick={(event) => event.stopPropagation()}>
 					{menu === 'menu' ? <>
 						<h2 className="title gold">Menu</h2>

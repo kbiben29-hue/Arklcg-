@@ -268,7 +268,7 @@ export function ZoomLayer() {
 	if (!z) return null
 	const c = card(z.code) as ReturnType<typeof card> & { back?: string; backName?: string; flavor?: string }
 	return (
-		<div className="zoom fade-in" onClick={() => setZ(null)}>
+		<div className="zoom fade-in" data-back onClick={() => setZ(null)}>
 			<CardView code={z.code} back={z.back} w={c.type === 'investigator' || c.type === 'act' || c.type === 'agenda' ? 560 : 400} zoom={false} />
 			<div className="text" onClick={(event) => event.stopPropagation()}>
 				<b className="title" style={{ fontSize: 22 }}>
