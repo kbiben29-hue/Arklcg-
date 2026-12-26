@@ -1,6 +1,6 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
-import { BAGS, BLOOD_BLIGHT, CHOSEN, CHOSEN_FED, COB, COB_STORY, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, type Skill, SKILLS } from '../data/data'
+import { BAGS, BLOOD_BLIGHT, CHOSEN, CHOSEN_FED, COB, COB_STORY, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, traitsOf, type Skill, SKILLS } from '../data/data'
 import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
 import { pick, shuffle } from './rng'
 import type { Abducted, Car, CobState, GearState, JobState, LairState, LightState, MaelState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
@@ -263,6 +263,7 @@ export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest[
 	// Headdress of Y'ha-nthlei: +1 while investigating a flooded location or attacking/evading an enemy at one
 	if (g.reef && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && holdsRelic(g, i, 'black') && floodFor(g, i) > 0) v += 1
 	if ((g.light || g.lair || g.mael) && (kind === 'investigate' || kind === 'fight' || kind === 'evade') && i.play.some((c) => c.code === REEF.headdress) && (loc(g, i.loc)?.flood ?? 0) > 0) v += 1
+	if (i.used.includes(LIBER_ON)) v -= 2
 	return Math.max(0, v)
 }
 const key = (k: string) => k[0].toUpperCase() + k.slice(1)
@@ -773,6 +774,7 @@ function exec(g: Game, s: Step) {
 		case 'testDone':
 			return testDone(g)
 		case 'revealEnc':
+			if (!s.liber) liberOff(g)
 			return revealEncounter(g, g.invs[s.inv], s.code, !!s.sure)
 		case 'surge':
 			if (i && !isOut(i)) drawEncounter(g, i)
@@ -2105,7 +2107,7 @@ const COLT = '06011'
 const QUARRY = '06012'
 const BOUNTY_ONLY = 'bountyOnly@round'
 /** These cards' reactions come up by themselves: no button for them. */
-const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === DIRECTIVE.tape || code === DIRECTIVE.truth)
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === RUTH || code === DIRECTIVE.tape || code === DIRECTIVE.truth)
 const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
 /** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
 function bountyWatch(g: Game) {
@@ -2327,6 +2329,48 @@ const SCROLLS = ['05116', '05188', '05189'] // Scroll of Secrets: the bottom car
 const LOOKERS = [...SCRYING, ALYSSA, ...SCROLLS]
 const FIRST_WATCH = '06110'
 const GLORIA_MAX = 3
+/** Her replacements: Ruth Westmacott (for Psychic Sensitivity) and Liber Omnium Finium (for Prophecy of the End) */
+const RUTH = '98020'
+const LIBER = '98021'
+/** -2 to all skills while the card Liber drew resolves; any other encounter card drawn ends it */
+const LIBER_ON = 'liber@round'
+const liberOff = (g: Game) => g.invs.forEach((i) => (i.used = i.used.filter((u) => u !== LIBER_ON)))
+/** The encounter card a skill test is on: the enemy fought or evaded, else the card the test is named after. An investigation is on none. */
+function testCard(g: Game): string | undefined {
+	const t = g.test!
+	if (t.kind === 'investigate') return undefined
+	if (t.kind === 'fight' || t.kind === 'evade') {
+		const e = g.enemies.find((x) => x.uid === t.target)
+		return e && e.owner == null && ENC[e.code] ? e.code : undefined
+	}
+	const name = t.label.replace(/^Parley with /, '').split(/:| \(/)[0]
+	const all = Object.values(ENC).filter((c) => c.name === name && c.code !== PROPHECY).map((c) => c.code)
+	// (the same name in several campaigns: the one in this game)
+	const here = [...g.locs.map((l) => l.code), ...g.enemies.map((e) => e.code), ...g.invs.flatMap((i) => i.threat.map((c) => c.code)), ...g.encDiscard]
+	return all.find((c) => here.includes(c)) ?? all[0]
+}
+/** Ruth: the cards beneath Gloria that share a Trait with the card being tested. */
+function ruthCards(g: Game): PlayerCard[] {
+	const under = g.invs.find((x) => x.code === HERO.gloria && !isOut(x))?.beneath
+	const code = under?.length ? testCard(g) : undefined
+	return code ? under!.filter((c) => traitsOf(c.code).some((t) => hasTrait(code, t))) : []
+}
+const ruthOf = (g: Game, i: Investigator) => i.play.some((c) => c.code === RUTH && !blanked(g, c.uid)) && !i.used.includes('heroRuth@test') && g.test!.diff > 0 && ruthCards(g).length > 0
+/** Liber Omnium Finium: a random card from beneath Gloria (not a weakness) is drawn, and cannot be cancelled. */
+function liber(g: Game, i: Investigator, uid: number) {
+	const from = g.invs.find((x) => x.code === HERO.gloria && x.beneath?.some((c) => c.code !== PROPHECY))
+	if (!from) {
+		i.deck = shuffle([...i.deck, { uid, code: LIBER }], rng(g))
+		return say(g, `Nothing is drawn from beneath Gloria: ${nameOf(LIBER)} is shuffled back into the deck.`)
+	}
+	i.discard.push({ uid, code: LIBER })
+	const cards = from.beneath!.filter((c) => c.code !== PROPHECY)
+	const c = cards[pick(cards.length, rng(g))]
+	from.beneath = from.beneath!.filter((x) => x !== c)
+	liberOff(g)
+	i.used.push(LIBER_ON)
+	now(g, { k: 'revealEnc', inv: i.idx, code: c.code, sure: true, liber: true }, { k: 'heroLiberHit', inv: i.idx, data: { code: c.code, from: g.uid } }, { k: 'heroLiberEnd', inv: i.idx })
+}
 /** Her signature cards come in threes, and the starter deck lists one of each: the copies missing. */
 const gloriaShort = (deck: string[], code: string): string[] => {
 	const n = deck.filter((c) => c === code).length
@@ -3507,6 +3551,26 @@ function heroStep(g: Game, s: Step) {
 			}
 			return heroBack(g)
 		}
+		case 'heroRuth': {
+			const from = g.invs.find((x) => x.beneath?.some((c) => c.uid === Number(s.choice)))
+			const c = from?.beneath!.find((x) => x.uid === Number(s.choice))
+			if (from && c && g.test) {
+				i.used.push('heroRuth@test')
+				from.beneath = from.beneath!.filter((x) => x !== c)
+				g.encDiscard.push(c.code)
+				g.test.diff = Math.max(0, g.test.diff - 2)
+				say(g, `${nameOf(RUTH)}: ${nameOf(c.code)} is discarded from beneath ${from.name}, and the difficulty is 2 less.`)
+			}
+			return heroBack(g)
+		}
+		// Liber Omnium Finium: an enemy it drew attacks at once
+		case 'heroLiberHit': {
+			const d = s.data as { code: string; from: number }
+			const e = g.enemies.find((x) => x.code === d.code && x.uid >= d.from)
+			return e && now(g, { k: 'attack', enemy: e.uid, inv: i.idx, exhaust: false, force: true })
+		}
+		case 'heroLiberEnd':
+			return liberOff(g)
 		// Father Mateo's elder sign, after the test
 		case 'heroMateo':
 			if (g.active !== i.idx || g.outOfTurn) return now(g, { k: 'draw', inv: i.idx, n: 1 }, { k: 'heroGain', inv: i.idx, n: 1 })
@@ -3779,6 +3843,7 @@ export function heroTests(g: Game): { inv: number; code: string; label: string }
 			if (i.code === HERO.minh && minhCards(g, i).length) add('Give a card a wild icon')
 			if (i.code === HERO.jacqueline && i.loc === g.invs[t.inv].loc && !i.used.includes('heroJac@round')) add('2 more tokens, cancel 2')
 			if (i.code === HERO.mateoDeck && sealsOn(g, { inv: t.inv }).includes('bless')) add('Resolve the sealed bless')
+			if (ruthOf(g, i)) out.push({ inv: i.idx, code: RUTH, label: 'Difficulty -2' })
 		}
 	}
 	return out
@@ -3790,6 +3855,7 @@ function heroTestUse(g: Game, idx: number): boolean | void {
 	const choose = (title: string, options: Option[], then: string) => {
 		g.prompt = { kind: 'choose', inv: idx, title, options, then, optional: true }
 	}
+	if (g.prompt?.kind === 'commit' && ruthOf(g, i)) return choose('Difficulty -2: discard which card from beneath Gloria?', heroCards(ruthCards(g)), 'heroRuth')
 	switch (i.code) {
 		case HERO.wendy:
 			return choose(`Discard which card to cancel the ${t.draws![t.draws!.length - 1].replace('_', ' ')} token?`, heroCards(heroSpare(i)), 'heroWendy')
@@ -4565,6 +4631,7 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 		engage(g, e, i)
 		return
 	}
+	if (code === LIBER) return liber(g, i, uid)
 	switch (code === CRISIS ? CRISIS : c.name) {
 		case CRISIS:
 			i.discard.push({ uid, code })

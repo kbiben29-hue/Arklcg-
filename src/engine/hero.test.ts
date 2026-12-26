@@ -2094,6 +2094,116 @@ test('First Watch by Gloria: 1 more card, but only as many as investigators are 
 	assert.ok(drew(pickOf(x, '1'), 'Roland Banks', RATS))
 })
 
+const RUTH = '98020'
+const LIBER = '98021'
+const helper = (g: Game) => heroTests(g).filter((h) => h.code === RUTH)
+const onCard = (g: Game, label: string, inv = 0) => step(g, { k: 'test', inv, skill: 'w', diff: 3, kind: 'treachery', label, onWin: [], onFail: [] } as never)
+const fighting = (g: Game, kind: 'fight' | 'evade' = 'fight') => step(g, { k: 'test', inv: 0, skill: 'c', diff: 3, kind, target: last(g).uid, label: 'Fight', onWin: [], onFail: [] } as never)
+
+test('Ruth Westmacott: a card beneath Gloria with a shared Trait makes the test 2 easier, once', () => {
+	const g = put(gloria([RATS], RATS, UNDERTOW, RATS), RUTH)
+	assert.ok(!abilityOptions(g, g.invs[0], 'turn').some((a) => a.code === RUTH))
+	// a treachery: only the cards that share a Trait with it
+	let x = onCard(g, 'Undertow')
+	assert.equal(helper(x).length, 1)
+	x = help(x)
+	assert.deepEqual(opts(x).map((o) => o.code), [UNDERTOW])
+	// changing your mind costs nothing
+	const no = pickOf(x, 'skip')
+	assert.equal(no.prompt?.kind, 'commit')
+	assert.equal(no.test!.diff, 3)
+	assert.equal(helper(no).length, 1)
+	x = pickOf(x, opts(x)[0].id)
+	assert.equal(x.prompt?.kind, 'commit')
+	assert.equal(x.test!.diff, 1)
+	assert.deepEqual(below(x), [RATS, RATS])
+	assert.equal(x.encDiscard.at(-1), UNDERTOW)
+	assert.equal(helper(x).length, 0)
+	// a fight and an evasion
+	const rats = bring(g, RATS, g.invs[0].loc!, { engaged: 0 })
+	for (const kind of ['fight', 'evade'] as const) {
+		const y = help(fighting(rats, kind))
+		assert.deepEqual(opts(y).map((o) => o.code), [RATS, RATS])
+		const z = pickOf(y, opts(y)[0].id)
+		assert.equal(z.test!.diff, 1)
+		// two that share a Trait: still only once for each test, and again on the next one
+		assert.equal(helper(z).length, 0)
+		assert.equal(helper(fighting(settle(z), kind)).length, 1)
+	}
+})
+
+test('Ruth Westmacott: no help on investigations, weakness enemies, player cards, or with nothing that matches', () => {
+	const g = put(gloria([RATS], RATS, UNDERTOW), RUTH)
+	assert.equal(helper(testing(g)).length, 0)
+	assert.equal(helper(onCard(put(gloria([RATS], RATS), RUTH), 'Undertow')).length, 0)
+	assert.equal(helper(onCard(put(gloria([RATS]), RUTH), 'Undertow')).length, 0)
+	assert.equal(helper(onCard(gloria([RATS], UNDERTOW), 'Undertow')).length, 0)
+	const inv = step(g, { k: 'test', inv: 0, skill: 'i', diff: 3, kind: 'investigate', target: g.invs[0].loc, label: 'Undertow', onWin: [], onFail: [] } as never)
+	assert.equal(helper(inv).length, 0)
+	assert.equal(helper(fighting(bring(g, RATS, g.invs[0].loc!, { engaged: 0, owner: 0 }))).length, 0)
+})
+
+test("Ruth Westmacott helps another investigator's test, wherever they are", () => {
+	const g = edit(put(start('11014', ['01501']), RUTH), (x) => {
+		x.invs[0].beneath = [{ uid: x.uid++, code: UNDERTOW }]
+		x.invs[1].loc = x.locs.find((l) => l.id !== x.invs[0].loc)!.id
+	})
+	const x = help(onCard(g, 'Undertow', 1))
+	const y = pickOf(x, opts(x)[0].id)
+	assert.equal(y.test!.diff, 1)
+	assert.deepEqual(y.prompt, { kind: 'commit', inv: 1 })
+})
+
+test('Liber Omnium Finium: a random card from beneath Gloria, -2 to all skills, and an enemy attacks at once', () => {
+	const draw = (g: Game) => step(g, { k: 'weakness', inv: 0, uid: 9999, code: LIBER })
+	const lit = (g: Game) => g.invs[0].used.includes('liber@round')
+	// an enemy
+	const g = gloria([RATS], RATS)
+	const hurt = (x: Game) => x.invs[0].damage + x.invs[0].horror
+	const e = settle(draw(g))
+	assert.equal(last(e).code, RATS)
+	assert.equal(hurt(e), hurt(g) + 1)
+	assert.deepEqual(below(e), [])
+	assert.ok(e.invs[0].discard.some((c) => c.code === LIBER))
+	assert.ok(!lit(e))
+	quiet(e)
+	// a treachery with a test: -2 until it is over; a copy in hand cannot cancel it
+	const MEMENTO = Object.values(ENC).find((c) => c.name === 'Macabre Memento')!.code
+	let t = draw(hand(gloria([RATS], MEMENTO, PROPHECY), SENSITIVITY))
+	for (let n = 0; n < 9 && ['notice', 'manual'].includes(t.prompt?.kind ?? ''); n++) t = apply(t, { t: 'continue' })
+	assert.ok(lit(t), JSON.stringify(t.prompt))
+	assert.notEqual(t.prompt?.kind === 'choose' && t.prompt.then, 'heroSense')
+	assert.equal(skillValue(t, t.invs[0], 'w'), skillValue(g, g.invs[0], 'w') - 2)
+	assert.deepEqual(below(t), [PROPHECY])
+	const done = settle(t)
+	assert.ok(!lit(done))
+	assert.ok(done.encDiscard.includes(MEMENTO))
+	// another encounter card (surge) is not at -2
+	assert.ok(!lit(step(edit(g, (x) => void x.invs[0].used.push('liber@round')), { k: 'revealEnc', inv: 0, code: RATS })))
+	// nothing beneath her, or only a weakness: back into the deck
+	for (const under of [[], [PROPHECY]]) {
+		const x = settle(draw(gloria([RATS], ...under)))
+		assert.ok(x.invs[0].deck.some((c) => c.code === LIBER))
+		assert.ok(!x.invs[0].discard.some((c) => c.code === LIBER))
+		assert.deepEqual(below(x), under)
+		quiet(x)
+	}
+})
+
+test('a deck with both of Gloria\'s replacements is legal, has no Prophecies, and a bot plays it to the end', () => {
+	const inv = INVESTIGATORS.find((x) => x.code === '11014')!
+	const deck = starterDeck(inv, weaknessPool()[0], 1).map((c) => (c === SENSITIVITY ? RUTH : c === PROPHECY ? LIBER : c))
+	assert.deepEqual(check(inv, deck).errors, [])
+	for (const scenario of ['the_pit_of_despair', 'devil_reef', 'the_twisted_hollow', 'river_of_blood'] as const) {
+		const r = rand(7)
+		let g = newGame({ investigators: [{ code: '11014', deck: [...deck, '01561', '02232'] }], difficulty: 'standard', seed: 7, scenario })
+		assert.ok(!g.encDeck.includes(PROPHECY))
+		let n = 0
+		while (!g.over && n++ < 6000) g = apply(g, botMove(g, r))
+		assert.ok(g.over, `${scenario}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
+	}
+})
+
 test('a bot plays Gloria to the end, alone and with others', () => {
 	const inv = (c: string) => ({ code: c, deck: starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1) })
 	for (const scenario of ['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood'] as const)

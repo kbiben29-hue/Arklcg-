@@ -156,8 +156,10 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     `Look.bottom` looks at the bottom of the deck, `Look.with` is data for the step that follows. First Watch is offered (with the card) when encounter cards are about to be drawn, and only then. Guesses: an encounter card has
     no owner, so the Scroll cannot put it in a hand; a weakness put in a hand is resolved as if drawn; Scroll (05188) puts all the rest on the same end; with First Watch Gloria's extra card is never dealt on top of the
     others (one per investigator still in the game), and cards dealt are drawn in investigator order (hers if she is there).
-  - Left, Gloria (next): her replacements Ruth Westmacott (98020) and Liber Omnium Finium (98021).
-  - Left, starter decks: `starterDeck` puts in 1 copy of signature cards that come in 2, 3 or 4 (Sefina, both Lolas, Tony, Lily, Carson, Vincent, Alessandra, Marion, George, Subject 5U-21, Stella); Gloria's are made up at the start of a game.
+  - Done 2026-12-25 (12j, sixth part: Gloria's replacements; `testCard`, `ruthCards`, `liber` in engine.ts), Gloria is finished: Ruth Westmacott (98020; her card in the skill test window, before the token, on anybody's
+    test) and Liber Omnium Finium (98021). They get into a deck by importing it from ArkhamDB; the deck builder does not swap required cards. Guesses (no rulings on ArkhamDB): an investigation is not a test "on an encounter
+    card"; Ruth may discard a Prophecy; an enemy Liber draws attacks its drawer wherever it spawned; surge ends the -2. Ruth finds the tested card by the test's name: a test named otherwise is not offered. Not modelled: the peril Liber gives.
+  - Left, starter decks (next): `starterDeck` puts in 1 copy of signature cards that come in 2, 3 or 4 (Sefina, both Lolas, Tony, Lily, Carson, Vincent, Alessandra, Marion, George, Subject 5U-21, Stella); Gloria's are made up at the start of a game.
   - Left, 12j (the rest, one or two per chat): Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
