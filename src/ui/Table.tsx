@@ -26,6 +26,7 @@ import {
 	maySoak,
 	moveBarred,
 	directiveNote,
+	isBroken,
 	parleyOptions,
 	residentsAt,
 	RESIDENT_KEY,
@@ -1507,6 +1508,7 @@ function PlayRow({ g, me, setPop }: { g: Game; me: Investigator; setPop: (p: Pop
 						style={{ width: 66, height: 52, border: isRemains(c.code) ? '2px solid #bfe6ff' : '2px solid var(--gold-dim)', borderRadius: 4, filter: c.exhausted ? 'grayscale(1) brightness(.6)' : undefined, transform: c.exhausted ? 'rotate(8deg)' : undefined, opacity: c.down ? 0.35 : 1 }}
 					/>
 					{c.down && <div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', padding: '0 3px', borderRadius: 2 }}>facedown</div>}
+					{isBroken(c.code) && <div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', color: '#e98', padding: '0 3px', borderRadius: 2 }}>broken</div>}
 					{(c.uses > 0 || c.damage > 0 || c.horror > 0 || c.clues > 0 || c.doom > 0) && (
 						<div style={{ position: 'absolute', left: 2, bottom: 2, fontSize: 11, background: '#000c', padding: '0 3px', borderRadius: 2 }}>
 							{c.uses > 0 && `${c.uses} ${c.useKind}`} {c.damage > 0 && `${c.damage}♥`} {c.horror > 0 && `${c.horror}☁`} {c.clues > 0 && <span style={{ color: '#8c8' }}>{c.clues > 1 && c.clues}◉</span>} {c.doom > 0 && <span style={{ color: '#e57' }}>{c.doom > 1 && c.doom}◉</span>}

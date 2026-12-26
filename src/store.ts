@@ -251,7 +251,7 @@ export function reinforce<L extends RosterLog>(log: L, k: number, code: string, 
 /** An investigator's whole deck after a scenario, without the story assets (the log keeps those apart): the deck they came
  * with, wherever its cards ended up. A game saved before `start` existed is gathered from the table. */
 export const deckCodes = (i: Investigator) =>
-	(i.start ?? [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code)).filter((c) => !!PCARDS[c] && !TIC_STORY.includes(c) && !COB_STORY.includes(c))
+	(i.start ?? [...i.deck, ...i.hand, ...i.discard, ...i.play, ...i.threat.filter((t) => !t.enc)].map((c) => c.code.replace(/^(0801[1-4])b$/, '$1a'))).filter((c) => !!PCARDS[c] && !TIC_STORY.includes(c) && !COB_STORY.includes(c))
 /** The Innsmouth Conspiracy campaign log so far, carried from scenario to scenario. */
 export interface TicLog {
 	updated: number

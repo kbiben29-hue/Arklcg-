@@ -607,6 +607,7 @@ function run(g: Game) {
 		if (g.mael && maelWatch(g)) continue
 		if (g.seals) sealsFall(g)
 		bountyWatch(g)
+		lilyWatch(g)
 		const s = g.steps.shift()
 		if (!s) {
 			// the Waveworn Idol's action outside your turn: back to where the game was once it is spent
@@ -1014,6 +1015,7 @@ function endTurn(g: Game, i: Investigator) {
 		i.used.push('heroEnd@round')
 		return now(g, { k: 'heroHunger', inv: i.idx }, { k: 'heroEndTurn', inv: i.idx })
 	}
+	lilyTurnEnds(g, i)
 	i.turnDone = true
 	g.active = null
 	g.turnFlags = {}
@@ -1110,6 +1112,8 @@ function upkeep(g: Game) {
 		...(g.money ? [{ k: 'moneyRoundEnds' }] : []),
 		// Sister Mary: when the round ends
 		...order.filter((i) => i.code === HERO.mary).map((i) => ({ k: 'heroTokens', inv: i.idx, bless: 1 })),
+		// Lily Chen: Broken Disciplines, after the round ends
+		...order.filter((i) => i.code === HERO.lily).map((i) => ({ k: 'heroRoundOver', inv: i.idx })),
 		{ k: 'phase', p: 'mythos' },
 	)
 }
@@ -1821,6 +1825,13 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 			return void later(g, { k: 'heroOwn', inv: i.idx })
 		}
 	}
+	if (isUnbroken(c.code)) {
+		if (duringTest || (!free && i.actions < 1) || !disciplineOk(g, i, c as InPlay)) return false
+		g.prompt = null
+		say(g, `${i.name} uses ${PCARDS[c.code].sub}.`)
+		if (!free) spendAction(g, i, 1, c.code !== UNBROKEN.fate && c.code !== UNBROKEN.body)
+		return void later(g, { k: 'heroDiscipline', inv: i.idx, data: uid })
+	}
 	if (c.code === DIRECTIVE.diligence) {
 		const n = duringTest ? diligence(g, i) : 0
 		if (!n) return false
@@ -1888,7 +1899,7 @@ const HERO = {
 	daisy: '01502', finn: '04003', trishDeck: '12007', alessandra: '10009', miguel: '60551', marieLambeau: '05006', carson: '09001',
 	danielaNew: '12001', monterey: '08007', montereyDeck: '90062', amina: '09011', nathaniel: '60101', michael: '11011', marion: '11001',
 	gunTommy: '60151', tomeDaisy: '90001', vincent: '09004', sefina: '03003', lola: '03006', lolaDeck: '90087',
-	george: '11017', tony: '06003', bob: '08016', kate: '10004', suzi: '89001', rolandFed: '90024', gloria: '11014',
+	george: '11017', tony: '06003', bob: '08016', kate: '10004', suzi: '89001', rolandFed: '90024', gloria: '11014', lily: '08010',
 } as const
 /** George Barnaby: cards beneath him (and in his hand) at most. */
 const GEORGE_MAX = 5
@@ -2107,7 +2118,7 @@ const COLT = '06011'
 const QUARRY = '06012'
 const BOUNTY_ONLY = 'bountyOnly@round'
 /** These cards' reactions come up by themselves: no button for them. */
-const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === RUTH || code === DIRECTIVE.tape || code === DIRECTIVE.truth)
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === RUTH || code === DIRECTIVE.tape || code === DIRECTIVE.truth || isBroken(code))
 const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
 /** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
 function bountyWatch(g: Game) {
@@ -2180,6 +2191,7 @@ function sought(g: Game, i: Investigator) {
 /** How a Directive stands, for its window: facedown, ignored, or what is used up this round. */
 export function directiveNote(g: Game, i: Investigator, c: InPlay): string {
 	if (c.down) return 'facedown'
+	if (isBroken(c.code) || isUnbroken(c.code)) return disciplineNote(i, c)
 	if (!DIRECTIVES.includes(c.code)) return ''
 	if (i.used.includes(ignoredKey(c))) return 'regulation ignored this round'
 	const of = (what: Counted, name: string) => `${name} this round: ${timesOf(i, what)} of 2`
@@ -2188,6 +2200,56 @@ export function directiveNote(g: Game, i: Investigator, c: InPlay): string {
 	if (c.code === DIRECTIVE.doubt) return of('walked', 'moves')
 	if (c.code === DIRECTIVE.truth) return timesOf(i, 'clued') ? 'clue discovered this round' : 'no clue discovered this round'
 	return ''
+}
+
+// ---- Lily Chen: her Disciplines, Unbroken (…a) or Broken (…b). What happened this round is kept in `used` until the round is
+// really over (`lily:…`: '@round' already goes at the start of upkeep).
+const UNBROKEN = { spirit: '08011a', thought: '08012a', fate: '08013a', body: '08014a' } as const
+const BURDEN = '08015'
+const isUnbroken = (code: string) => Object.values<string>(UNBROKEN).includes(code)
+export const isBroken = (code: string) => /^0801[1-4]b$/.test(code)
+/** What keeps each one Broken when the round ends. */
+const KEEPS_BROKEN: Record<string, [mark: string, why: string]> = {
+	'08011b': ['lily:hurt', 'damage or horror taken'],
+	'08012b': ['lily:hand', '2 or more cards in hand'],
+	'08013b': ['lily:test', 'a skill test performed'],
+	'08014b': ['lily:foe', 'an enemy at your location'],
+}
+const lilyMark = (i: Investigator, mark: string) => void (i.code === HERO.lily && !i.used.includes(mark) && i.used.push(mark))
+/** Before every step: her hand, and the enemies where she is. */
+function lilyWatch(g: Game) {
+	for (const i of g.invs) {
+		if (i.code !== HERO.lily || isOut(i)) continue
+		if (i.hand.length >= 2) lilyMark(i, 'lily:hand')
+		if (foesBy(g, i).length || g.enemies.some((e) => e.engaged === i.idx)) lilyMark(i, 'lily:foe')
+	}
+}
+/** In use: Prescience of Fate waits for her next test this turn, Balance of Body for the end of her turn. */
+const inUse = (c: InPlay) => `lily:use${c.uid}`
+const barred = (c: InPlay) => `lily:bar${c.uid}`
+function disciplineOk(g: Game, i: Investigator, c: InPlay) {
+	if (i.used.includes(inUse(c))) return false
+	if (c.code === UNBROKEN.spirit) return i.damage > 0 || i.horror > 0
+	if (c.code === UNBROKEN.thought) return i.hand.length < 5 && i.deck.length + i.discard.length > 0
+	return true
+}
+function flipDiscipline(g: Game, i: Investigator, c: InPlay | undefined, to: 'a' | 'b') {
+	if (!c || !(to === 'b' ? isUnbroken(c.code) : isBroken(c.code))) return
+	c.code = c.code.slice(0, 5) + to
+	i.used = i.used.filter((u) => u !== inUse(c))
+	say(g, `${PCARDS[c.code].sub} flips to its ${to === 'b' ? 'Broken' : 'Unbroken'} side.`)
+}
+function lilyTurnEnds(g: Game, i: Investigator) {
+	if (i.code !== HERO.lily) return
+	for (const c of i.play.filter((x) => i.used.includes(inUse(x)))) {
+		if (c.code === UNBROKEN.body) flipDiscipline(g, i, c, 'b')
+		i.used = i.used.filter((u) => u !== inUse(c))
+	}
+}
+function disciplineNote(i: Investigator, c: InPlay) {
+	if (isUnbroken(c.code)) return !i.used.includes(inUse(c)) ? 'Unbroken' : c.code === UNBROKEN.fate ? '+5 for your next skill test this turn' : 'flips when your turn ends'
+	const [mark, why] = KEEPS_BROKEN[c.code]
+	return i.used.includes(mark) ? `Broken, and stays so this round (${why})` : 'Broken: flips back when the round ends'
 }
 
 // ---- Subject 5U-21: Ravenous, what she has devoured (`beneath` it, or `eaten`: set aside), Regurgitation, Reality Acid
@@ -2651,6 +2713,55 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 			if (allies.length <= slotLimit(i, 'ally')) return
 			return choose('Too many ally slots: discard an asset', heroCards(allies.filter((x) => !PCARDS[x.code]?.permanent)), 'heroAllies')
 		}
+		// a Discipline's ➤ ability, its action already spent
+		case 'heroDiscipline': {
+			const c = i.play.find((x) => x.uid === s.data)
+			if (!c || !isUnbroken(c.code)) return
+			const over = { k: 'heroBreak', inv: i.idx, data: c.uid }
+			if (c.code === UNBROKEN.thought) return void now(g, { k: 'heroFill', inv: i.idx, data: 0 }, over)
+			if (c.code === UNBROKEN.spirit) {
+				const all: Option[] = [
+					...(i.horror ? [{ id: 'hor', label: 'Take 1 direct damage: heal 3 horror', code: c.code }] : []),
+					...(i.damage ? [{ id: 'dmg', label: 'Take 1 direct horror: heal 3 damage', code: c.code }] : []),
+				]
+				if (!ch && all.length) return choose('Alignment of Spirit', all, 'heroDiscipline', false, c.uid)
+				const dmg = ch === 'dmg'
+				return void now(g, { k: 'damage', inv: i.idx, dmg: dmg ? 0 : 1, hor: dmg ? 1 : 0, direct: true, src: 'Alignment of Spirit' }, { k: 'eff', inv: i.idx, eff: { k: 'heal', dmg: dmg ? 3 : 0, hor: dmg ? 0 : 3 }, src: c.code }, over)
+			}
+			i.used.push(inUse(c))
+			if (c.code === UNBROKEN.body) now(g, { k: 'manual', inv: i.idx, code: c.code, text: PCARDS[c.code].text ?? '' })
+			return
+		}
+		// Quiescence of Thought: up to 5 cards (`data`: how many times it drew; a weakness drawn never reaches the hand)
+		case 'heroFill': {
+			const times = s.data as number
+			const n = 5 - i.hand.length
+			if (n < 1 || times > 9 || !(i.deck.length + i.discard.length) || brined(g, i, 'draw cards')) return
+			return void now(g, { k: 'draw', inv: i.idx, n, cont: times > 0 }, { k: 'heroFill', inv: i.idx, data: times + 1 })
+		}
+		case 'heroBreak':
+			return flipDiscipline(g, i, i.play.find((x) => x.uid === s.data), 'b')
+		// her elder sign: a Broken one flips back (not one that Burden of Destiny flipped this round)
+		case 'heroUnbroken': {
+			const all = i.play.filter((x) => isBroken(x.code) && !i.used.includes(barred(x)))
+			const c = all.length === 1 ? all[0] : all.find((x) => String(x.uid) === ch)
+			if (!c) return choose('Elder sign: flip which Discipline to its Unbroken side?', heroCards(all, (x) => PCARDS[x.code].sub ?? nameOf(x.code)), 'heroUnbroken')
+			return flipDiscipline(g, i, c, 'a')
+		}
+		case 'heroBurden': {
+			const c = i.play.find((x) => String(x.uid) === ch)
+			const all = i.play.filter((x) => isUnbroken(x.code))
+			if (!ch && all.length)
+				return choose('Burden of Destiny', [...heroCards(all, (x) => `Flip ${PCARDS[x.code].sub} to its Broken side`), { id: 'take', label: 'Take 1 damage and 1 horror', code: BURDEN }], 'heroBurden')
+			if (!c) return void now(g, { k: 'damage', inv: i.idx, dmg: 1, hor: 1, direct: false, src: 'Burden of Destiny' })
+			i.used.push(barred(c))
+			return flipDiscipline(g, i, c, 'b')
+		}
+		// after the round ends: always good for her, so it is not asked
+		case 'heroRoundOver':
+			for (const c of i.play.filter((x) => isBroken(x.code) && !blanked(g, x.uid))) if (!i.used.includes(KEEPS_BROKEN[c.code][0])) flipDiscipline(g, i, c, 'a')
+			i.used = i.used.filter((u) => !u.startsWith('lily:'))
+			return
 		case 'heroIgnore': {
 			const c = i.play.find((x) => String(x.uid) === ch)
 			if (!c) return ch ? undefined : choose('Ignore the regulation of which Directive this round?', heroCards(i.play.filter((x) => DIRECTIVES.includes(x.code) && !blanked(g, x.uid)), (x) => PCARDS[x.code].sub ?? nameOf(x.code)), 'heroIgnore', true)
@@ -3744,7 +3855,7 @@ function signSteps(i: Investigator, t: SkillTest, first: boolean): Step[] {
 	if (i.code === HERO.jenny && t.success) return [{ k: 'heroGain', inv: i.idx, n: 3 }]
 	const plain = signPlain(i, !!t.success)
 	if (plain.length) return plain
-	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack', [HERO.suzi]: 'heroSpit', [HERO.rolandFed]: 'heroIgnore', [HERO.gloria]: 'heroLook' }[i.code as string]
+	const ask = { [HERO.gunTommy]: 'heroLoad', [HERO.tomeDaisy]: 'heroTome', [HERO.vincent]: 'heroHeal', [HERO.sefina]: 'heroBeneathAsk', [HERO.lola]: 'heroRole', [HERO.lolaDeck]: 'heroRole', [HERO.kate]: 'heroClueBack', [HERO.suzi]: 'heroSpit', [HERO.rolandFed]: 'heroIgnore', [HERO.gloria]: 'heroLook', [HERO.lily]: 'heroUnbroken' }[i.code as string]
 	if (ask) return [{ k: ask, inv: i.idx, optional: true }]
 	return []
 }
@@ -4640,6 +4751,9 @@ function weakness(g: Game, i: Investigator, uid: number, code: string) {
 			i.discard.push({ uid, code })
 			now(g, { k: 'amnesia', inv: i.idx })
 			return
+		case 'Burden of Destiny':
+			i.discard.push({ uid, code })
+			return now(g, { k: 'heroBurden', inv: i.idx })
 		case 'Reality Acid':
 			if (!ravenousOf(i)) break
 			realityAcid(g, i)
@@ -4753,6 +4867,7 @@ function damage(g: Game, s: Step) {
 	g.prompt = { kind: 'assign', inv: i.idx, damage: dmg, horror: hor, direct: false, source: s.src ?? '', ...(s.atk ? { atk: true } : {}) }
 }
 function weaknessDamage(g: Game, i: Investigator, dmg: number, hor: number) {
+	if (dmg || hor) lilyMark(i, 'lily:hurt')
 	if (dmg && i.threat.some((t) => card(t.code).name === 'Hypochondria')) {
 		now(g, { k: 'damage', inv: i.idx, dmg: 0, hor: 1, direct: true, src: 'Hypochondria' })
 	}
@@ -5214,6 +5329,15 @@ function startTest(g: Game, s: Step) {
 		i.used = i.used.filter((u) => u !== FLUX_BOOST)
 		g.test.bonus += 2 * flux
 		g.test.bonusNotes = [...g.test.bonusNotes, `Flux Stabilizer +${2 * flux}`]
+	}
+	lilyMark(i, 'lily:test')
+	// Prescience of Fate: +5 for this test, and it flips once the test is over
+	const fate = i.play.find((c) => c.code === UNBROKEN.fate && i.used.includes(inUse(c)))
+	if (fate) {
+		i.used = i.used.filter((u) => u !== inUse(fate))
+		g.test.bonus += 5
+		g.test.bonusNotes = [...g.test.bonusNotes, 'Prescience of Fate +5']
+		g.test.after.push({ k: 'heroBreak', inv: i.idx, data: fate.uid })
 	}
 	g.prompt = { kind: 'commit', inv: s.inv }
 }
@@ -5726,7 +5850,8 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 				!(c.uid === 'inv' && i.code === HERO.carson && !carsonOthers(g, i).length) &&
 				!(i.code === HERO.lola && c.uid !== 'inv' && offRole(i, c.code)) &&
 				!(COB_STORY.includes(c.code) && !cobAbilityOk(g, i, c.code)) &&
-				!(c.code === CHOSEN_FED && !chosenOk(g, i))
+				!(c.code === CHOSEN_FED && !chosenOk(g, i)) &&
+				!(isUnbroken(c.code) && !disciplineOk(g, i, c as InPlay))
 			out.push({ uid: c.uid, ab: idx, code: c.code, label: ab.text, ok })
 		})
 	if (i.code === HERO.bob && during === 'turn' && players(g) > 1) out.push({ uid: 'inv', ab: 0, code: i.code, label: 'Play an Item asset from the hand of an investigator at your location', ok: bobItems(g, i).length > 0 })

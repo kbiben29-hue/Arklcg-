@@ -161,13 +161,17 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     card"; Ruth may discard a Prophecy; an enemy Liber draws attacks its drawer wherever it spawned; surge ends the -2. Ruth finds the tested card by the test's name: a test named otherwise is not offered. Not modelled: the peril Liber gives.
   - Done 2026-12-25 (12j, starter decks; `COPIES` in decks.ts, `decks.test.ts`): new starter decks hold every copy of the signature cards that come in 2 or 3, and signature cards no longer take up places in the
     deck itself (both Lolas and Subject 5U-21 came out too small, and illegal). Vincent keeps none (the engine sets On the Mend aside), Mandy 1 (a deck of 30). Lily starts with a Discipline, Prescience of Fate (a guess: any
-    of the four is allowed; swap it in the deck builder) and its one Burden of Destiny. Decks made before stay as they are and stay legal: a new starter deck has the new copies. Left: Disciplines do not flip yet
-    (with Lily, below), and the deck builder allows only one.
-  - Left, 12j (the rest, one or two per chat): Lily (her Disciplines: ➤ abilities, flipping, Burden of Destiny, elder sign), Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
+    of the four is allowed; swap it in the deck builder) and its one Burden of Destiny. Decks made before stay as they are and stay legal: a new starter deck has the new copies. Left: the deck builder allows only one
+    Discipline (below).
+  - Done 2026-12-26 (12j, seventh part: Lily Chen; `UNBROKEN`, `lilyWatch`, `heroDiscipline`, `heroBurden`, `heroUnbroken`, `heroRoundOver` in engine.ts), 72 in all: her Disciplines flip, the ➤ of Alignment of Spirit, Quiescence
+    of Thought and Prescience of Fate, all four Broken sides after the round ends, Burden of Destiny, her elder sign. What happened this round is in `used` as `lily:…`, cleared at the very end of the round. Guesses: damage or horror
+    put on her assets is not taken by her; Prescience of Fate is wasted, and stays Unbroken, with no test that turn; a Broken one flips back without asking.
+  - Left, 12j (the rest, one or two per chat), in this order: Lily's Balance of Body (its up to 3 different fight or evade actions are by hand; it flips when her turn ends) and more than one Discipline in the deck builder (one more for every 15
+    experience, each with its Burden of Destiny). Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,
-    Joe (05002), Preston, Diana, Rita, Marie (05006), Tommy (06001), Mandy, Luke, Patrice, Amanda, Silas, Norman's swap, Monterey (08007), Lily, Carson on another's test, Amina, Darrell, Charlie, Wilson,
+    Joe (05002), Preston, Diana, Rita, Marie (05006), Tommy (06001), Mandy, Luke, Patrice, Amanda, Silas, Norman's swap, Monterey (08007), Carson on another's test, Amina, Darrell, Charlie, Wilson,
     Alessandra, Hank, Marion, Michael, Nathaniel, Winifred, Stella, Miguel, "Skids" (90008), Pete (90046), Jim (90049). Several per chat.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).

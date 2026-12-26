@@ -2215,3 +2215,150 @@ test('a bot plays Gloria to the end, alone and with others', () => {
 			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
 		}
 })
+
+// ---- Lily Chen and her Disciplines
+/** Lily with these Disciplines (and nothing else) in play, 1 card in hand, no enemies, nothing done yet this round. */
+const lily = (...codes: string[]) =>
+	edit(codes.reduce((g, c) => put(g, c), edit(start('08010'), (x) => void (x.invs[0].play = []))), (x) => {
+		x.invs[0].hand = [{ uid: x.uid++, code: ASSET }]
+		x.invs[0].used = []
+		x.enemies = []
+	})
+const sides = (g: Game) => g.invs[0].play.map((c) => c.code)
+const discOk = (g: Game) => abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === g.invs[0].play[0].uid)?.ok
+const useDisc = (g: Game) => apply(g, { t: 'ability', uid: g.invs[0].play[0].uid, ab: 0 })
+/** The round is over (what upkeep does last), without the next one beginning. */
+const roundOver = (g: Game) => step(g, { k: 'heroRoundOver', inv: 0 })
+
+test('Lily starts with her Discipline Unbroken: +1 to its skill, and none once Broken', () => {
+	const g = start('08010')
+	assert.ok(sides(g).includes('08013a'))
+	for (const [n, s] of [['1', 'w'], ['2', 'i'], ['3', 'c'], ['4', 'a']] as const) {
+		const base = PCARDS['08010'].skills![s]
+		assert.equal(skillValue(g, lily(`0801${n}a`).invs[0], s), base + 1)
+		assert.equal(skillValue(g, lily(`0801${n}b`).invs[0], s), base)
+		// the Broken side's reaction has no button
+		assert.equal(discOk(lily(`0801${n}b`)), undefined)
+	}
+})
+
+test('Alignment of Spirit: 1 direct damage heals 3 horror, or the other way round, then it flips', () => {
+	assert.equal(discOk(lily('08011a')), false)
+	const g = edit(lily('08011a'), (x) => ((x.invs[0].horror = 4), (x.invs[0].damage = 2)))
+	const n = g.invs[0].actions
+	const asked = useDisc(g)
+	assert.deepEqual(opts(asked).map((o) => o.id), ['hor', 'dmg'])
+	const h = settle(pickOf(asked, 'hor'))
+	assert.deepEqual([h.invs[0].damage, h.invs[0].horror, h.invs[0].actions], [3, 1, n - 1])
+	assert.deepEqual(sides(h), ['08011b'])
+	const d = settle(pickOf(asked, 'dmg'))
+	assert.deepEqual([d.invs[0].damage, d.invs[0].horror], [0, 5])
+	quiet(d)
+	// it provokes an attack of opportunity
+	assert.notDeepEqual([useDisc(foe(g)).invs[0].damage, useDisc(foe(g)).prompt?.kind], [2, 'choose'])
+})
+
+test('Quiescence of Thought: draws up to 5 cards, then it flips', () => {
+	const g = lily('08012a')
+	const x = settle(useDisc(g))
+	assert.equal(x.invs[0].hand.length, 5)
+	assert.deepEqual(sides(x), ['08012b'])
+	// a weakness drawn on the way does not count as a card in hand
+	const w = settle(useDisc(edit(g, (y) => void y.invs[0].deck.unshift({ uid: y.uid++, code: '08015' }))))
+	assert.equal(w.prompt?.kind, 'choose')
+	const done = settle(pickOf(w, 'take'))
+	assert.equal(done.invs[0].hand.length, 5)
+	assert.deepEqual(sides(done), ['08012b'])
+	// a full hand: no
+	assert.equal(discOk(hand(g, ASSET, ASSET, ASSET, ASSET, ASSET)), false)
+	// nothing left to draw but weaknesses: it still ends
+	const few = settle(useDisc(edit(g, (y) => ((y.invs[0].deck = [{ uid: y.uid++, code: ASSET }]), (y.invs[0].discard = [])))))
+	assert.equal(few.invs[0].hand.length, 2)
+	quiet(few)
+})
+
+test('Prescience of Fate: +5 for the next test this turn, then it flips; no test, no flip', () => {
+	const g = useDisc(foe(lily('08013a')))
+	// no attack of opportunity
+	assert.equal(g.invs[0].damage, 0)
+	quiet(g)
+	assert.equal(discOk(g), false)
+	const t = testing(g)
+	assert.equal(t.test!.bonus, 5)
+	assert.deepEqual(sides(t), ['08013a'])
+	const over = settle(t)
+	assert.deepEqual(sides(over), ['08013b'])
+	assert.equal(testing(over).test!.bonus, 0)
+	const ended = step(useDisc(lily('08013a')), { k: 'endTurn', inv: 0 })
+	assert.ok(!ended.invs[0].used.some((u) => u.startsWith('lily:use')))
+	assert.ok(sides(ended).includes('08013a'))
+})
+
+test('Balance of Body: by hand, and it flips when her turn ends', () => {
+	const g = useDisc(lily('08014a'))
+	assert.equal(g.prompt?.kind, 'manual')
+	const x = settle(g)
+	assert.deepEqual(sides(x), ['08014a'])
+	assert.equal(discOk(x), false)
+	// (an enemy was with her this round, or it would flip straight back when the round ends)
+	const met = edit(x, (y) => void y.invs[0].used.push('lily:foe'))
+	const over = step(met, { k: 'endTurn', inv: 0 })
+	assert.deepEqual(sides(over), ['08014b'])
+	assert.ok(over.log.some((l) => JSON.stringify(l).includes('Balance of Body flips to its Broken side')))
+})
+
+test('Broken Disciplines flip back after the round ends, unless something this round stops them', () => {
+	const g = lily('08011b', '08012b', '08013b', '08014b')
+	const all = ['08011a', '08012a', '08013a', '08014a']
+	const but = (n: number) => all.map((c, k) => (k === n ? c.replace('a', 'b') : c))
+	assert.deepEqual(sides(roundOver(g)), all)
+	const hurt = settle(step(g, { k: 'damage', inv: 0, dmg: 0, hor: 1, direct: true, src: 'x' }))
+	assert.deepEqual(sides(roundOver(hurt)), but(0))
+	// at any point: 2 cards in hand, then 1 again
+	const full = edit(step(hand(g, ASSET, ASSET)), (x) => void x.invs[0].hand.pop())
+	assert.deepEqual(sides(roundOver(full)), but(1))
+	assert.deepEqual(sides(roundOver(settle(testing(g)))), but(2))
+	const met = edit(step(foe(g, { engaged: null })), (x) => void (x.enemies = []))
+	assert.deepEqual(sides(roundOver(met)), but(3))
+	// a new round starts afresh
+	assert.deepEqual(sides(roundOver(roundOver(hurt))), all)
+	// what happened before upkeep still counts when upkeep clears its own marks
+	const up = settle(step(hurt, { k: 'upkeep' }))
+	assert.equal(sides(up)[0], '08011b')
+	assert.equal(sides(up)[2], '08013a')
+})
+
+test('Burden of Destiny: flip a Discipline, which her elder sign cannot flip back this round, or take 1 and 1', () => {
+	const burden = (g: Game) => settle(step(g, { k: 'weakness', inv: 0, uid: 9999, code: '08015' }))
+	const sign = (g: Game) => settle(reveal(testing(g), ['elder_sign'], 9))
+	const g = burden(lily('08011a', '08012b'))
+	assert.deepEqual(opts(g).map((o) => o.code), ['08011a', '08015'])
+	const took = settle(pickOf(g, 'take'))
+	assert.deepEqual([took.invs[0].damage, took.invs[0].horror], [1, 1])
+	const flipped = pickOf(g, opts(g)[0].id)
+	assert.deepEqual(sides(flipped), ['08011b', '08012b'])
+	assert.ok(flipped.invs[0].discard.some((c) => c.code === '08015'))
+	assert.deepEqual(sides(sign(flipped)), ['08011b', '08012a'])
+	// after the round it is free again; with two to choose from she is asked, with the cards
+	const two = sign(lily('08011b', '08012b'))
+	assert.deepEqual(opts(two).map((o) => o.code), ['08011b', '08012b'])
+	assert.deepEqual(sides(pickOf(two, opts(two)[1].id)), ['08011b', '08012a'])
+	// all Broken already: only the damage and horror are left
+	const none = burden(lily('08011b'))
+	assert.deepEqual([none.invs[0].damage, none.invs[0].horror], [1, 1])
+	quiet(none)
+	// used on Prescience of Fate's own test, the elder sign flips it straight back
+	assert.deepEqual(sides(sign(useDisc(lily('08013a')))), ['08013a'])
+})
+
+test('a bot plays Lily with all four Disciplines to the end, alone and with others', () => {
+	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
+	for (const scenario of ['the_pit_of_despair', 'devil_reef', 'hemlock_house', 'river_of_blood'] as const)
+		for (const team of [['08010'], ['01501', '08010']]) {
+			const r = rand(7)
+			let g = newGame({ investigators: team.map((code) => ({ code, deck: code === '08010' ? [...deck(code), '08011a', '08012a', '08014a', '08015', '08015', '08015'] : deck(code) })), difficulty: 'standard', seed: 7, scenario })
+			let n = 0
+			while (!g.over && n++ < 6000) g = apply(g, botMove(g, r))
+			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
+		}
+})
