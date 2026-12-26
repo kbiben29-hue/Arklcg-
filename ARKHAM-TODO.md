@@ -166,8 +166,11 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-26 (12j, seventh part: Lily Chen; `UNBROKEN`, `lilyWatch`, `heroDiscipline`, `heroBurden`, `heroUnbroken`, `heroRoundOver` in engine.ts), 72 in all: her Disciplines flip, the ➤ of Alignment of Spirit, Quiescence
     of Thought and Prescience of Fate, all four Broken sides after the round ends, Burden of Destiny, her elder sign. What happened this round is in `used` as `lily:…`, cleared at the very end of the round. Guesses: damage or horror
     put on her assets is not taken by her; Prescience of Fate is wasted, and stays Unbroken, with no test that turn; a Broken one flips back without asking.
-  - Left, 12j (the rest, one or two per chat), in this order: Lily's Balance of Body (its up to 3 different fight or evade actions are by hand; it flips when her turn ends) and more than one Discipline in the deck builder (one more for every 15
-    experience, each with its Burden of Destiny). Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
+  - Done 2026-12-26 (12j, eighth part: Lily's Balance of Body; `balanceActs`, `heroBalance` in engine.ts): up to 3 different fight or evade actions, chosen from the cards (the enemy for a basic action, her weapon, Spell or
+    event for the rest), then it flips; Skip stops early. ArkhamDB's FAQ: each is an action she gains and spends, so an ability of 2 actions takes 1 of her own; the same ability on two copies of a card is not "different". It needs
+    an enemy to fight or evade. A game saved with it in use by hand still flips it when her turn ends. Guess: events with "Fight" or "Evade" count. Not offered: fight or evade abilities printed on locations, acts and enemies.
+  - Left, 12j (the rest, one or two per chat), in this order: more than one Discipline for Lily in the deck builder (one more for every 15
+    experience earned, each with its Burden of Destiny). Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,

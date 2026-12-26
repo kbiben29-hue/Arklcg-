@@ -2294,17 +2294,59 @@ test('Prescience of Fate: +5 for the next test this turn, then it flips; no test
 	assert.ok(sides(ended).includes('08013a'))
 })
 
-test('Balance of Body: by hand, and it flips when her turn ends', () => {
-	const g = useDisc(lily('08014a'))
-	assert.equal(g.prompt?.kind, 'manual')
-	const x = settle(g)
-	assert.deepEqual(sides(x), ['08014a'])
+test('Balance of Body: up to 3 different fight or evade actions, one at a time, then it flips', () => {
+	assert.equal(discOk(lily('08014a')), false)
+	const GUN = '01016' // .45 Automatic: 1 ammo, Fight
+	const base = put(put(foe(lily('08014a'), { hp: 99 }), GUN), GUN)
+	const had = edit(base, (x) => {
+		for (const c of x.invs[0].play.filter((p) => p.code === GUN)) c.uses = 4
+	})
+	const ids = (g: Game) => opts(g).map((o) => o.id.replace(/[\d:]+$/, ''))
+	/** The action's test, without defeating anybody: the token is the automatic failure. */
+	const done = (g: Game) => {
+		g = edit(g, (x) => void (x.bag = ['auto_fail']))
+		while (g.prompt && g.prompt.kind !== 'choose' && g.prompt.kind !== 'turn') g = apply(g, botMove(g, rand(1)))
+		return g
+	}
+	const g = useDisc(had)
+	assert.equal(g.invs[0].actions, had.invs[0].actions - 1)
+	assert.equal(g.invs[0].damage, 0)
+	assert.deepEqual(ids(g), ['fight', 'evade', 'use', 'use'])
+	// the basic fight, then not again; an ability on two copies of a card is one ability
+	const one = done(pickOf(g, opts(g)[0].id))
+	assert.deepEqual(ids(one), ['evade', 'use', 'use'])
+	const two = done(pickOf(one, opts(one)[1].id))
+	assert.deepEqual(ids(two), ['evade'])
+	assert.deepEqual(two.invs[0].play.filter((p) => p.code === GUN).map((p) => p.uses).sort(), [3, 4])
+	const three = done(pickOf(two, opts(two)[0].id))
+	quiet(three)
+	assert.ok(sides(three).includes('08014b'))
+	// none of the three cost her more than the one action
+	assert.equal(three.invs[0].actions, had.invs[0].actions - 1)
+	// she may stop early
+	const stop = pickOf(one, 'skip')
+	quiet(stop)
+	assert.ok(sides(stop).includes('08014b'))
+	// saved in the middle of it, it goes on
+	assert.deepEqual(ids(done(pickOf(JSON.parse(JSON.stringify(one)), opts(one)[1].id))), ['evade'])
+})
+
+test('Balance of Body: an ability of more actions takes the rest from her own, and events count too', () => {
+	const HAMMER = cardOf((c) => c.name === 'Sledgehammer')
+	const EVENT = '01566' // Blinding Light: Evade
+	const at = (actions: number) => useDisc(edit(put(foe(lily('08014a')), HAMMER), (x) => ((x.invs[0].actions = actions), (x.invs[0].resources = 5), (x.invs[0].hand = [{ uid: x.uid++, code: EVENT }]))))
+	const texts = (g: Game) => opts(g).filter((o) => o.code === HAMMER).length
+	const all = abilities(HAMMER).filter((a) => a.timing === 'action').length
+	assert.equal(all, 2)
+	assert.equal(texts(at(1)), 1)
+	assert.equal(texts(at(3)), 2)
+	assert.ok(opts(at(1)).some((o) => o.code === EVENT))
+})
+
+test('a game saved with Balance of Body in use by hand: it still flips when her turn ends', () => {
+	const x = edit(lily('08014a'), (y) => void y.invs[0].used.push(`lily:use${y.invs[0].play[0].uid}`, 'lily:foe'))
 	assert.equal(discOk(x), false)
-	// (an enemy was with her this round, or it would flip straight back when the round ends)
-	const met = edit(x, (y) => void y.invs[0].used.push('lily:foe'))
-	const over = step(met, { k: 'endTurn', inv: 0 })
-	assert.deepEqual(sides(over), ['08014b'])
-	assert.ok(over.log.some((l) => JSON.stringify(l).includes('Balance of Body flips to its Broken side')))
+	assert.deepEqual(sides(step(x, { k: 'endTurn', inv: 0 })), ['08014b'])
 })
 
 test('Broken Disciplines flip back after the round ends, unless something this round stops them', () => {

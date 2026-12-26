@@ -2224,14 +2224,43 @@ function lilyWatch(g: Game) {
 		if (foesBy(g, i).length || g.enemies.some((e) => e.engaged === i.idx)) lilyMark(i, 'lily:foe')
 	}
 }
-/** In use: Prescience of Fate waits for her next test this turn, Balance of Body for the end of her turn. */
+/** In use: Prescience of Fate waits for her next test this turn, Balance of Body for her last action with it (games saved before that was automated: for the end of her turn). */
 const inUse = (c: InPlay) => `lily:use${c.uid}`
 const barred = (c: InPlay) => `lily:bar${c.uid}`
 function disciplineOk(g: Game, i: Investigator, c: InPlay) {
 	if (i.used.includes(inUse(c))) return false
 	if (c.code === UNBROKEN.spirit) return i.damage > 0 || i.horror > 0
 	if (c.code === UNBROKEN.thought) return i.hand.length < 5 && i.deck.length + i.discard.length > 0
+	if (c.code === UNBROKEN.body) return fightTargets(g, i).length > 0 || g.enemies.some((e) => engagedWith(g, e, i))
 	return true
+}
+/** Balance of Body: the fight and evade actions she can take now, except those in `done`. Each is one she gains and spends at once
+ * (so an ability of 2 actions needs 1 of her own). "Different": not the same ability twice, on two copies of a card either; whoever the enemy is. */
+function balanceActs(g: Game, i: Investigator, done: string[]) {
+	const fights = fightTargets(g, i)
+	const evades = g.enemies.filter((e) => engagedWith(g, e, i))
+	const able = (text: string) => (/\bFight(\.| \()/.test(text) && fights.length > 0) || (/\bEvade(\.| \()/.test(text) && evades.length > 0)
+	const out: { key: string; opt: Option; it: Intent }[] = []
+	i.actions++
+	if (i.actions > frozen(g, i)) {
+		for (const e of fights) out.push({ key: 'fight', opt: { id: `fight${e.uid}`, label: 'Fight', code: e.code }, it: { t: 'fight', enemy: e.uid } })
+		for (const e of evades) out.push({ key: 'evade', opt: { id: `evade${e.uid}`, label: 'Evade', code: e.code }, it: { t: 'evade', enemy: e.uid } })
+	}
+	for (const a of abilityOptions(g, i, 'turn')) {
+		const text = abilities(a.code)[a.ab]?.text ?? ''
+		if (!a.ok || a.uid === 'inv' || abilities(a.code)[a.ab]?.timing !== 'action' || !able(text)) continue
+		const n = abilities(a.code)[a.ab].actions
+		let label = (/\bFight\b/.test(text) ? 'Fight' : 'Evade') + (n > 1 ? ` (${n} actions)` : '')
+		if (out.some((o) => o.opt.id.startsWith(`use${a.uid}:`) && o.opt.label === label)) label += `, ability ${a.ab + 1}`
+		out.push({ key: `${nameOf(a.code)}: ${text}`, opt: { id: `use${a.uid}:${a.ab}`, label, code: a.code }, it: { t: 'ability', uid: a.uid, ab: a.ab } })
+	}
+	for (const c of i.hand) {
+		const text = (PCARDS[c.code]?.text ?? '').replace(/<[^>]+>/g, '')
+		if (PCARDS[c.code]?.type !== 'event' || isFast(c.code) || !able(text) || !playable(g, i, c).ok) continue
+		out.push({ key: `${nameOf(c.code)}: ${text}`, opt: { id: `play${c.uid}`, label: `Play (${costOf(g, i, c.code)})`, code: c.code }, it: { t: 'play', uid: c.uid } })
+	}
+	i.actions--
+	return out.filter((a) => !done.includes(a.key))
 }
 function flipDiscipline(g: Game, i: Investigator, c: InPlay | undefined, to: 'a' | 'b') {
 	if (!c || !(to === 'b' ? isUnbroken(c.code) : isBroken(c.code))) return
@@ -2247,7 +2276,7 @@ function lilyTurnEnds(g: Game, i: Investigator) {
 	}
 }
 function disciplineNote(i: Investigator, c: InPlay) {
-	if (isUnbroken(c.code)) return !i.used.includes(inUse(c)) ? 'Unbroken' : c.code === UNBROKEN.fate ? '+5 for your next skill test this turn' : 'flips when your turn ends'
+	if (isUnbroken(c.code)) return !i.used.includes(inUse(c)) ? 'Unbroken' : c.code === UNBROKEN.fate ? '+5 for your next skill test this turn' : 'in use: flips after its last action, or when your turn ends'
 	const [mark, why] = KEEPS_BROKEN[c.code]
 	return i.used.includes(mark) ? `Broken, and stays so this round (${why})` : 'Broken: flips back when the round ends'
 }
@@ -2729,8 +2758,23 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 				return void now(g, { k: 'damage', inv: i.idx, dmg: dmg ? 0 : 1, hor: dmg ? 1 : 0, direct: true, src: 'Alignment of Spirit' }, { k: 'eff', inv: i.idx, eff: { k: 'heal', dmg: dmg ? 3 : 0, hor: dmg ? 0 : 3 }, src: c.code }, over)
 			}
 			i.used.push(inUse(c))
-			if (c.code === UNBROKEN.body) now(g, { k: 'manual', inv: i.idx, code: c.code, text: PCARDS[c.code].text ?? '' })
+			if (c.code === UNBROKEN.body) now(g, { k: 'heroBalance', inv: i.idx, data: { uid: c.uid, done: [] } })
 			return
+		}
+		// Balance of Body: up to 3 different fight or evade actions, one at a time; then it flips
+		case 'heroBalance': {
+			const { uid, done } = s.data as { uid: number; done: string[] }
+			const over = { k: 'heroBreak', inv: i.idx, data: uid }
+			const all = done.length < 3 && ch !== 'skip' ? balanceActs(g, i, done) : []
+			if (!all.length) return void now(g, over)
+			const act = all.find((a) => a.opt.id === ch)
+			if (!act) return choose(`Balance of Body: ${done.length ? 'another' : 'a'} fight or evade action (${done.length} of up to 3 taken)`, all.map((a) => a.opt), 'heroBalance', true, s.data)
+			i.actions++
+			if (turnDo(g, i, act.it) === false) {
+				i.actions--
+				return void now(g, over)
+			}
+			return void later(g, { k: 'heroBalance', inv: i.idx, data: { uid, done: [...done, act.key] } })
 		}
 		// Quiescence of Thought: up to 5 cards (`data`: how many times it drew; a weakness drawn never reaches the hand)
 		case 'heroFill': {
