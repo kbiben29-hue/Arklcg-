@@ -106,6 +106,7 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 	const errors: string[] = []
 	let count = 0
 	let weaknesses = 0
+	const ownWeak = new Set<string>()
 	let xp = 0
 	const perName = new Map<string, PCard[]>()
 	const perOption = new Map<number, number>()
@@ -113,7 +114,9 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 		const c = PCARDS[code]
 		if (!c) continue
 		if (c.subtype) {
-			weaknesses++
+			// more copies of a signature weakness don't stand in for a missing basic one
+			if (!reqCodes.has(code) || !ownWeak.has(code)) weaknesses++
+			ownWeak.add(code)
 			continue
 		}
 		if (reqCodes.has(code) || c.restrict) continue
@@ -181,6 +184,27 @@ export function pool(inv: PCard, choices: Record<string, string> = {}, rewards: 
 	)
 }
 
+/** Signature cards that come in more than one copy (the investigator's back says how many). Not here: On the Mend (one for
+ * each investigator: the engine sets them aside) and Occult Evidence (one in a deck of 30). */
+export const COPIES: Record<string, number> = {
+	'03012': 3, // The Painted World
+	'03018': 2, // Improvisation
+	'03019': 2, // Crisis of Identity
+	'06011': 2, // Tony's .38 Long Colt
+	'09002': 2, // "As you wish"
+	'10010': 3, // Beguile
+	'11002': 2, // Determined
+	'11015': 3, // Psychic Sensitivity
+	'11016': 3, // Prophecy of the End
+	'11018': 3, // Grim Resolve
+	'60502': 3, // Neither Rain nor Snow
+	'89003': 3, // Regurgitation
+	'89004': 3, // Reality Acid
+}
+/** Lily Chen starts with one Discipline of her choice; the starter deck takes Prescience of Fate (+1 combat). */
+const LILY = '08010'
+const DISCIPLINE = '08013a'
+
 /** A legal level-0 deck that the game runs well, plus the required cards and a random basic weakness. */
 export function starterDeck(inv: PCard, weakness: string, seed = Date.now()): string[] {
 	let s = seed
@@ -189,8 +213,10 @@ export function starterDeck(inv: PCard, weakness: string, seed = Date.now()): st
 		return s / 0x7fffffff
 	}
 	const req = requirements(inv)
+	// signature cards and their replacements don't count toward the deck's size: they are added at the end
+	const own = new Set(req.cards.flat())
 	const cands = pool(inv)
-		.filter((c) => (c.xp ?? 0) === 0 && !c.restrict && !/campaign|story/i.test(c.text ?? '') && c.cost !== null)
+		.filter((c) => !own.has(c.code) && (c.xp ?? 0) === 0 && !c.restrict && !/campaign|story/i.test(c.text ?? '') && c.cost !== null)
 		.map((c) => ({ c, score: autoScore(c) + (c.cls === inv.cls ? 1.5 : 0) + rnd() * 2 }))
 		.sort((a, b) => b.score - a.score)
 	const out: string[] = []
@@ -227,8 +253,11 @@ export function starterDeck(inv: PCard, weakness: string, seed = Date.now()): st
 	}
 	for (const alts of req.cards) {
 		const code = alts.find((a) => PCARDS[a]) ?? alts[0]
-		out.push(code)
+		// (Lola's Improvisation is listed once for each card that can replace it)
+		if (out.includes(code)) continue
+		for (let k = 0; k < (COPIES[code] ?? 1); k++) out.push(code)
 	}
+	if (inv.code === LILY) out.push(DISCIPLINE)
 	if (inv.code === FED) out.push('90026', '90028', '90029')
 	for (let k = 0; k < req.random; k++) out.push(weakness)
 	return out

@@ -159,8 +159,11 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-25 (12j, sixth part: Gloria's replacements; `testCard`, `ruthCards`, `liber` in engine.ts), Gloria is finished: Ruth Westmacott (98020; her card in the skill test window, before the token, on anybody's
     test) and Liber Omnium Finium (98021). They get into a deck by importing it from ArkhamDB; the deck builder does not swap required cards. Guesses (no rulings on ArkhamDB): an investigation is not a test "on an encounter
     card"; Ruth may discard a Prophecy; an enemy Liber draws attacks its drawer wherever it spawned; surge ends the -2. Ruth finds the tested card by the test's name: a test named otherwise is not offered. Not modelled: the peril Liber gives.
-  - Left, starter decks (next): `starterDeck` puts in 1 copy of signature cards that come in 2, 3 or 4 (Sefina, both Lolas, Tony, Lily, Carson, Vincent, Alessandra, Marion, George, Subject 5U-21, Stella); Gloria's are made up at the start of a game.
-  - Left, 12j (the rest, one or two per chat): Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
+  - Done 2026-12-25 (12j, starter decks; `COPIES` in decks.ts, `decks.test.ts`): new starter decks hold every copy of the signature cards that come in 2 or 3, and signature cards no longer take up places in the
+    deck itself (both Lolas and Subject 5U-21 came out too small, and illegal). Vincent keeps none (the engine sets On the Mend aside), Mandy 1 (a deck of 30). Lily starts with a Discipline, Prescience of Fate (a guess: any
+    of the four is allowed; swap it in the deck builder) and its one Burden of Destiny. Decks made before stay as they are and stay legal: a new starter deck has the new copies. Left: Disciplines do not flip yet
+    (with Lily, below), and the deck builder allows only one.
+  - Left, 12j (the rest, one or two per chat): Lily (her Disciplines: ➤ abilities, flipping, Burden of Destiny, elder sign), Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,

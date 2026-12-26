@@ -1044,7 +1044,7 @@ test('Lola: a role after her opening hand; only its cards and neutral ones', () 
 	assert.deepEqual(ok(g).slice(0, 2), [false, true])
 	assert.ok(!abilityOptions(g, g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok, 'once per round')
 	// Improvisation: a new role, 3 less for its next card, 1 card
-	let h = edit(g, (x) => x.invs[0].hand.push({ uid: x.uid++, code: '03018' }))
+	let h = edit(g, (x) => (x.invs[0].hand.push({ uid: x.uid++, code: '03018' }), x.invs[0].deck.unshift({ uid: x.uid++, code: S })))
 	h = pickOf(settle(apply(h, { t: 'play', uid: h.invs[0].hand.at(-1)!.uid })), 'seeker')
 	assert.ok(costOf(h, h.invs[0], S) === 0 && costOf(h, h.invs[0], R) === 3 && h.invs[0].hand.length === 4)
 	h = settle(apply(h, { t: 'play', uid: h.invs[0].hand[0].uid }))
