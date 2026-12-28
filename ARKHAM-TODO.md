@@ -188,8 +188,11 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-28 (12j, fourteenth part: Eureka! and Calling in Favors; `wins`, `plays` in `FINDS`, `favorAllies`, `heroFavor` in engine.ts), for everyone; Mandy counts. Eureka! searches once the test is over, for whoever took it.
     Calling in Favors: the Ally to return, then an Ally played for its printed cost less; one you cannot pay for cannot be chosen. Guesses (no rulings looked up): it cannot be played without an Ally to return; you may play nothing;
     with Mandy's second card both Allies get the reduction; Allies that belong to a scenario cannot be returned.
+  - Done 2026-12-28 (12j, fifteenth part: Captivating Discovery and "For my next trick..."; `clues`, `less` in `FINDS`, `TRICK` in engine.ts), for everyone; Mandy counts. Captivating Discovery: the first card taken places 1 clue, the
+    second comes with it, 3 clues at most; with no clue the cards are only seen. "For my next trick..." plays the asset found for 2 less, and does not provoke. Guesses (no rulings looked up): you see the cards before you decide
+    about clues; with Mandy's 1 more target you get 1 more card in all, only once a clue is placed; an asset you cannot pay for cannot be chosen, and you may play nothing.
   - Left, 12j (the rest, one or two per chat), in this order: Mandy, third part (her reaction and the Research cards for the other searches: `valeSearch`, Monterey (90062), Elina Harper's grocery, and cards still by hand such as
-    Backpack, Flare, Captivating Discovery, Whitton Greene (who revealed the location is not always known), and searches of the encounter deck), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
+    Backpack, Flare (its exile must reach the campaign log), Whitton Greene (who revealed the location is not always known), and searches of the encounter deck), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,

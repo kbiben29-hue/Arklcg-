@@ -2774,9 +2774,76 @@ test('Calling in Favors: an Ally back to hand, then another played for that much
 	assert.deepEqual([end.invs[0].play.map((c) => c.code), end.invs[0].deck.length], [[DOG], 21])
 })
 
+test('Captivating Discovery: each clue placed here takes 2 of the cards seen', () => {
+	const [CAPTIVATING, MILAN, LEO, CAT] = ['09047', '01533', '01548', '01555']
+	const top = [WEAPON, TOME, MILAN, LEO, CAT, SKILL_W]
+	const set = (n: number, team: string[] = [], cards = top) => edit(lib('01501', [CAPTIVATING], cards, team), (x) => {
+		x.invs[0].clues = n
+		x.locs.find((l) => l.id === x.invs[0].loc)!.clues = 0
+	})
+	const canSkip = (g: Game) => g.prompt?.kind === 'choose' && !!g.prompt.optional
+	const here = (g: Game) => g.locs.find((l) => l.id === g.invs[0].loc)!.clues
+	// no clue: the cards are only seen
+	const none = playIt(set(0), CAPTIVATING)
+	assert.deepEqual([opts(none).length, canTake(none)], [6, []])
+	const seen = settle(pickOf(none, 'skip'))
+	quiet(seen)
+	assert.deepEqual([handOf(seen), seen.invs[0].deck.length], [[], 26])
+	// with clues you may still place none
+	const g = playIt(set(2), CAPTIVATING)
+	assert.deepEqual([canTake(g), canSkip(g)], [top, true])
+	const kept = settle(pickOf(g, 'skip'))
+	quiet(kept)
+	assert.deepEqual([kept.invs[0].clues, here(kept)], [2, 0])
+	// the first card places the clue, the second must be taken too
+	const one = pickCode(g, TOME)
+	assert.deepEqual([one.invs[0].clues, here(one), canSkip(one)], [1, 1, false])
+	const two = pickCode(one, LEO)
+	assert.deepEqual([two.invs[0].clues, canSkip(two), canTake(two).length], [1, true, 4])
+	// the last clue: the search ends by itself after its 2 cards
+	const all = pickCode(pickCode(two, WEAPON), CAT)
+	quiet(all)
+	assert.deepEqual([handOf(all), all.invs[0].clues, here(all), all.invs[0].deck.length], [[TOME, LEO, WEAPON, CAT], 0, 2, 22])
+	// never more than 3 clues, also when Mandy shows 3 more cards
+	let more = settle(pickOf(playIt(set(5, ['06002']), CAPTIVATING), 'more'))
+	assert.equal(opts(more).length, 9)
+	for (const c of top) more = pickCode(more, c)
+	quiet(more)
+	assert.deepEqual([more.invs[0].clues, here(more), more.invs[0].hand.length], [2, 3, 6])
+	// Mandy's 1 more card comes without a clue, but not before one is placed
+	const extra = settle(pickOf(playIt(set(1, ['06002']), CAPTIVATING), 'take'))
+	const pair = pickCode(pickCode(extra, WEAPON), TOME)
+	assert.deepEqual([pair.invs[0].clues, canSkip(pair)], [0, true])
+	const third = pickCode(pair, MILAN)
+	quiet(third)
+	assert.deepEqual([handOf(third), here(third)], [[WEAPON, TOME, MILAN], 1])
+	// a short deck
+	const short = pickCode(playIt(edit(set(1), (x) => void x.invs[0].deck.splice(1)), CAPTIVATING), WEAPON)
+	quiet(short)
+	assert.deepEqual([handOf(short), short.invs[0].deck.length], [[WEAPON], 0])
+})
+
+test('"For my next trick...": a Spell or Item asset from the whole deck, played for 2 less, without attacks of opportunity', () => {
+	const [NEXT, MILAN, SHRIVELLING] = ['12011', '01533', '01060']
+	const set = (res: number, top = [WEAPON, MILAN, SHRIVELLING, TOME]) => edit(lib('12010', [NEXT], top), (x) => void (x.invs[0].resources = res))
+	// Shrivelling and the book (3) cost 1; the .45 (4) is too dear, and Dr. Milan is no Spell or Item
+	const g = playIt(set(1), NEXT)
+	assert.deepEqual(canTake(g).sort(), [SHRIVELLING, TOME].sort())
+	const cast = pickCode(g, SHRIVELLING)
+	quiet(cast)
+	assert.ok(inPlayOf(cast, SHRIVELLING))
+	assert.deepEqual([cast.invs[0].resources, cast.invs[0].actions, cast.invs[0].deck.length], [0, 2, 23])
+	// an enemy engaged with you does not attack
+	const foeHere = playIt(foe(set(1), { engaged: 0 }), NEXT)
+	assert.deepEqual([foeHere.invs[0].damage, foeHere.invs[0].horror], [0, 0])
+	assert.equal(foeHere.prompt?.kind === 'choose' && foeHere.prompt.then, 'heroFind')
+	// nothing to play: the search is over
+	quiet(playIt(set(5, [MILAN]), NEXT))
+})
+
 test('a bot plays Mandy with searches to the end, alone and with others', () => {
 	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
-	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521']
+	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521', '09047', '09047', '12011']
 	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['06002'], ['01501', '06002']]) {
 			const r = rand(11)
