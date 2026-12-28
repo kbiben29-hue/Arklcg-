@@ -964,7 +964,10 @@ test('Daisy (90001): stronger for each Tome, and one reading of them all', () =>
 	assert.equal(opts(g).length, 2)
 	quiet(pickOf(g, 'skip'))
 	assert.ok(abilityOptions(pickOf(g, 'skip'), g.invs[0], 'turn').find((a) => a.uid === 'inv')!.ok, 'not used up by looking')
-	g = settle(pickOf(g, opts(g)[0].id))
+	// Old Book of Lore searches first, then the next Tome
+	g = settle(pickOf(g, opts(g).find((o) => o.code === '01531')!.id))
+	assert.equal(g.prompt?.kind === 'choose' && g.prompt.then, 'heroFind')
+	g = settle(pickOf(g, 'skip'))
 	assert.equal(opts(g).length, 1)
 	g = settle(pickOf(g, opts(g)[0].id))
 	quiet(g)
@@ -2630,9 +2633,89 @@ test('skill cards of the newer sets: Guts draws for whoever takes the test, more
 	assert.deepEqual([skillBonus('60267').clues, b.clues, b.clues2, b.manual], [1, 1, 2, undefined])
 })
 
+test('searches for any card: Old Book of Lore and No Stone Unturned, for an investigator at your location', () => {
+	const [STONE, STONE5, BOOK3] = ['03026', '03307', '01686']
+	const use = (g: Game, code: string) => settle(apply(g, { t: 'ability', uid: inPlayOf(g, code).uid, ab: 0 }))
+	const alone = use(put(lib('01501', [], [WEAPON, TOOLS]), TOME), TOME)
+	assert.deepEqual(canTake(alone), [WEAPON, TOOLS, SKILL])
+	const got = pickCode(alone, WEAPON)
+	quiet(got)
+	assert.deepEqual([handOf(got), inPlayOf(got, TOME).exhausted, got.invs[0].actions], [[WEAPON], true, 2])
+	assert.equal(opts(playIt(lib('01501', [STONE], []), STONE)).length, 6)
+	assert.equal(opts(playIt(lib('01501', [STONE5], []), STONE5)).length, 20)
+	// two at the location: chosen by their cards, and the other one searches their own deck
+	const who = playIt(lib('01501', [STONE], [], ['01502']), STONE)
+	assert.deepEqual(opts(who).map((o) => o.code), ['01501', '01502'])
+	const other = settle(pickOf(who, '1'))
+	assert.equal(other.prompt?.kind === 'choose' && other.prompt.inv, 1)
+	const took = settle(pickOf(other, opts(other)[0].id))
+	quiet(took)
+	assert.deepEqual([took.invs[1].hand.length, took.invs[1].deck.length, took.invs[0].deck.length], [who.invs[1].hand.length + 1, who.invs[1].deck.length - 1, 20])
+	// elsewhere: not asked
+	assert.equal(opts(playIt(edit(lib('01501', [STONE], [], ['01502']), (x) => void (x.invs[1].loc = null as never)), STONE)).length, 6)
+	// Old Book of Lore (3): the card found is played for 1 secret and 2 less, or kept
+	const rich = edit(put(lib('01501', [], [WEAPON, SKILL]), BOOK3), (x) => void ((x.invs[0].resources = 2), (inPlayOf(x, BOOK3).uses = 2)))
+	const found = pickCode(use(rich, BOOK3), WEAPON)
+	assert.deepEqual(opts(found).map((o) => o.code), [WEAPON])
+	const cost = Math.max(0, PCARDS[WEAPON].cost! - 2)
+	const played = settle(pickOf(found, opts(found)[0].id))
+	quiet(played)
+	assert.ok(inPlayOf(played, WEAPON))
+	assert.deepEqual([played.invs[0].resources, inPlayOf(played, BOOK3).uses, played.invs[0].actions], [2 - cost, 1, 2])
+	const kept = settle(pickOf(found, 'skip'))
+	quiet(kept)
+	assert.deepEqual([handOf(kept), inPlayOf(kept, BOOK3).uses], [[WEAPON], 2])
+	// a skill cannot be played, and no secret means no offer
+	quiet(pickCode(use(rich, BOOK3), SKILL))
+	quiet(pickCode(use(edit(rich, (x) => void (inPlayOf(x, BOOK3).uses = 0)), BOOK3), WEAPON))
+})
+
+test('Mr. "Rook" and Mysterious Grimoire: how many cards, and the weaknesses among them are drawn as well', () => {
+	const [ROOK, GRIM, PARANOIA, AMNESIA] = ['05153', '12040', '01097', '01096']
+	const use = (code: string, top: string[], uses: number, team: string[] = []) => {
+		const g = edit(put(lib('01501', [], top, team), code), (x) => void (inPlayOf(x, code).uses = uses))
+		return settle(apply(g, { t: 'ability', uid: inPlayOf(g, code).uid, ab: 0 }))
+	}
+	const inDeck = (g: Game, code: string) => g.invs[0].deck.filter((c) => c.code === code).length
+	const g = use(ROOK, [WEAPON, PARANOIA, TOME, AMNESIA], 3)
+	assert.deepEqual(opts(g).map((o) => [o.id, o.code]), [['3', ROOK], ['6', ROOK], ['9', ROOK]])
+	assert.equal(inPlayOf(g, ROOK).uses, 2)
+	// one weakness: it comes along, and cannot be the card you choose
+	const three = settle(pickOf(g, '3'))
+	assert.equal(opts(three).length, 3)
+	assert.deepEqual(canTake(three), [WEAPON, TOME])
+	const one = pickCode(three, WEAPON)
+	quiet(one)
+	assert.deepEqual([handOf(one).includes(TOME), inDeck(one, PARANOIA), inDeck(one, AMNESIA), one.invs[0].resources], [false, 0, 1, 0])
+	// two: Rook draws one of them, your choice; also when you take no card
+	const six = settle(pickOf(settle(pickOf(g, '6')), 'skip'))
+	assert.deepEqual(opts(six).map((o) => o.code), [PARANOIA, AMNESIA])
+	const chose = pickCode(six, AMNESIA)
+	quiet(chose)
+	assert.deepEqual([inDeck(chose, PARANOIA), inDeck(chose, AMNESIA)], [1, 0])
+	// the Grimoire: 1 or 2 secrets, every weakness
+	const book = use(GRIM, [WEAPON, PARANOIA, TOME, AMNESIA], 4)
+	assert.deepEqual(opts(book).map((o) => o.id), ['3', '6'])
+	const small = settle(pickOf(book, '3'))
+	assert.deepEqual([opts(small).length, inPlayOf(small, GRIM).uses], [3, 3])
+	const big = settle(pickOf(book, '6'))
+	assert.deepEqual([opts(big).length, inPlayOf(big, GRIM).uses], [6, 2])
+	const all = pickCode(big, WEAPON)
+	quiet(all)
+	assert.deepEqual([inDeck(all, PARANOIA), inDeck(all, AMNESIA)], [0, 0])
+	// the last secret: only the small search; none left: not offered
+	assert.equal(opts(use(GRIM, [WEAPON], 1)).length, 3)
+	const empty = edit(put(lib('01501', [], []), GRIM), (x) => void (inPlayOf(x, GRIM).uses = 0))
+	assert.equal(abOf(empty, GRIM)?.ok, false)
+	// Mandy adds to the size chosen; Shocking Discovery cancels everything, weaknesses too
+	assert.equal(opts(settle(pickOf(settle(pickOf(use(ROOK, [], 3, ['06002']), '9')), 'more'))).length, 12)
+	const shock = settle(pickOf(use(ROOK, [SHOCK, PARANOIA, WEAPON], 3), '3'))
+	assert.deepEqual([inDeck(shock, PARANOIA), handOf(shock).includes(WEAPON)], [1, false])
+})
+
 test('a bot plays Mandy with searches to the end, alone and with others', () => {
 	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
-	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032']
+	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040']
 	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['06002'], ['01501', '06002']]) {
 			const r = rand(11)

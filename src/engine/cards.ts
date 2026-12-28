@@ -132,6 +132,8 @@ export function abilities(code: string): Ability[] {
 				if (!part) continue
 				if ((mm = part.match(/^Spend (\w+) resources?$/i))) ab.resources = n(mm[1])
 				else if ((mm = part.match(/^Spend (\w+) (\w+?)s?$/i))) ab.spend = { n: n(mm[1]), kind: mm[2].toLowerCase() }
+				// Mysterious Grimoire: the first secret; the second is spent when the size of the search is chosen
+				else if (code === '12040' && /^spend 1 or 2 secrets$/i.test(part)) ab.spend = { n: 1, kind: 'secret' }
 				else if (/^Exhaust /i.test(part)) ab.exhaust = true
 				else if (/^Discard /i.test(part) && part.includes(c.name)) ab.discardSelf = true
 				else if (timing === 'reaction' || /^(When|After|If)\b/i.test(part)) condition = part

@@ -1881,7 +1881,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	if (uid === 'inv' && i.code === HERO.carson) return void later(g, { k: 'heroCarson', inv: i.idx })
 	if (ab.discardSelf && uid !== 'inv') discardInPlay(g, i, ip)
 	const own = LOOKERS.includes(c.code) || !!FINDS[c.code]
-	if (own) later(g, { k: FINDS[c.code] ? 'heroFind' : 'heroScry', inv: i.idx, data: FINDS[c.code] ? { own: c.code } : c.code })
+	if (own) later(g, FINDS[c.code] ? findStart(g, i, c.code, ip.uid) : { k: 'heroScry', inv: i.idx, data: c.code })
 	else for (const e of ab.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
 	if (!own && (!ab.effects.length || !ab.auto)) later(g, { k: 'manual', inv: i.idx, code: c.code, text: ab.text })
 	if (ip.useKind && ip.uses === 0 && /supply|supplies|charge|secret|ammo/.test(ip.useKind) && /discard .* if it has no/i.test(PCARDS[c.code]?.text ?? '')) discardInPlay(g, i, ip)
@@ -2721,8 +2721,9 @@ const GLORIA_STEPS = ['heroUnroll', 'heroScroll', 'heroLook', 'heroLooked', 'her
 
 // ---- Searching your deck (`heroFind`), and Mandy Thompson, who makes a search better
 /** Cards whose search runs by itself: how many cards from the top (0: the whole deck), what is taken; `enters`: when the asset is played;
- *  `after`: a reaction that exhausts it (`findReacts`), to a test won or lost (then as many cards as it was won or lost by) or an enemy defeated */
-const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat' }> = {
+ *  `after`: a reaction that exhausts it (`findReacts`), to a test won or lost (then as many cards as it was won or lost by) or an enemy defeated;
+ *  `near`: an investigator at your location searches (`findStart`); `sizes`: how many cards, chosen first; `weak`: so many weaknesses among them are drawn as well */
+const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat'; near?: boolean; sizes?: number[]; weak?: number }> = {
 	'01532': { n: 0, traits: ['tome'], asset: true, enters: true }, // Research Librarian
 	'60260': { n: 6, traits: ['tome'], asset: true, enters: true }, // University Archivist
 	'11012': { n: 9, traits: ['firearm'], asset: true, enters: true }, // "Viola" Case
@@ -2736,7 +2737,17 @@ const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; even
 	'60326': { n: 1, traits: [], after: 'win' }, // Lucky Cigarette Case
 	'60105': { n: 6, traits: ['spirit'], event: true, after: 'defeat' }, // Boxing Gloves
 	'60127': { n: 9, traits: ['spirit'], event: true, after: 'defeat' },
+	'01531': { n: 3, traits: [], near: true }, // Old Book of Lore
+	'01686': { n: 3, traits: [], near: true },
+	'03026': { n: 6, traits: [], near: true }, // No Stone Unturned
+	'03307': { n: 0, traits: [], near: true },
+	'05153': { n: 3, traits: [], sizes: [3, 6, 9], weak: 1 }, // Mr. "Rook"
+	'12040': { n: 3, traits: [], sizes: [3, 6], weak: 99 }, // Mysterious Grimoire
 }
+/** Old Book of Lore (3): the card found may be played at once, for 1 of its secrets */
+const BOOK_PLAYS = '01686'
+/** Mysterious Grimoire: the second size costs a second secret */
+const GRIMOIRE = '12040'
 const MANDY = '06002'
 /** The key her reaction has when it is used by hand (tapping her portrait), so that both count */
 const MANDY_USED = `${MANDY}#0@round`
@@ -2744,8 +2755,9 @@ const SHOCKING = '06009'
 const DEAD_ENDS = '12006'
 /** [[Research]]: one of these for each search, when it is among the searched cards */
 const RESEARCH = { evidence: '06008', revelation: '06023', find: '06278' }
-/** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice */
-type Find = { own: string; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number }
+/** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice, 3 the weaknesses;
+ *  `by`: whose card it is, when `uid` is not the searcher's own */
+type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number }
 /** Mandy's elder sign: any card of the top 3, drawn or committed to the test, before its result (`own` is her own card) */
 const SIGN_FIND: (typeof FINDS)[string] = { n: 3, traits: [] }
 /** What the search turns up that must wait until the test is over: it could start a test of its own. (`before`: kept if the token is played again) */
@@ -2761,6 +2773,12 @@ function findReacts(g: Game, i: Investigator, after: 'win' | 'lose' | 'defeat', 
 	if (by === 0 || !i.deck.length) return []
 	return i.play.filter((c) => FINDS[c.code]?.after === after && findReady(g, i, c.uid)).map((c) => ({ k: 'heroFind', inv: i.idx, data: { own: c.code, uid: c.uid, top: by, ask: true } satisfies Find }))
 }
+/** A search by a card played or used by `i`: first who searches, when the card lets you choose */
+function findStart(g: Game, i: Investigator, own: string, uid?: number): Step {
+	const near = FINDS[own].near ? g.invs.filter((x) => !isOut(x) && !!x.loc && x.loc === i.loc) : []
+	return { k: near.length > 1 ? 'heroFindWho' : 'heroFind', inv: i.idx, data: { own, uid, by: i.idx } satisfies Find }
+}
+const isWeakness = (code: string) => !!PCARDS[code]?.subtype
 function findStep(g: Game, i: Investigator, s: Step): unknown {
 	const ch = s.choice as string | undefined
 	const secrets = () => i.play.filter((c) => c.useKind === 'secret')
@@ -2777,6 +2795,19 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	}
 	const d = s.data as Find
 	const { own, stage = 0, more = 0, take = 1 } = d
+	const tome = g.invs[d.by ?? i.idx]?.play.find((c) => c.uid === d.uid)
+	if (s.k === 'heroFindWho') {
+		if (!ch) return ask(`${nameOf(own)}: who searches their deck?`, g.invs.filter((x) => !isOut(x) && !!x.loc && x.loc === i.loc).map((x) => ({ id: String(x.idx), label: x.name, code: x.code })), 'heroFindWho', d)
+		return now(g, { k: 'heroFind', inv: Number(ch), data: d })
+	}
+	if (s.k === 'heroBook') {
+		const c = i.hand.find((x) => x.uid === d.pick)
+		if (!c || !tome?.uses || !heroPlayable(g, i, c, 2)) return
+		if (!ch) return ask(`${nameOf(own)}: spend 1 secret to play ${nameOf(c.code)} now, for 2 less?`, heroCards([c], () => `Play it (${Math.max(0, costOf(g, i, c.code) - 2)})`), 'heroBook', d, true)
+		if (ch === 'skip') return
+		tome.uses--
+		return heroPlay(g, i, c.uid, 2)
+	}
 	const sign = own === MANDY
 	const f = sign ? SIGN_FIND : { ...FINDS[own], n: d.top ?? FINDS[own].n }
 	const name = sign ? 'Elder sign' : nameOf(own)
@@ -2790,6 +2821,14 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 			if (tool && ch === 'yes') tool.exhausted = true
 			if (!ch) return ask(`${name}: search ${f.n ? `the top ${f.n === 1 ? 'card' : `${f.n} cards`} of ` : ''}your deck?`, [{ id: 'yes', label: 'Search', code: own }], 'heroFind', d, true)
 			return ch === 'skip' ? undefined : go({})
+		}
+		// how many cards: a bigger search only where the deck is deeper than the smaller one (and the Grimoire has a second secret)
+		if (f.sizes && d.top == null) {
+			const sizes = f.sizes.filter((_, k) => !k || (i.deck.length > f.sizes![k - 1] && (own !== GRIMOIRE || !!tome?.uses)))
+			if (!ch && sizes.length > 1) return ask(`${name}: how many cards do you search?`, sizes.map((x, k) => ({ id: String(x), label: `Top ${x} cards${own === GRIMOIRE ? ` (${k + 1} secret${k ? 's' : ''})` : ''}`, code: own })), 'heroFind', d)
+			const top = ch ? Number(ch) : sizes[0]
+			if (own === GRIMOIRE && top > sizes[0]) tome!.uses--
+			return go({ top })
 		}
 		// Mandy Thompson: 3 more cards or 1 more target, for an investigator at her location
 		const mandy = g.invs.find((x) => x.code === MANDY && !isOut(x) && !!x.loc && x.loc === i.loc && !x.used.includes(MANDY_USED))
@@ -2836,9 +2875,22 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 			...(ch === RESEARCH.find ? [{ k: 'manual', inv: i.idx, code: ch, text: 'It is kept in your hand. You must commit it to the next eligible skill test you perform. If that test is successful, draw 1 card.' }] : []),
 		)
 	}
-	// stage 2: take a card, once or (Mandy) twice, then shuffle
+	// at the end, the weaknesses that come along (Mr. "Rook": 1, chosen here if there are more), then the deck is shuffled
+	const finish = (left: number, chosen?: string) => {
+		const weak = f.weak ? i.deck.slice(0, left).filter((x) => isWeakness(x.code) && (!chosen || String(x.uid) === chosen)) : []
+		if (weak.length > (f.weak ?? 0)) return go({ stage: 3, n: left })
+		for (const x of weak) {
+			i.deck = i.deck.filter((y) => y !== x)
+			say(g, `${i.name} draws ${nameOf(x.code)} as well.`)
+			if (['treachery', 'enemy'].includes(PCARDS[x.code].type)) later(g, { k: 'weakness', inv: i.idx, uid: x.uid, code: x.code })
+			else i.hand.push(x)
+		}
+		mix()
+	}
 	const n = d.n!
-	const fits = (code: string) => !f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event')
+	if (stage === 3) return ch ? finish(n, ch) : ask(`${name}: which weakness do you draw as well?`, heroCards(i.deck.slice(0, n).filter((x) => isWeakness(x.code))), 'heroFind', d)
+	// stage 2: take a card, once or (Mandy) twice, then shuffle
+	const fits = (code: string) => !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
 	const pool = i.deck.slice(0, n)
 	const c = pool.find((x) => String(x.uid) === ch) ?? pool.find((x) => x.uid === d.pick)
 	const evil = !!c && !!PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)
@@ -2854,9 +2906,10 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		if (evil) sign ? afterTest(g, drawn) : later(g, drawn)
 		else if (ch === 'commit') for (const t of [g.test!, g.test!.before!.test]) t.committed.push({ ...c, owner: i.idx })
 		else i.hand.push(c)
+		if (own === BOOK_PLAYS && tome?.uses && !evil) later(g, { k: 'heroBook', inv: i.idx, data: { ...d, pick: c.uid } })
 		if (take > 1 && i.deck.slice(0, n - 1).some((x) => fits(x.code))) return go({ n: n - 1, take: take - 1, pick: undefined })
 	}
-	if (ch) return mix()
+	if (ch) return finish(c ? n - 1 : n)
 	const what = f.traits.length ? `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : f.event ? 'event' : 'card'}` : 'card'
 	const hits = pool.filter((x) => fits(x.code))
 	if (!hits.length) say(g, `${i.name} finds no ${what}.`)
@@ -2865,7 +2918,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	if (!shown.length) return mix()
 	const t = g.test
 	if (sign && t) return ask(`Elder sign, ${t.autoFail ? 'but the test fails automatically' : `${testTotal(g)} against ${t.diff}`}: ${take > 1 ? `choose up to ${take} cards, one at a time` : 'choose 1 card'}, to draw or commit`, shown.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)}${canCommit(g, i, x) ? ` (+${iconsFor(x.code, t.skill)})` : ''}`, code: x.code })), 'heroFind', d, true)
-	return ask(hits.length ? `${name}: take ${take > 1 ? `up to ${take} cards, one at a time` : `1 ${what}`}` : `${name}: there is no ${what} among these cards`, shown.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })), 'heroFind', d, true)
+	return ask(hits.length ? `${name}: take ${take > 1 ? `up to ${take} cards, one at a time` : `1 ${what}`}${pool.some((x) => f.weak && isWeakness(x.code)) ? ` (${f.weak === 1 ? '1 weakness is' : 'the weaknesses are'} drawn as well)` : ''}` : `${name}: there is no ${what} among these cards`, shown.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })), 'heroFind', d, true)
 }
 
 function heroOwnStep(g: Game, i: Investigator, s: Step): void {
@@ -2876,7 +2929,7 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		delete t.open
 		return t.committed.length > (s.data as number) ? heroReplay(g, t.draws!) : heroBack(g)
 	}
-	if ((s.k === 'heroFind' || s.k === 'heroRevelation') && !isOut(i)) return void findStep(g, i, s)
+	if (['heroFind', 'heroFindWho', 'heroBook', 'heroRevelation'].includes(s.k) && !isOut(i)) return void findStep(g, i, s)
 	if (GLORIA_STEPS.includes(s.k) && !isOut(i)) return void gloriaStep(g, i, s)
 	if (isOut(i)) return
 	const ch = s.choice as string
@@ -5353,7 +5406,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	if (AETHERIC.includes(c.code)) return later(g, { k: 'heroAether', inv: i.idx, code: c.code })
 	const ev = eventEffects(c.code)
 	if (c.code === FATES[0]) later(g, { k: 'heroScry', inv: i.idx, data: c.code })
-	else if (FINDS[c.code]) later(g, { k: 'heroFind', inv: i.idx, data: { own: c.code } })
+	else if (FINDS[c.code]) later(g, findStart(g, i, c.code))
 	else if (c.code === FIRST_WATCH) return // `heroWatch` goes on with it, before the rest of the mythos phase
 	else if (c.code === FATES[1]) later(g, { k: 'heroLook', inv: i.idx, data: { n: 4, next: 'heroFatesToken' } })
 	else for (const e of ev.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
