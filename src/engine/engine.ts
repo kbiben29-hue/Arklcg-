@@ -1467,6 +1467,7 @@ export function playable(g: Game, i: Investigator, c: PlayerCard, asked = false)
 	if (costOf(g, i, c.code) - (aminaCan(i, c.code) ? 3 : 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
 	if (!fast && i.actions < 1 && !heroExtraPlays(g, i, c.code)) return { ok: false, why: 'No actions left', fast }
 	if (c.code === FAVORS && !favorAllies(i).length) return { ok: false, why: 'No Ally to return', fast }
+	if (c.code === NAMERS.lucid && !i.play.length && !i.hand.some((x) => x.uid !== c.uid)) return { ok: false, why: 'No card to choose', fast }
 	if (AETHERIC.includes(c.code)) {
 		if (fluxOf(i)?.code !== FLUX_ON) return { ok: false, why: 'Flux Stabilizer is inactive', fast }
 		if (!aetherAt(g, i, c.code).length) return { ok: false, why: 'No enemy to use it on', fast }
@@ -2752,7 +2753,20 @@ const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; even
 	'03158': { n: 9, traits: ['ally'], asset: true, plays: true }, // Calling in Favors
 	'09047': { n: 6, traits: [], clues: 3 }, // Captivating Discovery
 	[TRICK]: { n: 0, traits: ['spell', 'item'], asset: true, plays: true, less: 2 }, // "For my next trick..."
+	'06202': { n: 0, traits: ['spell'] }, // Word of Command
+	'06205': { n: 0, traits: [] }, // Lucid Dreaming
 }
+/** Searches for a copy of one card, chosen first (`heroName`, then `Find.only`): a Spell of your deck by name, or a card in your play area or hand */
+const NAMERS = { word: '06202', lucid: '06205' }
+/** The cards to choose from, each name once; for Lucid Dreaming those with a copy in the deck come first */
+function namable(i: Investigator, own: string): PlayerCard[] {
+	const once = (cs: PlayerCard[]) => cs.filter((c, k) => cs.findIndex((x) => nameOf(x.code) === nameOf(c.code)) === k)
+	if (own === NAMERS.word) return once(i.deck.filter((c) => hasTrait(c.code, 'spell'))).sort((a, b) => nameOf(a.code).localeCompare(nameOf(b.code)))
+	const all = once([...i.hand, ...i.play])
+	return [...all.filter((c) => copyLeft(i, c.code)), ...all.filter((c) => !copyLeft(i, c.code))]
+}
+/** Cards are copies of each other when they have the same name, whatever their level */
+const copyLeft = (i: Investigator, code: string) => i.deck.some((c) => nameOf(c.code) === nameOf(code))
 /** Calling in Favors: first an Ally asset goes back to its owner's hand (`heroFavor`), then the search */
 const FAVORS = '03158'
 /** The Allies it can return: player cards with a cost; not those that belong to the scenario */
@@ -2772,8 +2786,8 @@ const DEAD_ENDS = '12006'
 /** [[Research]]: one of these for each search, when it is among the searched cards */
 const RESEARCH = { evidence: '06008', revelation: '06023', find: '06278' }
 /** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice, 3 the weaknesses;
- *  `by`: whose card it is, when `uid` is not the searcher's own; `off`: how much less the card found costs; `paid`, `got`: clues placed and cards taken so far (Captivating Discovery) */
-type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number; off?: number; paid?: number; got?: number }
+ *  `by`: whose card it is, when `uid` is not the searcher's own; `off`: how much less the card found costs; `paid`, `got`: clues placed and cards taken so far (Captivating Discovery); `only`: the one name that can be taken */
+type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number; off?: number; paid?: number; got?: number; only?: string }
 /** Mandy's elder sign: any card of the top 3, drawn or committed to the test, before its result (`own` is her own card) */
 const SIGN_FIND: (typeof FINDS)[string] = { n: 3, traits: [] }
 /** What the search turns up that must wait until the test is over: it could start a test of its own. (`before`: kept if the token is played again) */
@@ -2818,6 +2832,16 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		return now(g, { k: 'heroFind', inv: i.idx, data: { own: FAVORS, off: PCARDS[c.code].cost ?? 0 } satisfies Find })
 	}
 	const d = s.data as Find
+	if (s.k === 'heroName') {
+		const cards = namable(i, d.own)
+		const c = cards.find((x) => String(x.uid) === ch)
+		// no Spell left in the deck: it is searched all the same
+		if (!cards.length) return now(g, { k: 'heroFind', inv: i.idx, data: d })
+		const lucid = d.own === NAMERS.lucid
+		if (!c) return ask(lucid ? 'Lucid Dreaming: find another copy of which card?' : 'Word of Command: which Spell do you name?', heroCards(cards, (x) => `${nameOf(x.code)}${lucid && !copyLeft(i, x.code) ? ' (no copy in your deck)' : ''}`), 'heroName', d)
+		say(g, `${i.name} ${!lucid ? 'names' : i.hand.includes(c) ? 'reveals' : 'chooses'} ${nameOf(c.code)}.`)
+		return now(g, { k: 'heroFind', inv: i.idx, data: { ...d, only: nameOf(c.code) } satisfies Find })
+	}
 	const { own, stage = 0, more = 0, take = 1 } = d
 	const tome = g.invs[d.by ?? i.idx]?.play.find((c) => c.uid === d.uid)
 	if (s.k === 'heroFindWho') {
@@ -2919,7 +2943,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	let { paid = 0, got = 0 } = d
 	const free = () => got < 2 * paid + (paid ? take - 1 : 0)
 	const canPay = () => !!i.loc && paid < (f.clues ?? 0) && i.clues > 0
-	const fits = (code: string) => (!f.clues || free() || canPay()) && (!f.plays || heroPlayable(g, i, { uid: 0, code }, off)) && !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
+	const fits = (code: string) => (!d.only || nameOf(code) === d.only) && (!f.clues || free() || canPay()) && (!f.plays || heroPlayable(g, i, { uid: 0, code }, off)) && !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
 	const pool = i.deck.slice(0, n)
 	const c = pool.find((x) => String(x.uid) === ch) ?? pool.find((x) => x.uid === d.pick)
 	const evil = !!c && !!PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)
@@ -2953,7 +2977,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		if (again) return
 	}
 	if (ch) return finish(c ? n - 1 : n)
-	const what = f.traits.length ? `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : f.event ? 'event' : 'card'}` : 'card'
+	const what = d.only ? `copy of ${d.only}` : f.traits.length ? `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : f.event ? 'event' : 'card'}` : 'card'
 	const hits = pool.filter((x) => fits(x.code))
 	if (!hits.length) say(g, `${i.name} finds no ${what}${f.plays ? ' to play' : ''}.`)
 	// the top cards are all shown; of a whole deck only those that can be taken
@@ -2977,7 +3001,7 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		delete t.open
 		return t.committed.length > (s.data as number) ? heroReplay(g, t.draws!) : heroBack(g)
 	}
-	if (['heroFind', 'heroFindWho', 'heroBook', 'heroFavor', 'heroRevelation'].includes(s.k) && !isOut(i)) return void findStep(g, i, s)
+	if (['heroFind', 'heroFindWho', 'heroName', 'heroBook', 'heroFavor', 'heroRevelation'].includes(s.k) && !isOut(i)) return void findStep(g, i, s)
 	if (GLORIA_STEPS.includes(s.k) && !isOut(i)) return void gloriaStep(g, i, s)
 	if (isOut(i)) return
 	const ch = s.choice as string
@@ -5455,6 +5479,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	const ev = eventEffects(c.code)
 	if (c.code === FATES[0]) later(g, { k: 'heroScry', inv: i.idx, data: c.code })
 	else if (c.code === FAVORS) later(g, { k: 'heroFavor', inv: i.idx })
+	else if (Object.values(NAMERS).includes(c.code)) later(g, { k: 'heroName', inv: i.idx, data: { own: c.code } satisfies Find })
 	else if (FINDS[c.code]) later(g, findStart(g, i, c.code))
 	else if (c.code === FIRST_WATCH) return // `heroWatch` goes on with it, before the rest of the mythos phase
 	else if (c.code === FATES[1]) later(g, { k: 'heroLook', inv: i.idx, data: { n: 4, next: 'heroFatesToken' } })

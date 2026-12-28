@@ -2841,9 +2841,48 @@ test('"For my next trick...": a Spell or Item asset from the whole deck, played 
 	quiet(playIt(set(5, [MILAN]), NEXT))
 })
 
+test('Word of Command and Lucid Dreaming: a card is named or chosen first, then a copy of it comes from the whole deck', () => {
+	const [WORD, LUCID, SHRIVELLING, SHRIVELLING5, WARD] = ['06202', '06205', '01060', '02306', '01065']
+	const top = [WEAPON, SHRIVELLING, TOME, SHRIVELLING5, WARD]
+	// each Spell name once; then both levels of the one that was named, and nothing else
+	const g = playIt(lib('01505', [WORD], top), WORD)
+	assert.deepEqual(opts(g).map((o) => o.code), [SHRIVELLING, WARD])
+	const look = settle(pickOf(g, opts(g)[0].id))
+	assert.deepEqual(canTake(look), [SHRIVELLING, SHRIVELLING5])
+	const got = pickCode(look, SHRIVELLING5)
+	quiet(got)
+	assert.deepEqual([handOf(got), got.invs[0].deck.length, got.invs[0].actions], [[SHRIVELLING5], 24, 2])
+	// no Spell in the deck: nothing to name, nothing found
+	const none = playIt(lib('01505', [WORD], [WEAPON]), WORD)
+	quiet(none)
+	assert.deepEqual([handOf(none), none.invs[0].deck.length], [[], 21])
+	// Mandy: a second copy of the same card, no other Spell
+	const m = playIt(lib('06002', [WORD], top), WORD)
+	const two = settle(pickOf(settle(pickOf(m, opts(m)[0].id)), 'take'))
+	const both = settle(pickCode(two, SHRIVELLING))
+	assert.deepEqual(canTake(both), [SHRIVELLING5])
+	const done = pickCode(both, SHRIVELLING5)
+	quiet(done)
+	assert.deepEqual(handOf(done), [SHRIVELLING, SHRIVELLING5])
+	// Lucid Dreaming: a card in hand or in play; those with a copy in the deck come first
+	const dream = playIt(put(lib('01505', [LUCID, WARD, '01088'], [WEAPON, WARD, TOME]), WEAPON), LUCID)
+	assert.deepEqual(opts(dream).map((o) => [o.code, /no copy/.test(o.label)]), [[WARD, false], [WEAPON, false], ['01088', true]])
+	const gun = settle(pickOf(dream, opts(dream)[1].id))
+	assert.deepEqual(canTake(gun), [WEAPON])
+	const armed = pickCode(gun, WEAPON)
+	quiet(armed)
+	assert.deepEqual([handOf(armed), inPlayOf(armed, WEAPON).exhausted ?? false], [[WARD, '01088', WEAPON], false])
+	const miss = settle(pickOf(dream, opts(dream)[2].id))
+	quiet(miss)
+	assert.equal(miss.invs[0].deck.length, 23)
+	// alone in your hand with nothing in play, it cannot be played
+	const bare = lib('01505', [LUCID], [])
+	assert.equal(playable(bare, bare.invs[0], bare.invs[0].hand[0]).why, 'No card to choose')
+})
+
 test('a bot plays Mandy with searches to the end, alone and with others', () => {
 	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
-	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521', '09047', '09047', '12011']
+	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521', '09047', '09047', '12011', '06202', '06205', '06205']
 	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['06002'], ['01501', '06002']]) {
 			const r = rand(11)

@@ -191,6 +191,9 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-28 (12j, fifteenth part: Captivating Discovery and "For my next trick..."; `clues`, `less` in `FINDS`, `TRICK` in engine.ts), for everyone; Mandy counts. Captivating Discovery: the first card taken places 1 clue, the
     second comes with it, 3 clues at most; with no clue the cards are only seen. "For my next trick..." plays the asset found for 2 less, and does not provoke. Guesses (no rulings looked up): you see the cards before you decide
     about clues; with Mandy's 1 more target you get 1 more card in all, only once a clue is placed; an asset you cannot pay for cannot be chosen, and you may play nothing.
+  - Done 2026-12-28 (12j, sixteenth part: Word of Command and Lucid Dreaming; `NAMERS`, `namable`, `heroName`, `Find.only` in engine.ts), for everyone; Mandy counts (a second copy). The Spells of your deck, or the cards in your hand
+    and play area, are shown first; then a copy of the one chosen comes from the whole deck. Guesses (no rulings looked up): cards with the same name are copies whatever their level; only Spells still in the deck can be named; cards in
+    your threat area cannot be chosen.
   - Left, 12j (the rest, one or two per chat), in this order: Mandy, third part (her reaction and the Research cards for the other searches: `valeSearch`, Monterey (90062), Elina Harper's grocery, and cards still by hand such as
     Backpack, Flare (its exile must reach the campaign log), Whitton Greene (who revealed the location is not always known), and searches of the encounter deck), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
