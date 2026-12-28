@@ -180,6 +180,8 @@ export interface SkillTest {
 	/** every token as drawn, in any scenario; `before` is the test as it stood then, for cancelling or replacing one */
 	draws?: string[]
 	before?: { test: SkillTest; bag: string[] }
+	/** Mandy is still searching for her elder sign: the result is not final */
+	open?: boolean
 	/** how many times tokens were revealed anew (Wendy, Mateo, Silas) */
 	again?: number
 	/** tokens due beyond the usual one, and tokens cancelled that stay out until the test ends (Jacqueline, Agatha) */

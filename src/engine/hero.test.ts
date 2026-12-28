@@ -2406,6 +2406,7 @@ test('a bot plays Lily with all four Disciplines to the end, alone and with othe
 })
 
 // ---- searching your deck, and Mandy Thompson
+const SKILL_W = '01089' // Guts
 const [TOOLS, LIBRARIAN, INITIATE, TOME, WEAPON, EVIDENCE, SHOCK, REVEAL, FINDER] = ['12023', '01532', '60455', '01531', '01516', '06008', '06009', '06023', '06278']
 /** A game with exactly this on top of the deck (nothing else in it fits any search), and these cards in hand */
 const lib = (code: string, held: string[], top: string[], others: string[] = []) => edit(start(code, others), (x) => {
@@ -2510,6 +2511,64 @@ test('Research cards, Shocking Discovery and Dead Ends among the searched cards'
 	// drawn, Shocking Discovery goes back into the deck
 	const back = settle(step(lib('01501', [], []), { k: 'weakness', inv: 0, uid: 9998, code: SHOCK }))
 	assert.ok(back.invs[0].deck.some((c) => c.uid === 9998))
+})
+
+test("Mandy's elder sign: 1 of the top 3 cards, drawn or committed, before the result", () => {
+	const sign = (top: string[], base: number, bag = ['elder_sign']) => {
+		const g = draw(lib('06002', [], top), base, bag)
+		assert.deepEqual(ids(g), ['more', 'take'])
+		return g
+	}
+	const GUTS = SKILL_W
+	const g = pickOf(sign([ASSET, GUTS, WEAPON], 1), 'skip')
+	assert.equal(opts(g).length, 3)
+	assert.equal(canCancel(g), false)
+	assert.equal(g.test!.open, true)
+	// committed: +2 turns 1 against 3 into a success; it lands in the discard pile
+	const asked = pickOf(g, opts(g).find((o) => o.code === GUTS)!.id)
+	assert.deepEqual(opts(asked).map((o) => [o.id, o.code]), [['commit', GUTS], ['draw', GUTS]])
+	const c = pickOf(asked, 'commit')
+	assert.equal(c.prompt?.kind, 'result')
+	assert.deepEqual([c.test!.total, c.test!.success, c.test!.open, c.test!.draws], [3, true, undefined, ['elder_sign']])
+	const over = settle(c)
+	quiet(over)
+	assert.ok(over.invs[0].discard.some((x) => x.code === GUTS))
+	// drawn, or a card with no icon for this test: in hand, and the result stands
+	const d = pickOf(asked, 'draw')
+	assert.deepEqual([d.prompt?.kind, d.test!.success, handOf(d)], ['result', false, [GUTS]])
+	assert.deepEqual(handOf(pickOf(g, opts(g).find((o) => o.code === WEAPON)!.id)), [WEAPON])
+	// Skip takes nothing; every card is still there
+	const none = pickOf(g, 'skip')
+	assert.deepEqual([none.prompt?.kind, handOf(none), none.invs[0].deck.length], ['result', [], 23])
+	// her own reaction: 3 more cards, or a second card, one committed and one drawn
+	assert.equal(opts(pickOf(sign([], 1), 'more')).length, 6)
+	let two = pickOf(sign([GUTS, WEAPON], 1), 'take')
+	two = pickOf(pickOf(two, opts(two)[0].id), 'commit')
+	assert.equal(opts(two).length, 2)
+	two = pickOf(two, opts(two).find((o) => o.code === WEAPON)!.id)
+	assert.deepEqual([two.test!.success, handOf(two)], [true, [WEAPON]])
+	// another token, another investigator's elder sign, an empty deck: nothing is asked
+	assert.equal(draw(lib('06002', [], []), 1, ['0']).prompt?.kind, 'result')
+	assert.equal(draw(lib('01501', [], [], ['06002']), 1, ['elder_sign']).prompt?.kind, 'result')
+	assert.equal(draw(edit(lib('06002', [], []), (x) => void (x.invs[0].deck = [])), 1, ['elder_sign']).prompt?.kind, 'result')
+})
+
+test("Mandy's elder sign: an encounter card or a weakness waits until the test is over", () => {
+	const g = lib('06002', [], [WEAPON, SHOCK])
+	const s = pickOf(draw(g, 5, ['elder_sign']), 'skip')
+	assert.equal(s.encDeck.length, g.encDeck.length)
+	const told = apply(s, { t: 'continue' })
+	assert.deepEqual([told.prompt?.kind, told.test!.success, told.encDeck.length], ['result', true, g.encDeck.length])
+	assert.equal(settle(told).encDeck.length, g.encDeck.length - 1)
+	const w = pickOf(draw(lib('06002', [], ['01097']), 5, ['elder_sign']), 'skip')
+	const got = pickOf(w, opts(w).find((o) => o.code === '01097')!.id)
+	assert.deepEqual([got.prompt?.kind, handOf(got)], ['result', []])
+	assert.ok(settle(got).invs[0].resources < got.invs[0].resources)
+	// Father Mateo's elder sign in place of an auto-fail counts too, once
+	const m = pickOf(help(draw(lib('06002', [], [SKILL_W], ['04004']), 1, ['auto_fail']), 1), 'skip')
+	const won = pickOf(pickOf(m, opts(m).find((o) => o.code === SKILL_W)!.id), 'commit')
+	assert.deepEqual([won.prompt?.kind, won.test!.success], ['result', true])
+	quiet(settle(won))
 })
 
 test('a bot plays Mandy with searches to the end, alone and with others', () => {

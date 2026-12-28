@@ -176,12 +176,16 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     Right Tool for the Job, Arcane Initiate (both; its doom or horror on entering play is still by hand). A search card with the same wording is one line in `FINDS`. Mandy is asked first (3 more cards or 1 more target; the limit is shared with using her by hand).
     Among the searched cards: Occult Evidence, Astounding Revelation, Shocking Discovery (which also goes back into the deck when drawn) and Dead Ends work by themselves; Surprising Find waits in the hand, its must-commit and extra card by
     hand. Guesses: a secret goes only on an asset with secrets; the investigator who searches decides about Mandy; Shocking Discovery comes before Dead Ends.
-  - Left, 12j (the rest, one or two per chat), in this order: Mandy, second half (her elder sign; her reaction and the Research cards for the other searches: `valeSearch`, Monterey (90062), Elina Harper's grocery, and cards still by hand such as
+  - Done 2026-12-27 (12j, eleventh part: Mandy's elder sign; `SIGN_FIND`, `afterTest`, `heroSigned` in engine.ts, `SkillTest.open`): the top 3 cards as soon as the token is known, one drawn or (with an icon for this test)
+    committed, then the result. Her reaction and the Research cards count for it too. Guesses (no rulings looked up): a weakness she takes, and the encounter card of Shocking Discovery, wait until the test is over; taking
+    nothing is allowed.
+  - Found on the way, not fixed: the 2026 core text of Guts and its kin ("If this test is successful, the performing investigator draws 1 card.") is not read by `skillBonus` in cards.ts, so no card is drawn. Do it first in the next step.
+  - Left, 12j (the rest, one or two per chat), in this order: Mandy, third part (her reaction and the Research cards for the other searches: `valeSearch`, Monterey (90062), Elina Harper's grocery, and cards still by hand such as
     Mr. "Rook", Mysterious Grimoire, Backpack, Flare, Calling in Favors, Captivating Discovery, Whitton Greene, Boxing Gloves, Rabbit's Foot, Lucky Cigarette Case, and searches of the encounter deck), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,
-    Joe (05002), Preston, Diana, Rita, Marie (05006), Tommy (06001), Mandy, Luke, Patrice, Amanda, Silas, Norman's swap, Monterey (08007), Carson on another's test, Amina, Darrell, Charlie, Wilson,
+    Joe (05002), Preston, Diana, Rita, Marie (05006), Tommy (06001), Luke, Patrice, Amanda, Silas, Norman's swap, Monterey (08007), Carson on another's test, Amina, Darrell, Charlie, Wilson,
     Alessandra, Hank, Marion, Michael, Nathaniel, Winifred, Stella, Miguel, "Skids" (90008), Pete (90046), Jim (90049). Several per chat.
 - [ ] **13. Part 2: reactions with triggers** ("after you…", "when…") on assets and events.
 - [ ] **14. Part 3: "instead" effects** (cancel, replace, redirect damage and horror).

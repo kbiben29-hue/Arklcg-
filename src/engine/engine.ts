@@ -2740,7 +2740,15 @@ const DEAD_ENDS = '12006'
 /** [[Research]]: one of these for each search, when it is among the searched cards */
 const RESEARCH = { evidence: '06008', revelation: '06023', find: '06278' }
 /** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice */
-type Find = { own: string; ask?: boolean; stage?: number; more?: number; take?: number; n?: number }
+type Find = { own: string; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number }
+/** Mandy's elder sign: any card of the top 3, drawn or committed to the test, before its result (`own` is her own card) */
+const SIGN_FIND: (typeof FINDS)[string] = { n: 3, traits: [] }
+/** What the search turns up that must wait until the test is over: it could start a test of its own. (`before`: kept if the token is played again) */
+function afterTest(g: Game, s: Step) {
+	const t = g.test!
+	t.after.push(s)
+	t.before?.test.after.push(structuredClone(s))
+}
 function findStep(g: Game, i: Investigator, s: Step): unknown {
 	const ch = s.choice as string | undefined
 	const secrets = () => i.play.filter((c) => c.useKind === 'secret')
@@ -2757,8 +2765,9 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	}
 	const d = s.data as Find
 	const { own, stage = 0, more = 0, take = 1 } = d
-	const f = FINDS[own]
-	const name = nameOf(own)
+	const sign = own === MANDY
+	const f = sign ? SIGN_FIND : FINDS[own]
+	const name = sign ? 'Elder sign' : nameOf(own)
 	const go = (x: Partial<Find>, ...first: Step[]) => now(g, ...first, { k: 'heroFind', inv: i.idx, data: { ...d, ask: false, ...x } })
 	const mix = () => void (i.deck = shuffle(i.deck, rng(g)))
 	if (stage === 0) {
@@ -2795,7 +2804,8 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 				const text = stop === SHOCKING ? 'It was among the searched cards: it is discarded, the search is cancelled, and you draw the top card of the encounter deck.' : 'It was among the searched cards: you draw it, and the search is cancelled.'
 				say(g, `${nameOf(stop)}: the search is cancelled.`)
 				notice(g, { kind: 'notice', style: 'card', title: nameOf(stop), code: stop, text })
-				return stop === SHOCKING ? now(g, { k: 'surge', inv: i.idx }) : undefined
+				if (stop !== SHOCKING) return
+				return sign ? afterTest(g, { k: 'surge', inv: i.idx }) : now(g, { k: 'surge', inv: i.idx })
 			}
 			const found = Object.values(RESEARCH).filter((c) => seen.includes(c))
 			if (found.length) return ask('Research: use one of these cards you found?', found.map((code) => ({ id: code, label: nameOf(code), code })), 'heroFind', d, true)
@@ -2813,28 +2823,44 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	}
 	// stage 2: take a card, once or (Mandy) twice, then shuffle
 	const n = d.n!
-	const fits = (code: string) => f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset')
+	const fits = (code: string) => !f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset')
 	const pool = i.deck.slice(0, n)
-	const c = pool.find((x) => String(x.uid) === ch)
+	const c = pool.find((x) => String(x.uid) === ch) ?? pool.find((x) => x.uid === d.pick)
+	const evil = !!c && !!PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)
+	if (c && sign && d.pick == null && !evil && canCommit(g, i, c)) {
+		const data: Find = { ...d, pick: c.uid }
+		return ask(`Elder sign: commit ${nameOf(c.code)} to this test, or draw it?`, [{ id: 'commit', label: `Commit it: +${iconsFor(c.code, g.test!.skill)}`, code: c.code }, { id: 'draw', label: 'Draw it', code: c.code }], 'heroFind', data)
+	}
 	if (c) {
 		i.deck = i.deck.filter((x) => x !== c)
-		say(g, `${i.name} takes ${nameOf(c.code)}.`)
+		say(g, `${i.name} ${ch === 'commit' ? 'commits' : 'takes'} ${nameOf(c.code)}.`)
 		// a weakness that comes to a hand is resolved as if it were drawn
-		if (PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)) later(g, { k: 'weakness', inv: i.idx, uid: c.uid, code: c.code })
+		const drawn: Step = { k: 'weakness', inv: i.idx, uid: c.uid, code: c.code }
+		if (evil) sign ? afterTest(g, drawn) : later(g, drawn)
+		else if (ch === 'commit') for (const t of [g.test!, g.test!.before!.test]) t.committed.push({ ...c, owner: i.idx })
 		else i.hand.push(c)
-		if (take > 1 && i.deck.slice(0, n - 1).some((x) => fits(x.code))) return go({ n: n - 1, take: take - 1 })
+		if (take > 1 && i.deck.slice(0, n - 1).some((x) => fits(x.code))) return go({ n: n - 1, take: take - 1, pick: undefined })
 	}
 	if (ch) return mix()
-	const what = `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : 'card'}`
+	const what = sign ? 'card' : `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : 'card'}`
 	const hits = pool.filter((x) => fits(x.code))
 	if (!hits.length) say(g, `${i.name} finds no ${what}.`)
 	// the top cards are all shown; of a whole deck only those that can be taken
 	const shown = f.n ? [...hits, ...pool.filter((x) => !hits.includes(x))] : hits
 	if (!shown.length) return mix()
+	const t = g.test
+	if (sign && t) return ask(`Elder sign, ${t.autoFail ? 'but the test fails automatically' : `${testTotal(g)} against ${t.diff}`}: ${take > 1 ? `choose up to ${take} cards, one at a time` : 'choose 1 card'}, to draw or commit`, shown.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)}${canCommit(g, i, x) ? ` (+${iconsFor(x.code, t.skill)})` : ''}`, code: x.code })), 'heroFind', d, true)
 	return ask(hits.length ? `${name}: take ${take > 1 ? `up to ${take} cards, one at a time` : `1 ${what}`}` : `${name}: there is no ${what} among these cards`, shown.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })), 'heroFind', d, true)
 }
 
 function heroOwnStep(g: Game, i: Investigator, s: Step): void {
+	// Mandy's elder sign is done: the token counts again with what she committed, or the result stands
+	if (s.k === 'heroSigned') {
+		const t = g.test
+		if (!t) return
+		delete t.open
+		return t.committed.length > (s.data as number) ? heroReplay(g, t.draws!) : heroBack(g)
+	}
 	if ((s.k === 'heroFind' || s.k === 'heroRevelation') && !isOut(i)) return void findStep(g, i, s)
 	if (GLORIA_STEPS.includes(s.k) && !isOut(i)) return void gloriaStep(g, i, s)
 	if (isOut(i)) return
@@ -3912,10 +3938,17 @@ function heroBack(g: Game) {
 const minhKey = (owner: number) => `heroMinh${owner}@round`
 /** Tokens are revealed, and the test as it stood is kept for whoever may answer them. */
 function revealFor(g: Game, forced: string[] = []) {
-	const answers = g.invs.some((i) => !isOut(i) && ([HERO.wendy, HERO.mateo, HERO.silas] as string[]).concat(AGATHAS).includes(i.code))
+	const answers = g.invs.some((i) => !isOut(i) && ([HERO.wendy, HERO.mateo, HERO.silas, MANDY] as string[]).concat(AGATHAS).includes(i.code))
 	const before = answers ? { test: structuredClone(g.test!), bag: [...g.bag] } : undefined
 	revealToken(g, forced)
 	if (before) g.test!.before = before
+	const t = g.test!
+	const i = g.invs[t.inv]
+	if (i.code !== MANDY || !t.draws?.includes('elder_sign') || !i.deck.length || i.used.includes('heroMandy@test')) return
+	i.used.push('heroMandy@test')
+	t.open = true
+	g.prompt = null
+	now(g, { k: 'heroFind', inv: i.idx, data: { own: MANDY } }, { k: 'heroSigned', inv: i.idx, data: t.committed.length })
 }
 /** The reveal again from where it stood: `draws` come up first, in order, then new tokens if more are due. */
 function heroReplay(g: Game, draws: string[]) {
