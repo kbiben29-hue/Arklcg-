@@ -201,14 +201,21 @@ export function eventEffects(code: string): { effects: Eff[]; auto: boolean } {
 	return parseEffects(text)
 }
 
-/** What a skill card does when its test succeeds. */
-export function skillBonus(code: string): { draw: number; clues: number; dmg: number; manual?: string } {
+/** What a skill card does when its test succeeds (`draw2`, `clues2`: by 2 or more; `performer`: whoever takes the test draws). */
+export function skillBonus(code: string): { draw: number; clues: number; dmg: number; draw2?: number; clues2?: number; performer?: boolean; manual?: string } {
 	const t = strip(PCARDS[code]?.text ?? '')
-	const out = { draw: 0, clues: 0, dmg: 0, manual: undefined as string | undefined }
+	const out = { draw: 0, clues: 0, dmg: 0 } as ReturnType<typeof skillBonus>
 	if (!t) return out
 	let m: RegExpMatchArray | null
 	if ((m = t.match(/If this skill test is successful, draw (\w+) cards?\.?$/))) out.draw = n(m[1])
-	else if ((m = t.match(/If this skill test is successful during an investigation, discover (\w+) additional clue/))) out.clues = n(m[1])
+	else if ((m = t.match(/If this test is successful, (the performing investigator draws|draw) (\w+) cards?(?: \((\w+) cards instead if it succeeds by 2 or more\))?\.?$/))) {
+		out.draw = n(m[2])
+		if (m[3]) out.draw2 = n(m[3])
+		if (m[1] !== 'draw') out.performer = true
+	} else if ((m = t.match(/If this skill test is successful while investigating a location, discover (\w+) additional clues? at that location(?: \((\w+) additional clues instead if it succeeds by 2 or more\))?\.?$/))) {
+		out.clues = n(m[1])
+		if (m[2]) out.clues2 = n(m[2])
+	} else if ((m = t.match(/If this skill test is successful during an investigation, discover (\w+) additional clue/))) out.clues = n(m[1])
 	else if ((m = t.match(/If this skill test is successful during an attack, that attack deals \+(\d) damage/))) out.dmg = Number(m[1])
 	else if (!/^Max \w+ committed/.test(t)) out.manual = t
 	return out

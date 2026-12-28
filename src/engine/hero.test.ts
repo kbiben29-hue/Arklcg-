@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
 import { check, starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, costOf, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, totalDoom, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, costOf, enemyHp, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, totalDoom, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
-import { abilities } from './cards'
+import { abilities, skillBonus } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
 
 function start(code: string, others: string[] = [], seed = 5): Game {
@@ -2571,9 +2571,68 @@ test("Mandy's elder sign: an encounter card or a weakness waits until the test i
 	quiet(settle(won))
 })
 
+test('reactions that search: Rabbit\'s Foot, Lucky Cigarette Case (as many cards as the test was failed or passed by), Boxing Gloves', () => {
+	const [FOOT, CASE, GLOVES, SPIRIT, GUTS] = ['50010', '60326', '60105', '10032', SKILL_W]
+	const top = [WEAPON, TOME, SPIRIT, GUTS]
+	const tested = (code: string, base: number, bag = ['0'], team: string[] = []) => settle(draw(put(lib('01501', [], top, team), code), base, bag))
+	// failed by 2: the top 2 cards, any of them; it is exhausted only when used
+	const g = tested(FOOT, 1)
+	assert.deepEqual(opts(g).map((o) => [o.id, o.code]), [['yes', FOOT]])
+	assert.equal(g.test, null)
+	const no = settle(pickOf(g, 'skip'))
+	quiet(no)
+	assert.equal(!!inPlayOf(no, FOOT).exhausted, false)
+	const seen = settle(pickOf(g, 'yes'))
+	assert.deepEqual(canTake(seen), [WEAPON, TOME])
+	assert.equal(canCancel(seen), false)
+	const got = pickCode(seen, TOME)
+	quiet(got)
+	assert.deepEqual([handOf(got), inPlayOf(got, FOOT).exhausted, got.invs[0].deck.length], [[TOME], true, 23])
+	// passed by 3, or by 0; the wrong result; already exhausted; no button for it
+	assert.deepEqual(canTake(settle(pickOf(tested(CASE, 6), 'yes'))), [WEAPON, TOME, SPIRIT])
+	quiet(tested(CASE, 3))
+	quiet(tested(CASE, 1))
+	quiet(tested(FOOT, 6))
+	quiet(settle(draw(edit(put(lib('01501', [], top), FOOT), (x) => void (inPlayOf(x, FOOT).exhausted = true)), 1, ['0'])))
+	assert.equal(abOf(got, FOOT), undefined)
+	// Mandy at the location: 3 more cards
+	assert.equal(opts(settle(pickOf(settle(pickOf(tested(FOOT, 1, ['0'], ['06002']), 'yes')), 'more'))).length, 5)
+	// an enemy defeated: a Spirit event among the top 6
+	const foes = foe(put(lib('01502', [], top), GLOVES))
+	const won = kill(foes)
+	assert.deepEqual(opts(won).map((o) => o.code), [GLOVES])
+	const look = settle(pickOf(won, 'yes'))
+	assert.equal(opts(look).length, 6)
+	assert.deepEqual(canTake(look), [SPIRIT])
+	assert.deepEqual(handOf(pickCode(look, SPIRIT)), [SPIRIT])
+	quiet(settle(step(foes, { k: 'hitEnemy', inv: 0, enemy: last(foes).uid, n: 0 })))
+	// defeated by an attack: the search waits until the test is over
+	const ring = edit(foe(put(lib('01502', [], [SHOCK, SPIRIT]), GLOVES)), (x) => void (last(x).damage = enemyHp(x, last(x)) - 1))
+	const swing = apply(ring, { t: 'fight', enemy: last(ring).uid })
+	assert.equal(swing.prompt?.kind, 'commit')
+	const hit = settle(apply(edit(swing, (x) => void ((x.test!.base = 9), (x.bag = ['0']))), { t: 'reveal' }))
+	assert.deepEqual([opts(hit).map((o) => o.code), hit.test], [[GLOVES], null])
+	assert.equal(settle(pickOf(hit, 'yes')).encDeck.length, hit.encDeck.length - 1)
+})
+
+test('skill cards of the newer sets: Guts draws for whoever takes the test, more when it is passed by 2', () => {
+	const run = (code: string, base: number) => {
+		const g = edit(at(lib('01501', [], []), base, ['0']), (x) => void x.test!.committed.push({ uid: x.uid++, code, owner: 0 }))
+		return handOf(settle(apply(g, { t: 'reveal' }))).length
+	}
+	const icons = PCARDS['60424'].icons!.w!
+	assert.deepEqual([run('12090', 9), run('12090', -5)], [1, 0])
+	assert.deepEqual([run('60424', 3 - icons), run('60424', 5 - icons), run('60424', -5)], [1, 2, 0])
+	const two = edit(at(lib('01501', [], [], ['01502']), 9, ['0']), (x) => void x.test!.committed.push({ uid: x.uid++, code: '12090', owner: 1 }))
+	const over = settle(apply(two, { t: 'reveal' }))
+	assert.deepEqual([handOf(over).length, over.invs[1].hand.length], [1, two.invs[1].hand.length])
+	const b = skillBonus('60275')
+	assert.deepEqual([skillBonus('60267').clues, b.clues, b.clues2, b.manual], [1, 1, 2, undefined])
+})
+
 test('a bot plays Mandy with searches to the end, alone and with others', () => {
 	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
-	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184']
+	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032']
 	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['06002'], ['01501', '06002']]) {
 			const r = rand(11)

@@ -565,7 +565,8 @@ test('the road always leads to Falcon Point: drive ahead and it turns up within 
 
 test('the bot plays whole games with 1–4 investigators, and both endings turn up', () => {
 	const ends: Record<string, number> = {}
-	for (let seed = 1; seed <= 60; seed++) {
+	// the bot escapes in about 1 game in 11: enough seeds that a change elsewhere doesn't leave none
+	for (let seed = 1; seed <= 80; seed++) {
 		const players = ((seed - 1) % 4) + 1
 		let g = fresh({ players, seed, difficulty: seed % 5 ? 'standard' : 'hard', flags: seed % 2 ? ['terror_of_devil_reef_is_dead'] : [] })
 		// every other game with hardier investigators, so the chase goes all the way

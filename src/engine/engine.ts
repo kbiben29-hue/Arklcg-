@@ -2119,7 +2119,7 @@ const COLT = '06011'
 const QUARRY = '06012'
 const BOUNTY_ONLY = 'bountyOnly@round'
 /** These cards' reactions come up by themselves: no button for them. */
-const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === RUTH || code === DIRECTIVE.tape || code === DIRECTIVE.truth || isBroken(code) || !!FINDS[code]?.enters)
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === RUTH || code === DIRECTIVE.tape || code === DIRECTIVE.truth || isBroken(code) || !!FINDS[code]?.enters || !!FINDS[code]?.after)
 const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
 /** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
 function bountyWatch(g: Game) {
@@ -2720,8 +2720,9 @@ function gloriaStep(g: Game, i: Investigator, s: Step): unknown {
 const GLORIA_STEPS = ['heroUnroll', 'heroScroll', 'heroLook', 'heroLooked', 'heroSeen', 'heroFate', 'heroFated', 'heroProphecy', 'heroScry', 'heroSort', 'heroAlyssa', 'heroFates', 'heroFatesDraw', 'heroFatesToken']
 
 // ---- Searching your deck (`heroFind`), and Mandy Thompson, who makes a search better
-/** Cards whose search runs by itself: how many cards from the top (0: the whole deck), what is taken; `enters`: when the asset is played */
-const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; enters?: boolean }> = {
+/** Cards whose search runs by itself: how many cards from the top (0: the whole deck), what is taken; `enters`: when the asset is played;
+ *  `after`: a reaction that exhausts it (`findReacts`), to a test won or lost (then as many cards as it was won or lost by) or an enemy defeated */
+const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat' }> = {
 	'01532': { n: 0, traits: ['tome'], asset: true, enters: true }, // Research Librarian
 	'60260': { n: 6, traits: ['tome'], asset: true, enters: true }, // University Archivist
 	'11012': { n: 9, traits: ['firearm'], asset: true, enters: true }, // "Viola" Case
@@ -2731,6 +2732,10 @@ const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; ente
 	'12023': { n: 9, traits: ['tool', 'weapon'], asset: true }, // Right Tool for the Job
 	'03271': { n: 3, traits: ['spell'] }, // Arcane Initiate
 	'60455': { n: 3, traits: ['spell'] },
+	'50010': { n: 1, traits: [], after: 'lose' }, // Rabbit's Foot
+	'60326': { n: 1, traits: [], after: 'win' }, // Lucky Cigarette Case
+	'60105': { n: 6, traits: ['spirit'], event: true, after: 'defeat' }, // Boxing Gloves
+	'60127': { n: 9, traits: ['spirit'], event: true, after: 'defeat' },
 }
 const MANDY = '06002'
 /** The key her reaction has when it is used by hand (tapping her portrait), so that both count */
@@ -2740,7 +2745,7 @@ const DEAD_ENDS = '12006'
 /** [[Research]]: one of these for each search, when it is among the searched cards */
 const RESEARCH = { evidence: '06008', revelation: '06023', find: '06278' }
 /** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice */
-type Find = { own: string; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number }
+type Find = { own: string; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number }
 /** Mandy's elder sign: any card of the top 3, drawn or committed to the test, before its result (`own` is her own card) */
 const SIGN_FIND: (typeof FINDS)[string] = { n: 3, traits: [] }
 /** What the search turns up that must wait until the test is over: it could start a test of its own. (`before`: kept if the token is played again) */
@@ -2748,6 +2753,13 @@ function afterTest(g: Game, s: Step) {
 	const t = g.test!
 	t.after.push(s)
 	t.before?.test.after.push(structuredClone(s))
+}
+/** The card that reacts, if it still can */
+const findReady = (g: Game, i: Investigator, uid: number) => i.play.find((c) => c.uid === uid && !c.exhausted && !blanked(g, uid) && !offRole(i, c.code))
+/** The searches this investigator's assets offer after a test won or lost by `by`, or after an enemy is defeated */
+function findReacts(g: Game, i: Investigator, after: 'win' | 'lose' | 'defeat', by?: number): Step[] {
+	if (by === 0 || !i.deck.length) return []
+	return i.play.filter((c) => FINDS[c.code]?.after === after && findReady(g, i, c.uid)).map((c) => ({ k: 'heroFind', inv: i.idx, data: { own: c.code, uid: c.uid, top: by, ask: true } satisfies Find }))
 }
 function findStep(g: Game, i: Investigator, s: Step): unknown {
 	const ch = s.choice as string | undefined
@@ -2766,14 +2778,17 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	const d = s.data as Find
 	const { own, stage = 0, more = 0, take = 1 } = d
 	const sign = own === MANDY
-	const f = sign ? SIGN_FIND : FINDS[own]
+	const f = sign ? SIGN_FIND : { ...FINDS[own], n: d.top ?? FINDS[own].n }
 	const name = sign ? 'Elder sign' : nameOf(own)
 	const go = (x: Partial<Find>, ...first: Step[]) => now(g, ...first, { k: 'heroFind', inv: i.idx, data: { ...d, ask: false, ...x } })
 	const mix = () => void (i.deck = shuffle(i.deck, rng(g)))
 	if (stage === 0) {
 		if (!i.deck.length) return say(g, `${name}: ${i.name}'s deck is empty.`)
 		if (d.ask) {
-			if (!ch) return ask(`${name}: search ${f.n ? `the top ${f.n} cards of ` : ''}your deck?`, [{ id: 'yes', label: 'Search', code: own }], 'heroFind', d, true)
+			const tool = d.uid == null ? null : findReady(g, i, d.uid)
+			if (tool === undefined) return
+			if (tool && ch === 'yes') tool.exhausted = true
+			if (!ch) return ask(`${name}: search ${f.n ? `the top ${f.n === 1 ? 'card' : `${f.n} cards`} of ` : ''}your deck?`, [{ id: 'yes', label: 'Search', code: own }], 'heroFind', d, true)
 			return ch === 'skip' ? undefined : go({})
 		}
 		// Mandy Thompson: 3 more cards or 1 more target, for an investigator at her location
@@ -2795,7 +2810,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		const n = f.n ? Math.min(f.n + more, i.deck.length) : i.deck.length
 		const seen = i.deck.slice(0, n).map((c) => c.code)
 		if (!ch) {
-			say(g, `${i.name} searches ${f.n ? `the top ${n} cards of ` : ''}their deck.`)
+			say(g, `${i.name} searches ${f.n ? `the top ${n === 1 ? 'card' : `${n} cards`} of ` : ''}their deck.`)
 			const stop = [SHOCKING, DEAD_ENDS].find((c) => seen.includes(c))
 			if (stop) {
 				const c = leave(stop)
@@ -2823,7 +2838,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	}
 	// stage 2: take a card, once or (Mandy) twice, then shuffle
 	const n = d.n!
-	const fits = (code: string) => !f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset')
+	const fits = (code: string) => !f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event')
 	const pool = i.deck.slice(0, n)
 	const c = pool.find((x) => String(x.uid) === ch) ?? pool.find((x) => x.uid === d.pick)
 	const evil = !!c && !!PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)
@@ -2842,7 +2857,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		if (take > 1 && i.deck.slice(0, n - 1).some((x) => fits(x.code))) return go({ n: n - 1, take: take - 1, pick: undefined })
 	}
 	if (ch) return mix()
-	const what = sign ? 'card' : `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : 'card'}`
+	const what = f.traits.length ? `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : f.event ? 'event' : 'card'}` : 'card'
 	const hits = pool.filter((x) => fits(x.code))
 	if (!hits.length) say(g, `${i.name} finds no ${what}.`)
 	// the top cards are all shown; of a whole deck only those that can be taken
@@ -5819,8 +5834,10 @@ function testDone(g: Game) {
 		for (const c of t.committed) {
 			const b = skillBonus(c.code)
 			const owner = c.owner ?? t.inv
-			if (b.draw) draws.push({ k: 'draw', inv: owner, n: b.draw })
-			if (t.kind === 'investigate') t.extraClues += b.clues
+			const well = (t.by ?? 0) >= 2
+			const cards = well ? (b.draw2 ?? b.draw) : b.draw
+			if (cards) draws.push({ k: 'draw', inv: b.performer ? t.inv : owner, n: cards })
+			if (t.kind === 'investigate') t.extraClues += well ? (b.clues2 ?? b.clues) : b.clues
 			if (t.kind === 'fight') t.extraDamage += b.dmg
 			if (b.manual && c.code !== MEND && PCARDS[c.code]?.type === 'skill') steps.push({ k: 'manualEff', inv: owner, code: c.code, text: PCARDS[c.code].text ?? '' })
 		}
@@ -5859,7 +5876,7 @@ function testDone(g: Game) {
 	}
 	steps.push(...t.after, ...signSteps(i, t, false))
 	if (HERO_WHEN[i.code]?.on.includes('test')) steps.push({ k: 'heroTry', inv: i.idx, when: 'test', kind: t.kind, ok: !!t.success, by: t.by ?? 0 })
-	steps.push({ k: 'clearTest' })
+	steps.push({ k: 'clearTest' }, ...findReacts(g, i, t.success ? 'win' : 'lose', t.by ?? 0))
 	now(g, ...steps)
 }
 
@@ -5871,11 +5888,22 @@ function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string
 function hitAndReact(g: Game, i: Investigator, uid: number, n: number, src?: string) {
 	// "after you defeat an enemy": the reaction waits behind whatever the defeat itself sets off
 	const w = HERO_WHEN[i.code]?.on.includes('defeat') && src !== 'enc' ? ({ k: 'heroTry', inv: i.idx, when: 'defeat' } as Step) : null
-	if (!w) return strike(g, i, uid, n, src)
+	const finds = src === 'enc' ? [] : findReacts(g, i, 'defeat')
+	const wait = [...(w ? [w] : []), ...finds]
+	if (!wait.length) return strike(g, i, uid, n, src)
 	const before = [...g.enemies]
-	g.steps.unshift(w)
+	g.steps.unshift(...wait)
 	strike(g, i, uid, n, src)
-	if (!before.some((e) => !g.enemies.includes(e) && e.damage > 0)) g.steps = g.steps.filter((x) => x !== w)
+	if (!before.some((e) => !g.enemies.includes(e) && e.damage > 0)) g.steps = g.steps.filter((x) => !wait.includes(x))
+	else if (finds.length) {
+		// a search can turn up an encounter card with a test of its own: it waits until this one is over
+		const end = g.steps.findIndex((x) => x.k === 'clearTest')
+		if (end >= 0) {
+			const rest = g.steps.filter((x) => !finds.includes(x))
+			rest.splice(rest.findIndex((x) => x.k === 'clearTest') + 1, 0, ...finds)
+			g.steps = rest
+		}
+	}
 }
 function strike(g: Game, i: Investigator, uid: number, n: number, src?: string) {
 	let e = enemy(g, uid)
