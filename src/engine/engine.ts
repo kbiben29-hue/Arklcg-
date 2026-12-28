@@ -1466,6 +1466,7 @@ export function playable(g: Game, i: Investigator, c: PlayerCard, asked = false)
 	if (i.threat.some((t) => t.code === NIGHT.voices)) return { ok: false, why: 'Dissonant Voices', fast }
 	if (costOf(g, i, c.code) - (aminaCan(i, c.code) ? 3 : 0) > i.resources) return { ok: false, why: 'Not enough resources', fast }
 	if (!fast && i.actions < 1 && !heroExtraPlays(g, i, c.code)) return { ok: false, why: 'No actions left', fast }
+	if (c.code === FAVORS && !favorAllies(i).length) return { ok: false, why: 'No Ally to return', fast }
 	if (AETHERIC.includes(c.code)) {
 		if (fluxOf(i)?.code !== FLUX_ON) return { ok: false, why: 'Flux Stabilizer is inactive', fast }
 		if (!aetherAt(g, i, c.code).length) return { ok: false, why: 'No enemy to use it on', fast }
@@ -2722,8 +2723,9 @@ const GLORIA_STEPS = ['heroUnroll', 'heroScroll', 'heroLook', 'heroLooked', 'her
 // ---- Searching your deck (`heroFind`), and Mandy Thompson, who makes a search better
 /** Cards whose search runs by itself: how many cards from the top (0: the whole deck), what is taken; `enters`: when the asset is played;
  *  `after`: a reaction that exhausts it (`findReacts`), to a test won or lost (then as many cards as it was won or lost by) or an enemy defeated;
- *  `near`: an investigator at your location searches (`findStart`); `sizes`: how many cards, chosen first; `weak`: so many weaknesses among them are drawn as well */
-const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat'; near?: boolean; sizes?: number[]; weak?: number }> = {
+ *  `near`: an investigator at your location searches (`findStart`); `sizes`: how many cards, chosen first; `weak`: so many weaknesses among them are drawn as well;
+ *  `wins`: a skill card, for whoever takes the test when it succeeds; `plays`: the card found is played, for `Find.off` less */
+const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat'; near?: boolean; sizes?: number[]; weak?: number; wins?: boolean; plays?: boolean }> = {
 	'01532': { n: 0, traits: ['tome'], asset: true, enters: true }, // Research Librarian
 	'60260': { n: 6, traits: ['tome'], asset: true, enters: true }, // University Archivist
 	'11012': { n: 9, traits: ['firearm'], asset: true, enters: true }, // "Viola" Case
@@ -2743,7 +2745,16 @@ const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; even
 	'03307': { n: 0, traits: [], near: true },
 	'05153': { n: 3, traits: [], sizes: [3, 6, 9], weak: 1 }, // Mr. "Rook"
 	'12040': { n: 3, traits: [], sizes: [3, 6], weak: 99 }, // Mysterious Grimoire
+	'03231': { n: 3, traits: [], wins: true }, // Eureka!
+	'03158': { n: 9, traits: ['ally'], asset: true, plays: true }, // Calling in Favors
 }
+/** Calling in Favors: first an Ally asset goes back to its owner's hand (`heroFavor`), then the search */
+const FAVORS = '03158'
+/** The Allies it can return: player cards with a cost; not those that belong to the scenario */
+const favorAllies = (i: Investigator) => i.play.filter((c) => {
+	const pc = PCARDS[c.code]
+	return pc?.type === 'asset' && pc.cost != null && !pc.permanent && hasTrait(c.code, 'ally') && !isStoryAsset(c.code) && ![COBC.charlie, DEEP.joe].includes(c.code)
+})
 /** Old Book of Lore (3): the card found may be played at once, for 1 of its secrets */
 const BOOK_PLAYS = '01686'
 /** Mysterious Grimoire: the second size costs a second secret */
@@ -2756,8 +2767,8 @@ const DEAD_ENDS = '12006'
 /** [[Research]]: one of these for each search, when it is among the searched cards */
 const RESEARCH = { evidence: '06008', revelation: '06023', find: '06278' }
 /** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice, 3 the weaknesses;
- *  `by`: whose card it is, when `uid` is not the searcher's own */
-type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number }
+ *  `by`: whose card it is, when `uid` is not the searcher's own; `off`: how much less the card found costs */
+type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number; off?: number }
 /** Mandy's elder sign: any card of the top 3, drawn or committed to the test, before its result (`own` is her own card) */
 const SIGN_FIND: (typeof FINDS)[string] = { n: 3, traits: [] }
 /** What the search turns up that must wait until the test is over: it could start a test of its own. (`before`: kept if the token is played again) */
@@ -2792,6 +2803,14 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		if (!c) return now(g, { k: 'heroGain', inv: i.idx, n: 2 })
 		c.uses++
 		return say(g, `${i.name} places 1 secret on ${nameOf(c.code)}.`)
+	}
+	if (s.k === 'heroFavor') {
+		const c = favorAllies(i).find((x) => String(x.uid) === ch)
+		if (!c) return favorAllies(i).length ? ask('Calling in Favors: which Ally returns to your hand?', heroCards(favorAllies(i), (x) => `${nameOf(x.code)} (${PCARDS[x.code].cost} less)`), 'heroFavor', undefined) : undefined
+		kateDrops(g, i, c)
+		heroReturn(g, i, c)
+		if (g.house || g.night || g.heath) rotFalls(g, i, c.uid)
+		return now(g, { k: 'heroFind', inv: i.idx, data: { own: FAVORS, off: PCARDS[c.code].cost ?? 0 } satisfies Find })
 	}
 	const d = s.data as Find
 	const { own, stage = 0, more = 0, take = 1 } = d
@@ -2890,7 +2909,8 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	const n = d.n!
 	if (stage === 3) return ch ? finish(n, ch) : ask(`${name}: which weakness do you draw as well?`, heroCards(i.deck.slice(0, n).filter((x) => isWeakness(x.code))), 'heroFind', d)
 	// stage 2: take a card, once or (Mandy) twice, then shuffle
-	const fits = (code: string) => !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
+	const off = d.off ?? 0
+	const fits = (code: string) => (!f.plays || heroPlayable(g, i, { uid: 0, code }, off)) && !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
 	const pool = i.deck.slice(0, n)
 	const c = pool.find((x) => String(x.uid) === ch) ?? pool.find((x) => x.uid === d.pick)
 	const evil = !!c && !!PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)
@@ -2907,18 +2927,22 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		else if (ch === 'commit') for (const t of [g.test!, g.test!.before!.test]) t.committed.push({ ...c, owner: i.idx })
 		else i.hand.push(c)
 		if (own === BOOK_PLAYS && tome?.uses && !evil) later(g, { k: 'heroBook', inv: i.idx, data: { ...d, pick: c.uid } })
-		if (take > 1 && i.deck.slice(0, n - 1).some((x) => fits(x.code))) return go({ n: n - 1, take: take - 1, pick: undefined })
+		const again = take > 1 && i.deck.slice(0, n - 1).some((x) => fits(x.code))
+		if (again) go({ n: n - 1, take: take - 1, pick: undefined })
+		// played before the search goes on: a second card may no longer be affordable
+		if (f.plays) heroPlay(g, i, c.uid, off)
+		if (again) return
 	}
 	if (ch) return finish(c ? n - 1 : n)
 	const what = f.traits.length ? `${f.traits.map(key).join(' or ')} ${f.asset ? 'asset' : f.event ? 'event' : 'card'}` : 'card'
 	const hits = pool.filter((x) => fits(x.code))
-	if (!hits.length) say(g, `${i.name} finds no ${what}.`)
+	if (!hits.length) say(g, `${i.name} finds no ${what}${f.plays ? ' to play' : ''}.`)
 	// the top cards are all shown; of a whole deck only those that can be taken
 	const shown = f.n ? [...hits, ...pool.filter((x) => !hits.includes(x))] : hits
 	if (!shown.length) return mix()
 	const t = g.test
 	if (sign && t) return ask(`Elder sign, ${t.autoFail ? 'but the test fails automatically' : `${testTotal(g)} against ${t.diff}`}: ${take > 1 ? `choose up to ${take} cards, one at a time` : 'choose 1 card'}, to draw or commit`, shown.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)}${canCommit(g, i, x) ? ` (+${iconsFor(x.code, t.skill)})` : ''}`, code: x.code })), 'heroFind', d, true)
-	return ask(hits.length ? `${name}: take ${take > 1 ? `up to ${take} cards, one at a time` : `1 ${what}`}${pool.some((x) => f.weak && isWeakness(x.code)) ? ` (${f.weak === 1 ? '1 weakness is' : 'the weaknesses are'} drawn as well)` : ''}` : `${name}: there is no ${what} among these cards`, shown.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })), 'heroFind', d, true)
+	return ask(hits.length ? `${name}: ${f.plays ? 'play' : 'take'} ${take > 1 ? `up to ${take} cards, one at a time` : `1 ${what}`}${pool.some((x) => f.weak && isWeakness(x.code)) ? ` (${f.weak === 1 ? '1 weakness is' : 'the weaknesses are'} drawn as well)` : ''}` : `${name}: there is no ${what}${f.plays ? ' you can play' : ''} among these cards`, shown.map((x) => ({ id: String(x.uid), label: f.plays && hits.includes(x) ? `${nameOf(x.code)} (${Math.max(0, costOf(g, i, x.code) - off)})` : nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })), 'heroFind', d, true)
 }
 
 function heroOwnStep(g: Game, i: Investigator, s: Step): void {
@@ -2929,7 +2953,7 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		delete t.open
 		return t.committed.length > (s.data as number) ? heroReplay(g, t.draws!) : heroBack(g)
 	}
-	if (['heroFind', 'heroFindWho', 'heroBook', 'heroRevelation'].includes(s.k) && !isOut(i)) return void findStep(g, i, s)
+	if (['heroFind', 'heroFindWho', 'heroBook', 'heroFavor', 'heroRevelation'].includes(s.k) && !isOut(i)) return void findStep(g, i, s)
 	if (GLORIA_STEPS.includes(s.k) && !isOut(i)) return void gloriaStep(g, i, s)
 	if (isOut(i)) return
 	const ch = s.choice as string
@@ -5406,6 +5430,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	if (AETHERIC.includes(c.code)) return later(g, { k: 'heroAether', inv: i.idx, code: c.code })
 	const ev = eventEffects(c.code)
 	if (c.code === FATES[0]) later(g, { k: 'heroScry', inv: i.idx, data: c.code })
+	else if (c.code === FAVORS) later(g, { k: 'heroFavor', inv: i.idx })
 	else if (FINDS[c.code]) later(g, findStart(g, i, c.code))
 	else if (c.code === FIRST_WATCH) return // `heroWatch` goes on with it, before the rest of the mythos phase
 	else if (c.code === FATES[1]) later(g, { k: 'heroLook', inv: i.idx, data: { n: 4, next: 'heroFatesToken' } })
@@ -5880,6 +5905,7 @@ function testDone(g: Game) {
 	if (!t) return
 	const i = g.invs[t.inv]
 	const steps: Step[] = signSteps(i, t, true)
+	const finds: Step[] = []
 	if (t.success) {
 		// Zoey's elder sign: her attack deals +1 damage
 		if (i.code === HERO.zoey && t.kind === 'fight' && t.draws?.includes('elder_sign')) t.extraDamage++
@@ -5892,7 +5918,8 @@ function testDone(g: Game) {
 			if (cards) draws.push({ k: 'draw', inv: b.performer ? t.inv : owner, n: cards })
 			if (t.kind === 'investigate') t.extraClues += well ? (b.clues2 ?? b.clues) : b.clues
 			if (t.kind === 'fight') t.extraDamage += b.dmg
-			if (b.manual && c.code !== MEND && PCARDS[c.code]?.type === 'skill') steps.push({ k: 'manualEff', inv: owner, code: c.code, text: PCARDS[c.code].text ?? '' })
+			if (FINDS[c.code]?.wins) finds.push({ k: 'heroFind', inv: t.inv, data: { own: c.code } satisfies Find })
+			else if (b.manual && c.code !== MEND && PCARDS[c.code]?.type === 'skill') steps.push({ k: 'manualEff', inv: owner, code: c.code, text: PCARDS[c.code].text ?? '' })
 		}
 		for (const s of t.onWin) {
 			if (s.k === 'investigated') steps.push({ ...s, extra: t.extraClues })
@@ -5929,7 +5956,7 @@ function testDone(g: Game) {
 	}
 	steps.push(...t.after, ...signSteps(i, t, false))
 	if (HERO_WHEN[i.code]?.on.includes('test')) steps.push({ k: 'heroTry', inv: i.idx, when: 'test', kind: t.kind, ok: !!t.success, by: t.by ?? 0 })
-	steps.push({ k: 'clearTest' }, ...findReacts(g, i, t.success ? 'win' : 'lose', t.by ?? 0))
+	steps.push({ k: 'clearTest' }, ...finds, ...findReacts(g, i, t.success ? 'win' : 'lose', t.by ?? 0))
 	now(g, ...steps)
 }
 

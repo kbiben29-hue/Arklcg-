@@ -2713,9 +2713,70 @@ test('Mr. "Rook" and Mysterious Grimoire: how many cards, and the weaknesses amo
 	assert.deepEqual([inDeck(shock, PARANOIA), handOf(shock).includes(WEAPON)], [1, false])
 })
 
+test('Eureka! searches for whoever takes the test, once it is over', () => {
+	const EUREKA = '03231'
+	const tested = (base: number, top: string[], owner = 0, team: string[] = []) => apply(edit(at(lib('01501', [], top, team), base, ['0']), (x) => void x.test!.committed.push({ uid: x.uid++, code: EUREKA, owner })), { t: 'reveal' })
+	const g = settle(tested(9, [WEAPON, TOME]))
+	assert.equal(g.test, null)
+	assert.deepEqual(canTake(g), [WEAPON, TOME, SKILL])
+	assert.equal(g.invs[0].discard.some((c) => c.code === EUREKA), true)
+	const got = pickCode(g, TOME)
+	quiet(got)
+	assert.deepEqual([handOf(got), got.invs[0].deck.length], [[TOME], 21])
+	// failed: nothing
+	quiet(settle(tested(-5, [WEAPON])))
+	// committed by somebody else: the one taking the test searches, and Mandy helps
+	const other = settle(tested(9, [WEAPON], 1, ['06002']))
+	assert.equal(other.prompt?.kind === 'choose' && other.prompt.inv, 0)
+	assert.equal(opts(settle(pickOf(other, 'more'))).length, 6)
+})
+
+test('Calling in Favors: an Ally back to hand, then another played for that much less', () => {
+	const [FAVORS, MILAN, LEO, CAT, DOG] = ['03158', '01533', '01548', '01555', '01521']
+	const set = (top: string[], res: number, allies = [MILAN], team: string[] = []) => edit(allies.reduce((x, c) => put(x, c), lib('01502', [FAVORS], top, team)), (x) => void (x.invs[0].resources = res))
+	const favor = (g: Game) => ((g = playIt(g, FAVORS)), settle(pickOf(g, opts(g)[0].id)))
+	// no Ally in play: it cannot be played
+	const none = lib('01502', [FAVORS], [])
+	assert.deepEqual([playable(none, none.invs[0], none.invs[0].hand[0]).ok, playable(none, none.invs[0], none.invs[0].hand[0]).why], [false, 'No Ally to return'])
+	const ready = set([WEAPON, LEO, CAT], 2)
+	const g = apply(ready, { t: 'play', uid: handUid(ready, FAVORS) })
+	assert.deepEqual(opts(g).map((o) => o.code), [MILAN])
+	// 1 resource left and 4 less: Leo De Luca (6) is too dear, Cat Burglar (4) is free
+	const look = apply(g, { t: 'choose', id: opts(g)[0].id })
+	assert.deepEqual([handOf(look), look.invs[0].play.length, opts(look).length], [[MILAN], 0, 9])
+	assert.deepEqual(canTake(look), [CAT])
+	assert.equal(canCancel(look), false)
+	const cat = apply(look, { t: 'choose', id: opts(look).find((o) => o.code === CAT)!.id })
+	quiet(cat)
+	assert.ok(inPlayOf(cat, CAT))
+	assert.deepEqual([handOf(cat), cat.invs[0].resources, cat.invs[0].actions, cat.invs[0].deck.length], [[MILAN], 1, 2, 22])
+	// enough resources: the rest of the cost is paid
+	const rich = favor(set([LEO], 4))
+	assert.equal(pickCode(rich, LEO).invs[0].resources, 1)
+	// nothing found: the cards are still shown, and the Ally stays in the hand
+	const empty = favor(set([WEAPON], 4))
+	assert.deepEqual([opts(empty).length, canTake(empty)], [9, []])
+	const over = settle(pickOf(empty, 'skip'))
+	quiet(over)
+	assert.deepEqual(handOf(over), [MILAN])
+	// an Ally that searches when it enters play goes on with its own search
+	const lad = pickCode(favor(set([LIBRARIAN, WEAPON, TOME], 1)), LIBRARIAN)
+	assert.deepEqual(canTake(settle(pickOf(lad, 'yes'))), [TOME])
+	// Mandy: a second Ally, only one that can still be paid for; the slot is then chosen as usual
+	const two = settle(pickOf(favor(set([CAT, DOG, LEO], 3, [MILAN], ['06002'])), 'take'))
+	assert.deepEqual(canTake(two), [CAT, DOG, LEO])
+	const first = pickCode(two, LEO)
+	assert.deepEqual([first.invs[0].resources, canTake(first)], [0, [CAT, DOG]])
+	const full = pickCode(first, DOG)
+	assert.deepEqual(opts(full).map((o) => o.code), [LEO])
+	const end = settle(pickOf(full, opts(full)[0].id))
+	quiet(end)
+	assert.deepEqual([end.invs[0].play.map((c) => c.code), end.invs[0].deck.length], [[DOG], 21])
+})
+
 test('a bot plays Mandy with searches to the end, alone and with others', () => {
 	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
-	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040']
+	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521']
 	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['06002'], ['01501', '06002']]) {
 			const r = rand(11)
