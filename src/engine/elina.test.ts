@@ -591,3 +591,17 @@ test('Priest and Initiate of Dagon: an empty location has no enemies either, and
 	assert.ok(!x.prompt.options.some((o) => o.id === busy.id))
 	assert.ok(!x.prompt.options.some((o) => x.invs.some((i) => i.loc === o.id)))
 })
+
+test('First National Grocery: an Item among the top 6 cards, once per game', () => {
+	const g = mk()
+	const shop = at(g, ELINA.grocery)
+	shop.revealed = true
+	g.invs[0].loc = shop.id
+	g.invs[0].deck = ['01016', '01089', '01089', '01089', '01089', '01089', '01016'].map((code, k) => ({ uid: 9001 + k, code }))
+	const s = apply(g, { t: 'loc', loc: shop.id, what: 'grocery' })
+	assert.ok(s.prompt?.kind === 'choose')
+	assert.deepEqual([s.prompt.options.length, s.prompt.options.filter((o) => !o.disabled).map((o) => o.id)], [6, ['9001']])
+	const got = apply(s, { t: 'choose', id: '9001' })
+	assert.deepEqual([got.invs[0].hand.some((c) => c.uid === 9001), got.invs[0].deck.length], [true, 6])
+	assert.ok(!locAbilities(got, got.invs[0]).some((a) => a.what === 'grocery'))
+})

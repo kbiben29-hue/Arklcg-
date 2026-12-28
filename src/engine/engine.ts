@@ -2785,9 +2785,13 @@ const SHOCKING = '06009'
 const DEAD_ENDS = '12006'
 /** [[Research]]: one of these for each search, when it is among the searched cards */
 const RESEARCH = { evidence: '06008', revelation: '06023', find: '06278' }
+/** A search that is not a player card's own: a location, a codex entry or an investigator (`placeFind`). `traits`, `asset`, `n`, `plays` as in FINDS; `free`: the card is played at no cost at all */
+type Place = { name: string; n: number; traits: string[]; asset?: boolean; plays?: boolean; free?: boolean }
+/** That search as a step; `own` is the card shown for it */
+const placeFind = (i: Investigator, own: string, place: Place, off?: number): Step => ({ k: 'heroFind', inv: i.idx, data: { own, place, off } satisfies Find })
 /** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice, 3 the weaknesses;
  *  `by`: whose card it is, when `uid` is not the searcher's own; `off`: how much less the card found costs; `paid`, `got`: clues placed and cards taken so far (Captivating Discovery); `only`: the one name that can be taken */
-type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number; off?: number; paid?: number; got?: number; only?: string }
+type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number; off?: number; paid?: number; got?: number; only?: string; place?: Place }
 /** Mandy's elder sign: any card of the top 3, drawn or committed to the test, before its result (`own` is her own card) */
 const SIGN_FIND: (typeof FINDS)[string] = { n: 3, traits: [] }
 /** What the search turns up that must wait until the test is over: it could start a test of its own. (`before`: kept if the token is played again) */
@@ -2857,8 +2861,16 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		return heroPlay(g, i, c.uid, 2)
 	}
 	const sign = own === MANDY
-	const f = sign ? SIGN_FIND : { ...FINDS[own], n: d.top ?? FINDS[own].n }
-	const name = sign ? 'Elder sign' : nameOf(own)
+	const f: (typeof FINDS)[string] = sign ? SIGN_FIND : d.place ?? { ...FINDS[own], n: d.top ?? FINDS[own].n }
+	const free = !!d.place?.free
+	const name = sign ? 'Elder sign' : d.place?.name ?? nameOf(own)
+	// a treachery or an enemy it turns up waits until a skill test in progress is over
+	const wait = (x: Step, put: typeof now) => {
+		if (sign) return afterTest(g, x)
+		const at = g.test ? g.steps.findIndex((y) => y.k === 'clearTest') : -1
+		if (at < 0) return put(g, x)
+		g.steps.splice(at + 1, 0, x)
+	}
 	const go = (x: Partial<Find>, ...first: Step[]) => now(g, ...first, { k: 'heroFind', inv: i.idx, data: { ...d, ask: false, ...x } })
 	const mix = () => void (i.deck = shuffle(i.deck, rng(g)))
 	if (stage === 0) {
@@ -2907,7 +2919,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 				say(g, `${nameOf(stop)}: the search is cancelled.`)
 				notice(g, { kind: 'notice', style: 'card', title: nameOf(stop), code: stop, text })
 				if (stop !== SHOCKING) return
-				return sign ? afterTest(g, { k: 'surge', inv: i.idx }) : now(g, { k: 'surge', inv: i.idx })
+				return wait({ k: 'surge', inv: i.idx }, now)
 			}
 			const found = Object.values(RESEARCH).filter((c) => seen.includes(c))
 			if (found.length) return ask('Research: use one of these cards you found?', found.map((code) => ({ id: code, label: nameOf(code), code })), 'heroFind', d, true)
@@ -2941,9 +2953,9 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	const off = d.off ?? f.less ?? 0
 	// Captivating Discovery: 2 cards for each clue placed (Mandy: 1 more, once a clue is placed); the first card of each 2 places the clue
 	let { paid = 0, got = 0 } = d
-	const free = () => got < 2 * paid + (paid ? take - 1 : 0)
+	const owed = () => got < 2 * paid + (paid ? take - 1 : 0)
 	const canPay = () => !!i.loc && paid < (f.clues ?? 0) && i.clues > 0
-	const fits = (code: string) => (!d.only || nameOf(code) === d.only) && (!f.clues || free() || canPay()) && (!f.plays || heroPlayable(g, i, { uid: 0, code }, off)) && !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
+	const fits = (code: string) => (!d.only || nameOf(code) === d.only) && (!f.clues || owed() || canPay()) && (!f.plays || (free ? !isWeakness(code) && ['asset', 'event'].includes(PCARDS[code]?.type) : heroPlayable(g, i, { uid: 0, code }, off))) && !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
 	const pool = i.deck.slice(0, n)
 	const c = pool.find((x) => String(x.uid) === ch) ?? pool.find((x) => x.uid === d.pick)
 	const evil = !!c && !!PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)
@@ -2953,7 +2965,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	}
 	if (c) {
 		if (f.clues) {
-			if (!free()) {
+			if (!owed()) {
 				if (!canPay()) return finish(n)
 				i.clues--
 				loc(g, i.loc)!.clues++
@@ -2966,14 +2978,14 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 		say(g, `${i.name} ${ch === 'commit' ? 'commits' : 'takes'} ${nameOf(c.code)}.`)
 		// a weakness that comes to a hand is resolved as if it were drawn
 		const drawn: Step = { k: 'weakness', inv: i.idx, uid: c.uid, code: c.code }
-		if (evil) sign ? afterTest(g, drawn) : later(g, drawn)
+		if (evil) wait(drawn, later)
 		else if (ch === 'commit') for (const t of [g.test!, g.test!.before!.test]) t.committed.push({ ...c, owner: i.idx })
 		else i.hand.push(c)
 		if (own === BOOK_PLAYS && tome?.uses && !evil) later(g, { k: 'heroBook', inv: i.idx, data: { ...d, pick: c.uid } })
 		const again = (f.clues || take > 1) && i.deck.slice(0, n - 1).some((x) => fits(x.code))
 		if (again) go(f.clues ? { n: n - 1, paid, got } : { n: n - 1, take: take - 1, pick: undefined })
 		// played before the search goes on: a second card may no longer be affordable
-		if (f.plays) heroPlay(g, i, c.uid, off)
+		if (f.plays) free ? now(g, { k: 'playCard', inv: i.idx, uid: c.uid, paid: true }) : heroPlay(g, i, c.uid, off)
 		if (again) return
 	}
 	if (ch) return finish(c ? n - 1 : n)
@@ -2985,12 +2997,12 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	if (!shown.length) return mix()
 	if (f.clues) {
 		const due = got < 2 * paid
-		const title = free() ? (due ? 'take 1 more card for that clue' : 'Mandy Thompson: you may take 1 more card') : canPay() ? `place 1 of your clues here to take 2 cards, one at a time? (${Math.min(f.clues - paid, i.clues)} more at most)` : 'you have no clue to place for these cards'
-		return ask(`${name}: ${title}`, shown.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)}${hits.length && !free() ? ' (1 clue)' : ''}`, code: x.code, ...(hits.length ? {} : { disabled: true, look: true }) })), 'heroFind', d, !due)
+		const title = owed() ? (due ? 'take 1 more card for that clue' : 'Mandy Thompson: you may take 1 more card') : canPay() ? `place 1 of your clues here to take 2 cards, one at a time? (${Math.min(f.clues - paid, i.clues)} more at most)` : 'you have no clue to place for these cards'
+		return ask(`${name}: ${title}`, shown.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)}${hits.length && !owed() ? ' (1 clue)' : ''}`, code: x.code, ...(hits.length ? {} : { disabled: true, look: true }) })), 'heroFind', d, !due)
 	}
 	const t = g.test
 	if (sign && t) return ask(`Elder sign, ${t.autoFail ? 'but the test fails automatically' : `${testTotal(g)} against ${t.diff}`}: ${take > 1 ? `choose up to ${take} cards, one at a time` : 'choose 1 card'}, to draw or commit`, shown.map((x) => ({ id: String(x.uid), label: `${nameOf(x.code)}${canCommit(g, i, x) ? ` (+${iconsFor(x.code, t.skill)})` : ''}`, code: x.code })), 'heroFind', d, true)
-	return ask(hits.length ? `${name}: ${f.plays ? 'play' : 'take'} ${take > 1 ? `up to ${take} cards, one at a time` : `1 ${what}`}${pool.some((x) => f.weak && isWeakness(x.code)) ? ` (${f.weak === 1 ? '1 weakness is' : 'the weaknesses are'} drawn as well)` : ''}` : `${name}: there is no ${what}${f.plays ? ' you can play' : ''} among these cards`, shown.map((x) => ({ id: String(x.uid), label: f.plays && hits.includes(x) ? `${nameOf(x.code)} (${Math.max(0, costOf(g, i, x.code) - off)})` : nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })), 'heroFind', d, true)
+	return ask(hits.length ? `${name}: ${f.plays ? 'play' : 'take'} ${take > 1 ? `up to ${take} cards, one at a time` : `1 ${what}`}${pool.some((x) => f.weak && isWeakness(x.code)) ? ` (${f.weak === 1 ? '1 weakness is' : 'the weaknesses are'} drawn as well)` : ''}` : `${name}: there is no ${what}${f.plays ? ' you can play' : ''} among these cards`, shown.map((x) => ({ id: String(x.uid), label: f.plays && hits.includes(x) ? `${nameOf(x.code)} (${free ? 0 : Math.max(0, costOf(g, i, x.code) - off)})` : nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })), 'heroFind', d, true)
 }
 
 function heroOwnStep(g: Game, i: Investigator, s: Step): void {
@@ -3726,14 +3738,7 @@ function heroDo(g: Game, i: Investigator, s: Step) {
 		case HERO.monterey:
 			return now(g, c === 'card' ? { k: 'draw', inv: i.idx, n: 1 } : { k: 'heroGain', inv: i.idx, n: 1 })
 		case HERO.montereyDeck: {
-			const top = i.deck.slice(0, d.n)
-			const found = top.filter((x) => PCARDS[x.code]?.type === 'asset' && (hasTrait(x.code, 'charm') || hasTrait(x.code, 'relic')) && heroPlayable(g, i, x, d.n))
-			if (!found.length) {
-				say(g, 'No Charm or Relic to play among them.')
-				return now(g, { k: 'heroFound', inv: i.idx, choice: 'skip', data: d.n })
-			}
-			g.prompt = { kind: 'choose', inv: i.idx, title: 'Play which?', options: heroCards(found, (x) => `Play ${nameOf(x.code)} (${Math.max(0, costOf(g, i, x.code) - d.n!)})`), then: 'heroFound', data: d.n, optional: true }
-			return
+			return now(g, placeFind(i, loc(g, i.loc)?.code ?? i.code, { name: 'Monterey Jack', n: d.n!, traits: ['charm', 'relic'], asset: true, plays: true }, d.n))
 		}
 		case HERO.marion:
 			return now(g, { k: 'draw', inv: i.idx, n: 1 }, { k: 'heroMarion', inv: i.idx, code: d.code })
@@ -3850,6 +3855,7 @@ function heroStep(g: Game, s: Step) {
 			return
 		}
 		// Monterey Jack: the card found is played for less, the rest is shuffled
+		// (a choice in a game saved before this search ran in `heroFind`; so are valeSearchPick, elinaGrocery, jobLibrary and riverHelp)
 		case 'heroFound': {
 			const c = i.deck.find((x) => x.uid === Number(s.choice))
 			i.deck = shuffle(i.deck.filter((x) => x !== c), rng(g))
@@ -6507,17 +6513,9 @@ function valeStep(g: Game, s: Step) {
 			if (s.choice !== 'skip') now(g, { k: 'playCard', inv: i!.idx, uid: Number(s.choice), paid: true })
 			return
 		case 'valeSearch': {
-			const pool = s.top ? i!.deck.slice(0, s.top) : i!.deck
-			const opts = pool.filter((c) => {
-				const pc = PCARDS[c.code]
-				return pc && !pc.subtype && (s.traits as string[]).some((t) => hasTrait(c.code, t)) && (!s.type || pc.type === s.type)
-			})
-			if (!opts.length) {
-				i!.deck = shuffle(i!.deck, rng(g))
-				return say(g, `${i!.name} searches but finds no ${(s.traits as string[]).join(' or ')} card. The deck is shuffled.`)
-			}
-			g.prompt = { kind: 'choose', inv: i!.idx, title: s.title, options: opts.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'valeSearchPick', data: s.then, optional: true }
-			return
+			const at = loc(g, i!.loc)?.code ?? i!.code
+			const [name, rest] = (s.title as string).split(': ')
+			return now(g, placeFind(i!, at, { name: rest ? name : nameOf(at), n: s.top, traits: s.traits, asset: s.type === 'asset', ...(s.then === 'play' ? { plays: true, free: true } : {}) }))
 		}
 		case 'valeSearchPick': {
 			const c = s.choice === 'skip' ? undefined : i!.deck.find((x) => x.uid === Number(s.choice))
@@ -14179,14 +14177,7 @@ function elinaLocAbility(g: Game, i: Investigator, l: Location, what: string) {
 		}
 		case 'grocery': {
 			i.used.push('grocery@game')
-			const top = i.deck.slice(0, 6)
-			const items = top.filter((c) => hasTrait(c.code, 'item'))
-			if (!items.length) {
-				i.deck = shuffle(i.deck, rng(g))
-				return say(g, `${i.name} finds nothing useful on the grocery's shelves.`)
-			}
-			g.prompt = { kind: 'choose', inv: i.idx, title: 'First National Grocery: take an Item into your hand', options: items.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'elinaGrocery', optional: true }
-			return
+			return now(g, placeFind(i, l.code, { name: nameOf(l.code), n: 6, traits: ['item'] }))
 		}
 		case 'bridge':
 			i.used.push('bridge@game')
@@ -20296,16 +20287,7 @@ function jobLocAbility(g: Game, i: Investigator, l: Location, what: string) {
 		i.clues += 2
 		return say(g, `${i.name} pays off a Northside informant: 5 resources for 2 clues.`)
 	}
-	if (what === 'library') {
-		const top = i.deck.slice(0, 6)
-		const hits = top.filter((c) => hasTrait(c.code, 'tome') || hasTrait(c.code, 'spell'))
-		if (!hits.length) {
-			i.deck = shuffle(i.deck, rng(g))
-			return say(g, `${i.name} searches the stacks: no Tome or Spell among the top 6 cards. The deck is shuffled.`)
-		}
-		g.prompt = { kind: 'choose', inv: i.idx, title: 'Miskatonic University: add a Tome or Spell to your hand', options: hits.map((c) => ({ id: String(c.uid), label: nameOf(c.code), code: c.code })), then: 'jobLibrary' }
-		return
-	}
+	if (what === 'library') return now(g, placeFind(i, l.code, { name: nameOf(l.code), n: 6, traits: ['tome', 'spell'] }))
 	if (what.startsWith('locked:')) {
 		const uid = Number(what.slice(7))
 		g.prompt = {
@@ -24555,12 +24537,7 @@ function riverLocAbility(g: Game, i: Investigator, l: Location, what: string) {
 		}
 		case 'help': {
 			c.used.push(`water:${i.idx}@turn`)
-			const hits = i.deck.slice(0, 9).filter((x) => PCARDS[x.code]?.type === 'asset' && hasTrait(x.code, 'ally'))
-			if (!hits.length) {
-				i.deck = shuffle(i.deck, rng(g))
-				return say(g, `${i.name} knocks on doors, and nobody answers: no Ally among the top 9 cards.`)
-			}
-			return cobAsk(g, { kind: 'choose', inv: i.idx, title: 'Water Street: add an Ally to your hand', options: hits.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })), then: 'riverHelp' })
+			return now(g, placeFind(i, l.code, { name: nameOf(l.code), n: 9, traits: ['ally'], asset: true }))
 		}
 		case 'slip':
 			return cobPick(g, i.idx, `${nameOf(l.code)}: move to a connecting location`, connected(g, l.id).map((id) => cobLoc(loc(g, id)!)), 'riverGo')

@@ -822,7 +822,7 @@ test('Monterey (90062) searches for a Charm or Relic after the last clue', () =>
 	assert.deepEqual(opts(g).map((o) => o.id), ['yes'])
 	assert.equal(pickOf(g, 'skip').invs[0].deck.length, size)
 	g = pickOf(g, 'yes')
-	assert.deepEqual(opts(g).map((o) => o.id), ['9001'])
+	assert.deepEqual(opts(g).filter((o) => !o.disabled).map((o) => o.id), ['9001'])
 	const r = g.invs[0].resources
 	const x = ENC[g.locs.find((l) => l.id === g.invs[0].loc)!.code].shroud!
 	g = settle(pickOf(g, '9001'))
@@ -2878,6 +2878,65 @@ test('Word of Command and Lucid Dreaming: a card is named or chosen first, then 
 	// alone in your hand with nothing in play, it cannot be played
 	const bare = lib('01505', [LUCID], [])
 	assert.equal(playable(bare, bare.invs[0], bare.invs[0].hand[0]).why, 'No card to choose')
+})
+
+test('searches of locations, codex entries and Monterey (90062) count for Mandy and the Research cards too', () => {
+	const vale = (g: Game, x: object = {}) => step(g, { k: 'valeSearch', inv: 0, traits: ['tome'], top: 3, then: 'hand', title: 'Chapel: draw a Tome card', ...x } as never)
+	// all the cards seen are shown, only those that fit can be taken, and nobody is asked about Mandy when she is not there
+	const g = vale(lib('01501', [], [WEAPON, TOME, SKILL_W, TOME]))
+	assert.deepEqual([canTake(g), opts(g).length], [[TOME], 3])
+	assert.match(g.prompt?.kind === 'choose' ? g.prompt.title : '', /^Chapel: take 1 Tome card/)
+	const got = pickCode(g, TOME)
+	quiet(got)
+	assert.deepEqual([handOf(got), got.invs[0].deck.length], [[TOME], 23])
+	const left = settle(pickOf(g, 'skip'))
+	quiet(left)
+	assert.deepEqual([handOf(left), left.invs[0].deck.length], [[], 24])
+	// Mandy: 3 more cards, or a second one
+	const m = vale(lib('06002', [], [WEAPON, SKILL_W, SKILL_W, TOME]))
+	assert.deepEqual(opts(m).map((o) => o.id), ['more', 'take'])
+	assert.deepEqual(canTake(settle(pickOf(m, 'more'))), [TOME])
+	assert.deepEqual(canTake(settle(pickOf(m, 'take'))), [])
+	const both = pickCode(settle(pickOf(vale(lib('06002', [], [TOME, TOME])), 'take')), TOME)
+	assert.deepEqual(handOf(pickCode(both, TOME)), [TOME, TOME])
+	// Research, Dead Ends
+	const seen = vale(lib('01501', [], [EVIDENCE, TOME]))
+	assert.deepEqual(opts(seen).map((o) => o.code), [EVIDENCE])
+	const dead = settle(vale(lib('01501', [], [TOME, '12006'])))
+	quiet(dead)
+	assert.deepEqual(handOf(dead), ['12006'])
+	// Tad's store: the card is played at no cost, whatever is left to pay with; no weakness
+	const shop = vale(edit(lib('01501', [], [WEAPON, SKILL_W]), (x) => void (x.invs[0].resources = 0)), { traits: ['item'], top: 0, then: 'play' })
+	assert.deepEqual(canTake(shop), [WEAPON])
+	const armed = pickCode(shop, WEAPON)
+	quiet(armed)
+	assert.deepEqual([armed.invs[0].play.map((c) => c.code), armed.invs[0].resources, armed.invs[0].hand.length], [[WEAPON], 0, 0])
+	// Monterey with Mandy beside him: she searches 3 more, the discount stays the printed shroud
+	const two = clues(lib('90062', [], [...Array(6).fill(SKILL_W), '01559'], ['06002']), 1)
+	const x = ENC[two.locs.find((l) => l.id === two.invs[0].loc)!.code].shroud!
+	two.invs[0].deck = [...two.invs[0].deck.slice(7 - x - 1), ...two.invs[0].deck.slice(0, 7 - x - 1)]
+	const search = pickOf(step(two, { k: 'eff', inv: 0, eff: { k: 'discover', n: 1 }, src: ASSET } as never), 'yes')
+	assert.deepEqual(opts(search).map((o) => o.id), ['more', 'take'])
+	const more = settle(pickOf(search, 'more'))
+	assert.deepEqual([canTake(more), opts(more).length], [['01559'], x + 3])
+	const cash = more.invs[0].resources
+	const charm = pickCode(more, '01559')
+	assert.ok(charm.invs[0].play.some((c) => c.code === '01559'))
+	assert.equal(charm.invs[0].resources, cash - Math.max(0, 2 - x))
+	// during a skill test the encounter card of Shocking Discovery waits until the test is over
+	const won = step(lib('01501', [], [SHOCK, TOME]), { k: 'test', inv: 0, skill: 'w', diff: 1, kind: 'treachery', label: 'x', onFail: [], onWin: [{ k: 'valeSearch', inv: 0, traits: ['tome'], top: 3, then: 'hand', title: 'Chapel: draw' }] } as never)
+	won.bag = ['0']
+	const told = apply(apply(won, { t: 'reveal' }), { t: 'continue' })
+	assert.ok(told.test)
+	const [over, surge] = ['clearTest', 'surge'].map((k) => told.steps.findIndex((x) => x.k === k))
+	assert.ok(over >= 0 && surge > over)
+	assert.equal(told.encDeck.length, won.encDeck.length)
+	// a game saved with the old choice open still ends it
+	const old = lib('01501', [], [TOME, WEAPON])
+	old.prompt = { kind: 'choose', inv: 0, title: 'Chapel', options: [{ id: String(old.invs[0].deck[0].uid), label: 'x', code: TOME }], then: 'valeSearchPick', data: 'hand', optional: true }
+	const ended = settle(pickOf(old, String(old.invs[0].deck[0].uid)))
+	quiet(ended)
+	assert.deepEqual(handOf(ended), [TOME])
 })
 
 test('a bot plays Mandy with searches to the end, alone and with others', () => {

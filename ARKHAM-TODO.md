@@ -194,7 +194,11 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-28 (12j, sixteenth part: Word of Command and Lucid Dreaming; `NAMERS`, `namable`, `heroName`, `Find.only` in engine.ts), for everyone; Mandy counts (a second copy). The Spells of your deck, or the cards in your hand
     and play area, are shown first; then a copy of the one chosen comes from the whole deck. Guesses (no rulings looked up): cards with the same name are copies whatever their level; only Spells still in the deck can be named; cards in
     your threat area cannot be chosen.
-  - Left, 12j (the rest, one or two per chat), in this order: Mandy, third part (her reaction and the Research cards for the other searches: `valeSearch`, Monterey (90062), Elina Harper's grocery, and cards still by hand such as
+  - Done 2026-12-28 (12j, seventeenth part: searches that are not a card of your own; `Place`, `placeFind`, `Find.place` in engine.ts): `valeSearch` (Hemlock Chapel, Vale Schoolhouse, the codex entries, Tad's General Store), Elina Harper's
+    First National Grocery, Miskatonic University (One Last Job), Water Street (River of Blood) and Monterey (90062) now run in `heroFind`: every card seen is shown, and Mandy and the Research cards count. Choices left open in older saved
+    games still end the old way. Guesses (no rulings looked up): with Mandy's 1 more target at Tad's or with Monterey both cards are played for the same reduction; with her 3 more cards Monterey's reduction stays the shroud; a
+    weakness with a fitting Trait may be taken, but not played.
+  - Left, 12j (the rest, one or two per chat), in this order: Mandy, third part (her reaction and the Research cards for cards still by hand, such as
     Backpack, Flare (its exile must reach the campaign log), Whitton Greene (who revealed the location is not always known), and searches of the encounter deck), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.

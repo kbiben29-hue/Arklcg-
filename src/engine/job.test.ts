@@ -498,3 +498,17 @@ test('the campaign log: the bet, experience free to spend, trauma, the alien lan
 	assert.ok(dead.flags.includes(`killed:${g.invs[0].code}`))
 	void ENC
 })
+
+test('Miskatonic University: a Tome or Spell among the top 6 cards, all of them shown', () => {
+	const g = mk()
+	const uni = g.locs.find((l) => l.code === JOB.university)!
+	uni.revealed = true
+	g.invs[0].loc = uni.id
+	g.invs[0].deck = ['01016', '01031', '01089', '01060', '01089', '01089', '01031'].map((code, k) => ({ uid: 9001 + k, code }))
+	const s = apply(g, { t: 'loc', loc: uni.id, what: 'library' })
+	assert.ok(s.prompt?.kind === 'choose')
+	assert.equal(s.prompt.options.length, 6)
+	assert.deepEqual(s.prompt.options.filter((o) => !o.disabled).map((o) => o.id).sort(), ['9002', '9004'])
+	const got = apply(s, { t: 'choose', id: '9004' })
+	assert.deepEqual([got.invs[0].hand.some((c) => c.uid === 9004), got.invs[0].deck.length], [true, 6])
+})
