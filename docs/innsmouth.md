@@ -15,6 +15,7 @@ Each scenario's rules in the engine: `innsmouth-scenarios.md`.
   wasn't already wrong. `ticUpgrade` saves decks and takes the cost off `spendable`, all or nothing. `ticCanUpgrade(log, onTable)`: never while the
   log's next scenario is on the table (its end screen writes back the decks it was played with). `newdeck:<code>:<scenario>` flag → `ticFresh`: a
   replacement's level 0 cards are free until that scenario. `mendDeck` (in `loadTicLog`) restores weaknesses lost by older logs. The
+  `spent` (in the log) + `spendable` + `xp` = `ticEarned`, which allows Lily Chen's further Disciplines (free, each with its Burden: `swap`, `disciplineRoom`).
   rules take any deck, so Hemlock Vale and The Drowned City can reuse them. `check` counts copies by title and leaves permanents out of the size.
   `ElinaEnd` adds the XP, trauma, notes and flags and sets step `the_syzygy`, then offers `Syzygy` (Interlude II, also
   the home screen's 'syzygy' screen): the story by mission_failed/succeeded, Elina Harper (07083) into `story[k]`,

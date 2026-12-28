@@ -161,16 +161,18 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
     card"; Ruth may discard a Prophecy; an enemy Liber draws attacks its drawer wherever it spawned; surge ends the -2. Ruth finds the tested card by the test's name: a test named otherwise is not offered. Not modelled: the peril Liber gives.
   - Done 2026-12-25 (12j, starter decks; `COPIES` in decks.ts, `decks.test.ts`): new starter decks hold every copy of the signature cards that come in 2 or 3, and signature cards no longer take up places in the
     deck itself (both Lolas and Subject 5U-21 came out too small, and illegal). Vincent keeps none (the engine sets On the Mend aside), Mandy 1 (a deck of 30). Lily starts with a Discipline, Prescience of Fate (a guess: any
-    of the four is allowed; swap it in the deck builder) and its one Burden of Destiny. Decks made before stay as they are and stay legal: a new starter deck has the new copies. Left: the deck builder allows only one
-    Discipline (below).
+    of the four is allowed; swap it in the deck builder) and its one Burden of Destiny. Decks made before stay as they are and stay legal: a new starter deck has the new copies. More
+    Disciplines: below.
   - Done 2026-12-26 (12j, seventh part: Lily Chen; `UNBROKEN`, `lilyWatch`, `heroDiscipline`, `heroBurden`, `heroUnbroken`, `heroRoundOver` in engine.ts), 72 in all: her Disciplines flip, the ➤ of Alignment of Spirit, Quiescence
     of Thought and Prescience of Fate, all four Broken sides after the round ends, Burden of Destiny, her elder sign. What happened this round is in `used` as `lily:…`, cleared at the very end of the round. Guesses: damage or horror
     put on her assets is not taken by her; Prescience of Fate is wasted, and stays Unbroken, with no test that turn; a Broken one flips back without asking.
   - Done 2026-12-26 (12j, eighth part: Lily's Balance of Body; `balanceActs`, `heroBalance` in engine.ts): up to 3 different fight or evade actions, chosen from the cards (the enemy for a basic action, her weapon, Spell or
     event for the rest), then it flips; Skip stops early. ArkhamDB's FAQ: each is an action she gains and spends, so an ability of 2 actions takes 1 of her own; the same ability on two copies of a card is not "different". It needs
     an enemy to fight or evade. A game saved with it in use by hand still flips it when her turn ends. Guess: events with "Fight" or "Evade" count. Not offered: fight or evade abilities printed on locations, acts and enemies.
-  - Left, 12j (the rest, one or two per chat), in this order: more than one Discipline for Lily in the deck builder (one more for every 15
-    experience earned, each with its Burden of Destiny). Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
+  - Done 2026-12-27 (12j, ninth part: Lily's further Disciplines; `disciplineRoom`, `isDiscipline` in decks.ts, `ticEarned` in store.ts), Lily is finished: one more for every 15 experience earned, chosen as a card on Upgrade decks (Innsmouth,
+    Children of Blood), free, with its Burden of Destiny. The log now keeps experience spent (`spent`); an older log counts at least what the deck is worth. In the deck builder tapping another Discipline swaps it, and each is named.
+    Guesses: experience recorded for later counts as earned; experience paid for a blood token too. Not in Hemlock Vale and The Drowned City: they have no Upgrade decks yet.
+  - Left, 12j (the rest, one or two per chat), in this order: Mandy (her reaction needs searches, which are all still by hand), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,

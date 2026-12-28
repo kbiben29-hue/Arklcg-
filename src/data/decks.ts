@@ -100,7 +100,19 @@ export const DIRECTIVES = ['90025', '90026', '90027', '90028', '90029']
 const FED = '90024'
 export const isDirective = (inv: PCard, code: string) => inv.code === FED && DIRECTIVES.includes(code)
 
-export function check(inv: PCard, cards: string[], choices: Record<string, string> = {}, xpAvailable = 0): Check {
+/** Lily Chen: one Discipline when the deck is made, and a different one for every 15 experience earned in total, each with
+ * its own Burden of Destiny. They share one title. */
+const LILY = '08010'
+export const DISCIPLINES = ['08011a', '08012a', '08013a', '08014a']
+export const BURDEN = '08015'
+export const isDiscipline = (inv: PCard, code: string) => inv.code === LILY && DISCIPLINES.includes(code)
+export const disciplineLimit = (earned = 0) => Math.min(DISCIPLINES.length, 1 + Math.floor(earned / 15))
+/** How many more Disciplines this deck may take. */
+export const disciplineRoom = (inv: PCard, cards: string[], earned = 0) =>
+	inv.code === LILY ? Math.max(0, disciplineLimit(earned) - cards.filter((c) => isDiscipline(inv, c)).length) : 0
+
+/** earned: all the experience the investigator has earned in this campaign, spent or not */
+export function check(inv: PCard, cards: string[], choices: Record<string, string> = {}, xpAvailable = 0, earned = 0): Check {
 	const req = requirements(inv)
 	const reqCodes = new Set(req.cards.flat())
 	const errors: string[] = []
@@ -122,7 +134,7 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 		if (reqCodes.has(code) || c.restrict) continue
 		// permanent cards don't count toward the deck's size
 		if (!c.permanent) count++
-		if (isDirective(inv, code)) continue
+		if (isDirective(inv, code) || isDiscipline(inv, code)) continue
 		xp += (c.xp ?? 0) * (c.exceptional ? 2 : 1)
 		// copies are counted by title, whatever their level
 		perName.set(c.name, [...(perName.get(c.name) ?? []), c])
@@ -147,6 +159,13 @@ export function check(inv: PCard, cards: string[], choices: Record<string, strin
 		limits.push({ label: 'Directives', used: mine.length, max: 3 })
 		if (mine.length > 3) errors.push(`Too many Directives (${mine.length}/3).`)
 		if (new Set(mine).size < mine.length) errors.push('Each Directive can be in the deck only once.')
+	}
+	const disciplines = cards.filter((c) => isDiscipline(inv, c))
+	if (disciplines.length) {
+		const max = disciplineLimit(earned)
+		if (disciplines.length > max) errors.push(`Too many Disciplines (${disciplines.length}/${max}): one more for every 15 experience earned.`)
+		if (new Set(disciplines).size < disciplines.length) errors.push('Each Discipline can be in the deck only once.')
+		if (disciplines.length > 1 && cards.filter((c) => c === BURDEN).length < disciplines.length) errors.push('Each Discipline needs its own Burden of Destiny.')
 	}
 	const missing = req.cards.filter((alts) => !alts.some((a) => cards.includes(a)))
 	if (missing.length) errors.push(`Missing required cards: ${missing.map((m) => PCARDS[m[0]]?.name ?? m[0]).join(', ')}.`)
@@ -202,7 +221,6 @@ export const COPIES: Record<string, number> = {
 	'89004': 3, // Reality Acid
 }
 /** Lily Chen starts with one Discipline of her choice; the starter deck takes Prescience of Fate (+1 combat). */
-const LILY = '08010'
 const DISCIPLINE = '08013a'
 
 /** A legal level-0 deck that the game runs well, plus the required cards and a random basic weakness. */

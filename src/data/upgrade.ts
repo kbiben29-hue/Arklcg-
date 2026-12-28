@@ -3,7 +3,7 @@
 // title costs the difference (at least 1) and replaces the old copy, an Exceptional card costs double, and cards may leave
 // the deck for free as long as the deck stays legal.
 import { PCARDS, requirements, type PCard } from './data'
-import { check, isDirective, pool } from './decks'
+import { BURDEN, check, disciplineRoom, DISCIPLINES, isDirective, isDiscipline, pool } from './decks'
 
 export interface Change {
 	/** the card that joined the deck (null: a card that only left) */
@@ -17,6 +17,8 @@ export interface Change {
 export interface UpgradeOpts {
 	/** a new investigator's deck, not played yet: it is still being built, so level 0 cards come and go for free */
 	fresh?: boolean
+	/** all the experience earned in this campaign, spent or not (Lily Chen's Disciplines) */
+	earned?: number
 }
 
 export const priceOf = (c: PCard) => (c.xp ?? 0) * (c.exceptional ? 2 : 1)
@@ -27,7 +29,7 @@ const same = (code: string) => {
 }
 /** Cards that can never be bought on their own, only as an upgrade of the lower level. */
 export const researched = (c: PCard) => /^Researched\./.test(c.text ?? '')
-export const isLocked = (inv: PCard, code: string) => !!PCARDS[code]?.subtype || !!PCARDS[code]?.restrict || requirements(inv).cards.flat().includes(code)
+export const isLocked = (inv: PCard, code: string) => !!PCARDS[code]?.subtype || !!PCARDS[code]?.restrict || requirements(inv).cards.flat().includes(code) || isDiscipline(inv, code)
 
 /** What changed between two decks, card by card, and what each change costs. */
 export function changes(inv: PCard, from: string[], to: string[], opts: UpgradeOpts = {}): Change[] {
@@ -58,6 +60,12 @@ export function changes(inv: PCard, from: string[], to: string[], opts: UpgradeO
 	// a deck that is short of cards may be filled up with level 0 cards for free
 	let short = Math.max(0, requirements(inv).size - check(inv, from).count)
 	for (const code of bought) {
+		// a Discipline costs nothing, and its Burden of Destiny comes with it: one change, not two
+		if (code === BURDEN && added.some((x) => isDiscipline(inv, x))) continue
+		if (isDiscipline(inv, code)) {
+			out.push({ add: code, out: null, cost: 0, upgrade: false })
+			continue
+		}
 		const c = PCARDS[code]
 		const free = !c?.xp && !c?.permanent && short > 0
 		if (free) short--
@@ -71,8 +79,8 @@ export const upgradeCost = (inv: PCard, from: string[], to: string[], opts: Upgr
 
 /** What is wrong with the new deck that wasn't already wrong with the old one (an imported deck may break a rule). */
 export function upgradeErrors(inv: PCard, from: string[], to: string[], opts: UpgradeOpts = {}): string[] {
-	const old = new Set(check(inv, from, {}, Infinity).errors)
-	const errors = check(inv, to, {}, Infinity).errors.filter((e) => !old.has(e))
+	const old = new Set(check(inv, from, {}, Infinity, opts.earned).errors)
+	const errors = check(inv, to, {}, Infinity, opts.earned).errors.filter((e) => !old.has(e))
 	for (const c of changes(inv, from, to, opts)) {
 		if (c.out && !c.upgrade && isLocked(inv, c.out)) errors.push(`${PCARDS[c.out]?.name} can’t leave the deck.`)
 		if (c.add && !c.upgrade && researched(PCARDS[c.add])) errors.push(`${PCARDS[c.add].name} can only be bought as an upgrade.`)
@@ -80,8 +88,11 @@ export function upgradeErrors(inv: PCard, from: string[], to: string[], opts: Up
 	return errors
 }
 
-/** The deck with one copy of `out` replaced by `add` (either may be missing). */
+/** The deck with one copy of `out` replaced by `add` (either may be missing). A Discipline
+ * brings its Burden of Destiny, and takes it along again. */
 export function swap(deck: string[], out: string | null, add: string | null): string[] {
+	if (!out && add && DISCIPLINES.includes(add)) return [...deck, add, BURDEN]
+	if (out && !add && DISCIPLINES.includes(out)) return swap(deck, BURDEN, null).filter((c) => c !== out)
 	const next = [...deck]
 	const k = out ? next.indexOf(out) : -1
 	if (k >= 0) next.splice(k, 1, ...(add ? [add] : []))
@@ -103,10 +114,11 @@ export function offers(inv: PCard, from: string[], to: string[], out: string | n
 	const seen = new Set<string>()
 	const size = requirements(inv).size
 	const fits = out ? !PCARDS[out]?.permanent : check(inv, to).count < size
-	const was = check(inv, to, {}, Infinity).errors.length
+	const was = check(inv, to, {}, Infinity, opts.earned).errors.length
+	const room = out ? 0 : disciplineRoom(inv, to, opts.earned)
 	return pool(inv, {}, rewards)
 		// Directives are chosen when the deck is made
-		.filter((c) => !isDirective(inv, c.code))
+		.filter((c) => !isDirective(inv, c.code) && (!isDiscipline(inv, c.code) || (room > 0 && !to.includes(c.code))))
 		.filter((c) => (out ? !c.permanent && fits : c.permanent || fits))
 		// the newest printing of a card stands for all of them; one already in the deck stands for itself
 		.sort((a, b) => Number(to.includes(b.code)) - Number(to.includes(a.code)) || Number(from.includes(b.code)) - Number(from.includes(a.code)))
@@ -116,7 +128,7 @@ export function offers(inv: PCard, from: string[], to: string[], out: string | n
 			seen.add(key)
 			if (out && same(out) === key) return []
 			const next = swap(to, out, c.code)
-			if (check(inv, next, {}, Infinity).errors.length > was) return []
+			if (check(inv, next, {}, Infinity, opts.earned).errors.length > was) return []
 			if (changes(inv, from, next, opts).some((x) => x.add && !x.upgrade && researched(PCARDS[x.add]))) return []
 			return [{ code: c.code, out, cost: upgradeCost(inv, from, next, opts) - now }]
 		})

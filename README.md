@@ -8,7 +8,7 @@ Play it at **https://kbiben29-hue.github.io/Arklcg-/** (iPhone, iPad or computer
 - **Investigator Selection**: every investigator (parallel versions too), 1–4 on one device, a lead, and a difficulty.
 - **Upgrade decks** (Innsmouth): spend experience between scenarios, all with cards. Tap a higher level of a card you have, or
   tap a card of yours and then the one that replaces it; each shows its price. Tap a change to take it back; nothing is spent
-  until you say so.
+  until you say so. Lily Chen chooses a further Discipline here for every 15 experience earned.
 - **Deck builder**: class, level and cost filters, the legal card pool, your deck as cards with type tabs, the
   investigator's deckbuilding rules (other-class limits, restrictions), XP, deck size and weaknesses, save/load,
   history, deck stats and **import from ArkhamDB**. Every investigator starts with a legal starter deck.

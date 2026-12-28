@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CLASSES, PCARDS, requirements, type PCard } from '../data/data'
-import { allowedBy, check, isDirective, pool, starterDeck, type Deck } from '../data/decks'
+import { allowedBy, check, isDirective, isDiscipline, pool, starterDeck, type Deck } from '../data/decks'
 import { weaknessPool } from '../engine/engine'
 import { deckById, loadDecks, loadHistory, loadRewards, pushHistory, saveDeck, uid, type Party } from '../store'
 import { Art, CardView, CROP, openZoom, usePress } from './Card'
@@ -36,6 +36,7 @@ function Row({ c, n, onTap, dim }: { c: PCard; n?: number; onTap: () => void; di
 				<div className="nm">
 					<span className="gold">{c.cost != null ? `[${c.cost}] ` : c.type === 'skill' ? '' : '[–] '}</span>
 					{c.name}
+					{c.permanent && /^(Discipline|Directive)$/.test(c.name) && c.sub ? `: ${c.sub}` : ''}
 					{n ? <span className="gold"> ×{n}</span> : null}
 				</div>
 				<div className="sub">
@@ -123,7 +124,7 @@ export function Builder({
 		for (const c of cards) m.set(c, (m.get(c) ?? 0) + 1)
 		return m
 	}, [cards])
-	const byName = (c: PCard) => isDirective(inv, c.code) ? (cards.filter((x) => isDirective(inv, x)).length >= 3 ? 9 : (counts.get(c.code) ?? 0)) : cards.filter((x) => PCARDS[x]?.name === c.name && (PCARDS[x]?.xp ?? 0) === (c.xp ?? 0)).length
+	const byName = (c: PCard) => isDiscipline(inv, c.code) ? (counts.get(c.code) ?? 0) : isDirective(inv, c.code) ? (cards.filter((x) => isDirective(inv, x)).length >= 3 ? 9 : (counts.get(c.code) ?? 0)) : cards.filter((x) => PCARDS[x]?.name === c.name && (PCARDS[x]?.xp ?? 0) === (c.xp ?? 0)).length
 
 	const allPool = useMemo(() => pool(inv, {}, loadRewards(party.campaign)), [inv.code, party.campaign])
 	const shown = allPool
@@ -137,7 +138,8 @@ export function Builder({
 		const lim = c.limit ?? (c.exceptional ? 1 : 2)
 		if (byName(c) >= lim) return
 		if ((c.xp ?? 0) > 0) return setImportMsg('')
-		update([...cards, c.code])
+		// a new deck has one Discipline: another one takes its place
+		update([...cards.filter((x) => !isDiscipline(inv, c.code) || !isDiscipline(inv, x)), c.code])
 	}
 	const remove = (code: string) => {
 		if (reqCodes.has(code) || PCARDS[code]?.subtype) return

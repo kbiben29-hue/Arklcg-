@@ -3,9 +3,9 @@
 // Nothing is spent until the last button; the result goes straight into the campaign log (`ark.tic`).
 import { useMemo, useState } from 'react'
 import { CLASSES, GUIDE, PCARDS } from '../data/data'
-import { check } from '../data/decks'
+import { check, disciplineRoom, isDiscipline } from '../data/decks'
 import { changes, isLocked, offers, swap, upgradeCost, upgradeOffers, type Offer } from '../data/upgrade'
-import { loadRewards, loadTicLog, saveTicLog, ticFresh, ticUpgrade, type DeckLog, type TicLog } from '../store'
+import { loadRewards, loadTicLog, saveTicLog, ticFresh, ticOpts, ticUpgrade, type DeckLog, type TicLog } from '../store'
 import { Art, CardView, CROP } from './Card'
 import { ClassIcon } from './icons'
 import { useStage } from './Stage'
@@ -40,11 +40,12 @@ export function Upgrade({ onHome, onNext, book = TIC_BOOK }: { onHome: () => voi
 	const from = log?.decks[k] ?? []
 	const to = plan[k] ?? []
 	const fresh = !!log && ticFresh(log, k)
-	const lines = useMemo(() => (inv ? changes(inv, from, to, { fresh }) : []), [inv, from, to, fresh])
-	const costs = (log?.investigators ?? []).map((c, i) => upgradeCost(PCARDS[c], log!.decks[i], plan[i], { fresh: ticFresh(log!, i) }))
+	const opts = useMemo(() => (log ? ticOpts(log, k) : { fresh: false, earned: 0 }), [log, k])
+	const lines = useMemo(() => (inv ? changes(inv, from, to, opts) : []), [inv, from, to, opts])
+	const costs = (log?.investigators ?? []).map((c, i) => upgradeCost(PCARDS[c], log!.decks[i], plan[i], ticOpts(log!, i)))
 	const left = (i: number) => (log?.spendable?.[i] ?? 0) - (costs[i] ?? 0)
-	const ups = useMemo(() => (inv && out == null ? upgradeOffers(inv, from, to, { fresh }, rewards) : []), [inv, from, to, fresh, out, rewards])
-	const all = useMemo(() => (inv ? offers(inv, from, to, out === 'free' ? null : out, { fresh }, rewards) : []), [inv, from, to, fresh, out, rewards])
+	const ups = useMemo(() => (inv && out == null ? upgradeOffers(inv, from, to, opts, rewards) : []), [inv, from, to, opts, out, rewards])
+	const all = useMemo(() => (inv ? offers(inv, from, to, out === 'free' ? null : out, opts, rewards) : []), [inv, from, to, opts, out, rewards])
 	if (!log || !inv) return null
 
 	const total = costs.reduce((a, b) => a + b, 0)
@@ -200,12 +201,20 @@ export function Upgrade({ onHome, onNext, book = TIC_BOOK }: { onHome: () => voi
 				<div className="scroll" key={k + (out ?? '')}>
 					{!out ? (
 						<>
+							{all.some((o) => isDiscipline(inv, o.code)) && (
+								<>
+									<div className="grp">
+										A NEW DISCIPLINE ({disciplineRoom(inv, to, opts.earned)} TO CHOOSE, EACH WITH ITS BURDEN OF DESTINY)
+									</div>
+									<div style={grid}>{all.filter((o) => isDiscipline(inv, o.code)).map(offer)}</div>
+								</>
+							)}
 							<div className="grp">HIGHER LEVELS OF YOUR CARDS</div>
 							{ups.length ? <div style={grid}>{ups.map(offer)}</div> : <div className="muted none">None of the cards in this deck has a higher level this investigator may take.</div>}
-							{all.some((o) => PCARDS[o.code].permanent) && (
+							{all.some((o) => PCARDS[o.code].permanent && !isDiscipline(inv, o.code)) && (
 								<>
 									<div className="grp">PERMANENT CARDS (NOTHING LEAVES THE DECK)</div>
-									<div style={grid}>{all.filter((o) => PCARDS[o.code].permanent).map(offer)}</div>
+									<div style={grid}>{all.filter((o) => PCARDS[o.code].permanent && !isDiscipline(inv, o.code)).map(offer)}</div>
 								</>
 							)}
 							<div className="muted none">For any other card, first tap the card of yours it replaces.</div>

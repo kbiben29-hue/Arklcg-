@@ -1,6 +1,6 @@
 import { taskCard } from './engine/offer'
 // Decks and the game in progress, kept in this browser (localStorage).
-import type { Deck } from './data/decks'
+import { check, disciplineRoom, type Deck } from './data/decks'
 import type { CampaignId } from './data/data'
 import type { FinalEveningProgress } from './engine/finaleveningguide'
 import type { ManualTableState } from './engine/manualtable'
@@ -279,6 +279,8 @@ export interface TicLog {
 	story?: string[][]
 	/** experience made spendable (The Syzygy: "each investigator may now spend…"), spent on the Upgrade decks screen */
 	spendable?: number[]
+	/** experience already spent (missing in older logs: see `ticSpent`) */
+	spent?: number[]
 }
 /** Scenario V (Horror in High Gear) in the campaign log: before or after sunrise, trauma, the decks, and its experience —
  * free to spend ($upgrade_decks). Recording the same game twice changes nothing. */
@@ -391,13 +393,14 @@ export function ticReinforce<L extends DeckLog>(log: L, k: number, code: string,
 		...next,
 		xp: zero(log.xp),
 		spendable: zero(log.spendable),
+		...(log.spent ? { spent: zero(log.spent) } : {}),
 		story: Array.from({ length: n }, (_, m) => (m === k ? [] : (log.story?.[m] ?? []))),
 		notes: [...log.notes, `${PCARDS[code]?.name} replaces ${PCARDS[log.investigators[k]]?.name}.`],
 		flags: [...next.flags, `newdeck:${code}:${ticScenario(log.step)}`],
 	}
 }
 /** What upgrading decks and replacing investigators read and write: The Innsmouth Conspiracy's log, or Children of Blood's. */
-export type DeckLog = Pick<TicLog, 'updated' | 'investigators' | 'decks' | 'xp' | 'trauma' | 'notes' | 'flags' | 'step' | 'story' | 'spendable'>
+export type DeckLog = Pick<TicLog, 'updated' | 'investigators' | 'decks' | 'xp' | 'trauma' | 'notes' | 'flags' | 'step' | 'story' | 'spendable' | 'spent'>
 /** The scenario a step of the campaign leads to: an interlude's is the one after it. */
 export const ticScenario = (step: string) => ({ friends_in_low_places: 'blood_money', cob_prologue: 'river_of_blood', the_syzygy: 'in_too_deep', beneath_the_waves: 'horror_in_high_gear', hidden_truths: 'into_the_maelstrom' })[step] ?? step
 /** A replacement who hasn't played a scenario yet: their deck may still be changed for free (level 0 cards). */
@@ -407,14 +410,20 @@ export const ticFresh = (log: DeckLog, k: number) => log.flags.includes(`newdeck
 export const ticCanUpgrade = <L extends DeckLog>(log: L | null, onTable?: string): log is L =>
 	!!log && log.step !== 'campaign_ended' && log.step !== 'tic_epilogue' && log.step !== onTable && !needsReinforcements(log).length
 /** Is there anything to do on the "Upgrade decks" screen? */
-export const ticHasUpgrades = (log: DeckLog) => log.investigators.some((_, k) => (log.spendable?.[k] ?? 0) > 0 || ticFresh(log, k))
+export const ticHasUpgrades = (log: DeckLog) => log.investigators.some((_, k) => (log.spendable?.[k] ?? 0) > 0 || ticFresh(log, k) || disciplineRoom(PCARDS[log.investigators[k]], log.decks[k], ticEarned(log, k)) > 0)
+/** Experience spent so far. Logs from before it was written down: at least what the cards in the deck are worth. */
+export const ticSpent = (log: DeckLog, k: number) => log.spent?.[k] ?? check(PCARDS[log.investigators[k]], log.decks[k]).xp
+/** All the experience an investigator has earned in this campaign: spent, free to spend and recorded for later. */
+export const ticEarned = (log: DeckLog, k: number) => ticSpent(log, k) + (log.spendable?.[k] ?? 0) + (log.xp[k] ?? 0)
+/** What decides which upgrades investigator k may take. */
+export const ticOpts = (log: DeckLog, k: number) => ({ fresh: ticFresh(log, k), earned: ticEarned(log, k) })
 /** Upgraded decks, one per investigator, paid with their spendable experience. All or nothing: if one of them costs too
  * much or isn't legal, the log stays as it was. */
 export function ticUpgrade<L extends DeckLog>(log: L, decks: string[][]): L {
-	const cost = log.investigators.map((code, k) => upgradeCost(PCARDS[code], log.decks[k], decks[k], { fresh: ticFresh(log, k) }))
-	const ok = log.investigators.every((code, k) => cost[k] <= (log.spendable?.[k] ?? 0) && !upgradeErrors(PCARDS[code], log.decks[k], decks[k], { fresh: ticFresh(log, k) }).length)
+	const cost = log.investigators.map((code, k) => upgradeCost(PCARDS[code], log.decks[k], decks[k], ticOpts(log, k)))
+	const ok = log.investigators.every((code, k) => cost[k] <= (log.spendable?.[k] ?? 0) && !upgradeErrors(PCARDS[code], log.decks[k], decks[k], ticOpts(log, k)).length)
 	if (!ok) return log
-	return { ...log, decks: decks.map((d) => [...d]), spendable: log.investigators.map((_, k) => (log.spendable?.[k] ?? 0) - cost[k]) }
+	return { ...log, decks: decks.map((d) => [...d]), spendable: log.investigators.map((_, k) => (log.spendable?.[k] ?? 0) - cost[k]), spent: cost.map((c, k) => ticSpent(log, k) + c) }
 }
 /** The decks the next scenario is played with: the log's own, plus the story assets the campaign added. */
 export const ticDecks = (log: DeckLog) =>
@@ -700,6 +709,7 @@ export function cobApply(l: CobLog, g: Game, decks: string[][], o: { bearers: Re
 		decks,
 		spendable: all.map((x, k) => (wait ? Math.min(x, l.spendable[k]) : x)),
 		xp: all.map((x, k) => (wait ? x - Math.min(x, l.spendable[k]) : 0)),
+		...(o.pay ? { spent: o.pay.map((x, k) => ticSpent(l, k) + x) } : {}),
 		added: g.scenario === 'new_horizons' || g.scenario === 'blood_money' ? [...l.added, 'cultist'] : l.added,
 		trauma: addTrauma({ trauma: l.trauma } as never, n, g.over?.trauma ?? {}),
 		notes: [...l.notes, ...lines.filter((x) => !x.startsWith('#')), ...names, ...(o.pay ? ['A blood token was taken out of the chaos bag, for experience.'] : [])],

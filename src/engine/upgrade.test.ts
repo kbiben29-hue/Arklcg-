@@ -2,9 +2,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { INVESTIGATORS, PCARDS, PLAYER, requirements } from '../data/data'
-import { check, starterDeck } from '../data/decks'
+import { BURDEN, check, disciplineLimit, DISCIPLINES, starterDeck } from '../data/decks'
 import { changes, offers, swap, upgradeCost, upgradeErrors, upgradeOffers } from '../data/upgrade'
-import { mendDeck, ticCanUpgrade, ticDecks, ticFresh, ticReinforce, ticUpgrade, type TicLog } from '../store'
+import { mendDeck, ticCanUpgrade, ticDecks, ticEarned, ticFresh, ticHasUpgrades, ticOpts, ticReinforce, ticUpgrade, type TicLog } from '../store'
 import { weaknessPool } from './engine'
 
 const by = (n: string) => INVESTIGATORS.find((c) => c.name === n)!
@@ -164,4 +164,52 @@ test('an older log’s deck gets its missing weaknesses back, and a whole deck i
 	assert.deepEqual(mendDeck(roland.code, lost, d).sort(), [...d].sort())
 	const theirs = requirements(wendy).cards.flat().find((c) => PCARDS[c]?.subtype)!
 	assert.deepEqual(mendDeck(roland.code, [...d, theirs], d), d)
+})
+
+test('Lily Chen: a new Discipline for every 15 experience earned, free, with its Burden of Destiny', () => {
+	const lily = by('Lily Chen')
+	const base = deckOf(lily)
+	const burdens = (d: string[]) => d.filter((c) => c === BURDEN).length
+	const disc = (l: TicLog, d = l.decks[0]) => offers(lily, l.decks[0], d, null, ticOpts(l, 0)).filter((o) => DISCIPLINES.includes(o.code))
+	const at = (spendable: number, over: Partial<TicLog> = {}) => log({ investigators: [lily.code], decks: [base], xp: [0], spendable: [spendable], story: [[]], trauma: [{ physical: 0, mental: 0 }], ...over })
+	assert.deepEqual([0, 14, 15, 29, 30, 45, 99].map(disciplineLimit), [1, 1, 2, 2, 3, 4, 4])
+	assert.equal(disc(at(14)).length, 0)
+	// experience recorded for later counts as earned
+	const l = at(3, { xp: [12] })
+	assert.deepEqual(disc(l).map((o) => `${o.code} ${o.cost}`).sort(), ['08011a 0', '08012a 0', '08014a 0'])
+	const two = swap(base, null, '08011a')
+	assert.equal(burdens(two), 2)
+	assert.equal(disc(l, two).length, 0, 'only one more')
+	assert.deepEqual(changes(lily, base, two), [{ add: '08011a', out: null, cost: 0, upgrade: false }])
+	assert.deepEqual(swap(two, '08011a', null).sort(), [...base].sort(), 'taken back, burden and all')
+	const next = ticUpgrade(l, [two])
+	assert.deepEqual([next.decks[0], next.spendable, next.spent], [two, [3], [0]])
+	assert.equal(check(lily, two, {}, Infinity, 15).errors.length, 0)
+	// not too many, not the same twice, not without its Burden, and one that is in the deck stays there
+	const no = (d: string[], x = l) => assert.equal(ticUpgrade(x, [d]), x)
+	no(two, at(14))
+	no(swap(two, null, '08012a'))
+	no([...base, '08013a', BURDEN])
+	no([...base, '08011a'])
+	no([...base.filter((c) => c !== '08013a'), '08011a'])
+	// what was spent still counts as earned; nothing left to spend, and a Discipline still to be had
+	const spent = { ...next, spendable: [0], xp: [0], spent: [30] }
+	assert.equal(ticEarned(spent, 0), 30)
+	assert.ok(ticHasUpgrades(spent))
+	assert.equal(disc(spent).length, 2)
+	assert.ok(!ticHasUpgrades({ ...spent, spent: [29] }))
+	// nobody else gets one, and her replacement starts counting from nothing
+	assert.ok(!offers(roland, deckOf(), deckOf(), null, { earned: 60 }).some((o) => DISCIPLINES.includes(o.code)))
+	assert.equal(ticEarned(ticReinforce(spent, 0, roland.code, deckOf()), 0), 0)
+})
+
+test('a log from before spent experience was written down: at least what the deck is worth, then counted on', () => {
+	const l = log()
+	const out = own(l.decks[0])[0]
+	const buy = offers(roland, l.decks[0], l.decks[0], out).find((o) => PCARDS[o.code].xp === 4 && o.cost === 4)!
+	const old = { ...l, decks: [swap(l.decks[0], out, buy.code), l.decks[1]] }
+	assert.equal(ticEarned(old, 0), 9)
+	const zero = offers(roland, old.decks[0], old.decks[0], own(old.decks[0]).find((c) => c !== buy.code)!).find((o) => o.cost === 1)!
+	const next = ticUpgrade(old, [swap(old.decks[0], zero.out, zero.code), old.decks[1]])
+	assert.deepEqual([next.spent, ticEarned(next, 0)], [[5, 0], 9])
 })
