@@ -376,8 +376,8 @@ input.search:focus {
 	font-size: 18px;
 	line-height: 1.35;
 }
-/* held sideways: the way on stays in sight at the foot of a window that scrolls */
-.stage:not(.vertical) .overlay > .parch > .body > div:last-child:has(> .btn) {
+/* held sideways: the way on stays in sight at the foot of a window that scrolls (not a row of cards: it would cover the title) */
+.stage:not(.vertical) .overlay > .parch > .body > div:last-child:has(> .btn):not(:has(> div)) {
 	position: sticky;
 	bottom: -14px;
 	padding: 8px 0 10px;

@@ -2404,3 +2404,123 @@ test('a bot plays Lily with all four Disciplines to the end, alone and with othe
 			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
 		}
 })
+
+// ---- searching your deck, and Mandy Thompson
+const [TOOLS, LIBRARIAN, INITIATE, TOME, WEAPON, EVIDENCE, SHOCK, REVEAL, FINDER] = ['12023', '01532', '60455', '01531', '01516', '06008', '06009', '06023', '06278']
+/** A game with exactly this on top of the deck (nothing else in it fits any search), and these cards in hand */
+const lib = (code: string, held: string[], top: string[], others: string[] = []) => edit(start(code, others), (x) => {
+	x.invs[0].hand = held.map((c) => ({ uid: x.uid++, code: c }))
+	x.invs[0].deck = [...top, ...Array(20).fill(SKILL)].map((c) => ({ uid: x.uid++, code: c }))
+	x.invs[0].discard = []
+	x.invs[0].play = []
+	x.invs[0].actions = 3
+})
+const playIt = (g: Game, code: string) => settle(apply(g, { t: 'play', uid: handUid(g, code) }))
+const handOf = (g: Game) => g.invs[0].hand.map((c) => c.code)
+const canTake = (g: Game) => opts(g).filter((o) => !o.disabled).map((o) => o.code)
+const pickCode = (g: Game, code: string) => settle(pickOf(g, opts(g).find((o) => o.code === code && !o.disabled)!.id))
+
+test('searches run by themselves: the cards seen, the ones that fit, then the deck is shuffled', () => {
+	const g = playIt(lib('01501', [TOOLS], [SKILL, WEAPON, TOME]), TOOLS)
+	assert.equal(opts(g).length, 9)
+	assert.deepEqual(canTake(g), [WEAPON])
+	assert.equal(canCancel(g), false)
+	const got = pickCode(g, WEAPON)
+	quiet(got)
+	assert.deepEqual(handOf(got), [WEAPON])
+	assert.equal(got.invs[0].deck.length, 22)
+	// nothing taken; nothing there
+	assert.deepEqual(handOf(settle(pickOf(g, 'skip'))), [])
+	const none = playIt(lib('01501', [TOOLS], []), TOOLS)
+	assert.deepEqual(canTake(none), [])
+	quiet(settle(pickOf(none, 'skip')))
+	// after an asset enters play it is asked, and only then; the whole deck shows only what fits
+	const asked = playIt(lib('01501', [LIBRARIAN], [SKILL, TOME]), LIBRARIAN)
+	quiet(settle(pickOf(asked, 'skip')))
+	const all = settle(pickOf(asked, 'yes'))
+	assert.deepEqual(opts(all).map((o) => o.code), [TOME])
+	const done = pickCode(all, TOME)
+	assert.deepEqual(handOf(done), [TOME])
+	assert.equal(abOf(done, LIBRARIAN), undefined)
+	// Arcane Initiate: a ⚡ ability
+	const init = put(lib('01501', [], ['01060', SKILL, SKILL, '01060']), INITIATE)
+	const looking = settle(apply(init, { t: 'ability', uid: inPlayOf(init, INITIATE).uid, ab: 0 }))
+	assert.equal(opts(looking).length, 3)
+	assert.deepEqual(canTake(looking), ['01060'])
+	assert.equal(inPlayOf(looking, INITIATE).exhausted, true)
+})
+
+test('Mandy: 3 more cards or 1 more target, once per round, for anybody at her location', () => {
+	const top = [WEAPON, ...Array(9).fill(SKILL), WEAPON]
+	const g = playIt(lib('06002', [TOOLS, TOOLS], top), TOOLS)
+	assert.deepEqual(opts(g).map((o) => [o.id, o.code]), [['more', '06002'], ['take', TOOLS]])
+	const more = settle(pickOf(g, 'more'))
+	assert.equal(opts(more).length, 12)
+	assert.equal(canTake(more).length, 2)
+	const one = pickCode(more, WEAPON)
+	quiet(one)
+	// used up for this round, by hand too
+	assert.equal(abOf(one, '06002')?.ok, false)
+	assert.equal(opts(playIt(one, TOOLS)).some((o) => o.id === 'more'), false)
+	// two targets
+	const two = playIt(lib('06002', [TOOLS], [WEAPON, SKILL, WEAPON]), TOOLS)
+	const first = pickCode(settle(pickOf(two, 'take')), WEAPON)
+	assert.equal(canTake(first).length, 1)
+	const both = pickCode(first, WEAPON)
+	quiet(both)
+	assert.deepEqual(handOf(both), [WEAPON, WEAPON])
+	// Skip keeps it
+	assert.equal(abOf(settle(pickOf(settle(pickOf(two, 'skip')), 'skip')), '06002')?.ok, true)
+	// for another investigator, only at her location
+	const near = lib('01501', [TOOLS], top, ['06002'])
+	assert.equal(opts(playIt(near, TOOLS))[0].code, '06002')
+	const far = playIt(edit(near, (x) => void (x.invs[1].loc = x.locs.find((l) => l.id !== x.invs[0].loc)!.id)), TOOLS)
+	assert.equal(opts(far).length, 9)
+	// the whole deck: only 1 more target
+	const whole = settle(pickOf(playIt(lib('06002', [LIBRARIAN], [TOME]), LIBRARIAN), 'yes'))
+	assert.deepEqual(opts(whole).map((o) => o.id), ['take'])
+})
+
+test('Research cards, Shocking Discovery and Dead Ends among the searched cards', () => {
+	const found = (g: Game) => playIt(clues(g, 2), TOOLS)
+	const g = found(lib('01501', [TOOLS], [WEAPON, EVIDENCE, REVEAL, FINDER]))
+	assert.deepEqual(opts(g).map((o) => o.code), [EVIDENCE, REVEAL, FINDER])
+	const ev = pickCode(g, EVIDENCE)
+	assert.equal(ev.invs[0].clues, g.invs[0].clues + 1)
+	assert.equal(opts(ev).length, 8)
+	assert.deepEqual(handOf(pickCode(ev, WEAPON)), [EVIDENCE, WEAPON])
+	const rev = pickCode(g, REVEAL)
+	assert.deepEqual(opts(rev).map((o) => o.id), ['res'])
+	const paid = settle(pickOf(rev, 'res'))
+	assert.equal(paid.invs[0].resources, g.invs[0].resources + 2)
+	assert.ok(paid.invs[0].discard.some((c) => c.code === REVEAL))
+	assert.deepEqual(canTake(paid), [WEAPON])
+	assert.deepEqual(handOf(pickCode(g, FINDER)), [FINDER])
+	assert.deepEqual(canTake(settle(pickOf(g, 'skip'))), [WEAPON])
+	// cancelled: nothing is taken, an encounter card is drawn
+	const shock = lib('01501', [TOOLS], [WEAPON, SHOCK, EVIDENCE])
+	const left = shock.encDeck.length
+	const s = playIt(shock, TOOLS)
+	assert.ok(s.invs[0].discard.some((c) => c.code === SHOCK))
+	assert.ok(!handOf(s).includes(WEAPON) && !handOf(s).includes(EVIDENCE))
+	assert.equal(s.encDeck.length, left - 1)
+	const dead = playIt(lib('01501', [TOOLS], [WEAPON, '12006']), TOOLS)
+	quiet(dead)
+	assert.deepEqual(handOf(dead), ['12006'])
+	// drawn, Shocking Discovery goes back into the deck
+	const back = settle(step(lib('01501', [], []), { k: 'weakness', inv: 0, uid: 9998, code: SHOCK }))
+	assert.ok(back.invs[0].deck.some((c) => c.uid === 9998))
+})
+
+test('a bot plays Mandy with searches to the end, alone and with others', () => {
+	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
+	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184']
+	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
+		for (const team of [['06002'], ['01501', '06002']]) {
+			const r = rand(11)
+			let g = newGame({ investigators: team.map((code) => ({ code, deck: [...deck(code), ...extra] })), difficulty: 'standard', seed: 11, scenario })
+			let n = 0
+			while (!g.over && n++ < 6000) g = apply(g, botMove(g, r))
+			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
+		}
+})
