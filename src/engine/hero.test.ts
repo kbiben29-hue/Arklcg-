@@ -2939,9 +2939,53 @@ test('searches of locations, codex entries and Monterey (90062) count for Mandy 
 	assert.deepEqual(handOf(ended), [TOME])
 })
 
+test('Whitton Greene: after you reveal a location she finds a Tome or Relic; her skills count with one in play', () => {
+	const [WHITTON, WHITTON2, RELIC] = ['60213', '60223', cardOf((c) => c.type === 'asset' && /Relic/.test(c.traits ?? '') && !/Tome/.test(c.traits ?? '') && !c.subtype)]
+	const enter = (g: Game, inv: number | undefined = 0) => {
+		const l = g.locs.find((x) => !x.revealed)!
+		return settle(step(g, { k: 'revealLoc', loc: l.id, inv }))
+	}
+	const six = [WEAPON, SKILL_W, RELIC, SKILL_W, SKILL_W, TOME, TOME]
+	const g = enter(put(lib('01501', [], six), WHITTON))
+	assert.deepEqual(opts(g).map((o) => o.code), [WHITTON])
+	const seen = pickOf(g, 'yes')
+	assert.equal(opts(seen).length, 6)
+	assert.deepEqual(canTake(seen), [RELIC, TOME])
+	const got = pickCode(seen, TOME)
+	quiet(got)
+	assert.deepEqual([handOf(got), got.invs[0].play[0].exhausted], [[TOME], true])
+	// exhausted, or somebody else reveals it, or the scenario does: nothing. Skip: she stays ready
+	quiet(settle(enter(got)))
+	quiet(settle(enter(put(lib('01501', [], six, ['01502']), WHITTON), 1)))
+	const l = g.locs.find((x) => !x.revealed)!
+	quiet(settle(step(put(lib('01501', [], six), WHITTON), { k: 'revealLoc', loc: l.id })))
+	assert.equal(settle(pickOf(g, 'skip')).invs[0].play[0].exhausted, false)
+	// level 2 searches 9; Mandy counts
+	assert.equal(opts(pickOf(enter(put(lib('01501', [], six), WHITTON2)), 'yes')).length, 9)
+	assert.deepEqual(opts(pickOf(enter(put(lib('06002', [], six), WHITTON)), 'yes')).map((o) => o.id), ['more', 'take'])
+	// by moving there
+	const from = lib('01501', [], six)
+	const at = from.locs.find((x) => !x.revealed)!
+	const moved = step(put(from, WHITTON), { k: 'moveTo', inv: 0, loc: at.id } as never)
+	assert.ok(moved.locs.find((x) => x.id === at.id)!.revealed)
+	assert.deepEqual(opts(settle(moved)).map((o) => o.code), [WHITTON])
+	// her button still works for a location the scenario puts into play
+	const own = put(lib('01501', [], six), WHITTON)
+	const ab = abilityOptions(own, own.invs[0], 'turn').find((a) => a.code === WHITTON)!
+	const by = apply(own, { t: 'ability', uid: ab.uid, ab: ab.ab })
+	assert.deepEqual([canTake(by), by.invs[0].play[0].exhausted], [[RELIC, TOME], true])
+	// the skills
+	const v = (x: Game) => (['w', 'i', 'c'] as const).map((s) => skillValue(x, x.invs[0], s))
+	const base = v(lib('01501', [], []))
+	const plus = (...n: number[]) => base.map((x, k) => x + n[k])
+	assert.deepEqual(v(put(lib('01501', [], []), WHITTON2)), base)
+	assert.deepEqual(v(put(put(lib('01501', [], []), WHITTON), TOME)), plus(0, 1, 0))
+	assert.deepEqual(v(put(put(lib('01501', [], []), WHITTON2), TOME)), plus(1, 1, 0))
+})
+
 test('a bot plays Mandy with searches to the end, alone and with others', () => {
 	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
-	const extra = [TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521', '09047', '09047', '12011', '06202', '06205', '06205']
+	const extra = ['60213', '60223', TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521', '09047', '09047', '12011', '06202', '06205', '06205']
 	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['06002'], ['01501', '06002']]) {
 			const r = rand(11)

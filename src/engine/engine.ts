@@ -246,7 +246,7 @@ export function maxHp(g: Game, i: Investigator) {
 export function skillValue(g: Game, i: Investigator, s: Skill, kind?: SkillTest['kind']): number {
 	let v = i.skills[s] + (s === 'w' ? tomesOf(i) : 0)
 	for (const c of i.play) if (!blanked(g, c.uid)) for (const b of boosts(c.code)) if (b.skill === s && (!b.when || b.when === kind)) v += b.n
-	v += hungerBoost(g, i)
+	v += hungerBoost(g, i) + whittonSkill(g, i, s)
 	for (const t of i.threat) {
 		if (t.code === DREAMS && s === 'w') v -= 1
 		if (card(t.code).name === 'Haunted') v -= 1
@@ -1304,6 +1304,8 @@ function revealLocation(g: Game, id: string, s: Step = { k: 'revealLoc' }) {
 	l.clues = clueValue(g, l.code)
 	say(g, `${nameOf(l.code)} is revealed.`)
 	notice(g, { kind: 'notice', style: 'location', title: nameOf(l.code), code: l.code })
+	// first in line, so that what the location itself does (put before it) comes first
+	findRevealed(g, s.inv)
 	if (isRock(g)) return rockRevealed(g, l)
 	if (isHollow(g)) return hollowRevealed(g, l, !!s.ignore, s.inv, s.from)
 	if (isNight(g)) return nightRevealed(g, l, s.inv)
@@ -2120,8 +2122,8 @@ const CONTRACTS = '06010'
 const COLT = '06011'
 const QUARRY = '06012'
 const BOUNTY_ONLY = 'bountyOnly@round'
-/** These cards' reactions come up by themselves: no button for them. */
-const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === RUTH || code === DIRECTIVE.tape || code === DIRECTIVE.truth || isBroken(code) || !!FINDS[code]?.enters || !!FINDS[code]?.after)
+/** These cards' reactions come up by themselves: no button for them. (Whitton Greene keeps hers: who reveals a location is not always known) */
+const cardReacts = (code: string, timing: string) => timing === 'reaction' && (code === CONTRACTS || code === COLT || code === SHREWD || code === FLUX_ON || code === RUTH || code === DIRECTIVE.tape || code === DIRECTIVE.truth || isBroken(code) || !!FINDS[code]?.enters || (!!FINDS[code]?.after && FINDS[code].after !== 'reveal'))
 const contractsOf = (i: Investigator) => i.play.find((c) => c.code === CONTRACTS)
 /** An enemy entered play since the last step: bounties for it? (nothing happens during setup, by the official ruling) */
 function bountyWatch(g: Game) {
@@ -2725,11 +2727,11 @@ const GLORIA_STEPS = ['heroUnroll', 'heroScroll', 'heroLook', 'heroLooked', 'her
 const TRICK = '12011'
 // ---- Searching your deck (`heroFind`), and Mandy Thompson, who makes a search better
 /** Cards whose search runs by itself: how many cards from the top (0: the whole deck), what is taken; `enters`: when the asset is played;
- *  `after`: a reaction that exhausts it (`findReacts`), to a test won or lost (then as many cards as it was won or lost by) or an enemy defeated;
+ *  `after`: a reaction that exhausts it (`findReacts`), to a test won or lost (then as many cards as it was won or lost by), an enemy defeated or a location revealed (`findRevealed`);
  *  `near`: an investigator at your location searches (`findStart`); `sizes`: how many cards, chosen first; `weak`: so many weaknesses among them are drawn as well;
  *  `wins`: a skill card, for whoever takes the test when it succeeds; `plays`: the card found is played, for `Find.off` (or `less`) less;
  *  `clues`: so many of your clues may be placed on your location, each for 2 of the cards */
-const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat'; near?: boolean; sizes?: number[]; weak?: number; wins?: boolean; plays?: boolean; less?: number; clues?: number }> = {
+const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat' | 'reveal'; near?: boolean; sizes?: number[]; weak?: number; wins?: boolean; plays?: boolean; less?: number; clues?: number }> = {
 	'01532': { n: 0, traits: ['tome'], asset: true, enters: true }, // Research Librarian
 	'60260': { n: 6, traits: ['tome'], asset: true, enters: true }, // University Archivist
 	'11012': { n: 9, traits: ['firearm'], asset: true, enters: true }, // "Viola" Case
@@ -2743,6 +2745,8 @@ const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; even
 	'60326': { n: 1, traits: [], after: 'win' }, // Lucky Cigarette Case
 	'60105': { n: 6, traits: ['spirit'], event: true, after: 'defeat' }, // Boxing Gloves
 	'60127': { n: 9, traits: ['spirit'], event: true, after: 'defeat' },
+	'60213': { n: 6, traits: ['tome', 'relic'], asset: true, after: 'reveal' }, // Whitton Greene
+	'60223': { n: 9, traits: ['tome', 'relic'], asset: true, after: 'reveal' },
 	'01531': { n: 3, traits: [], near: true }, // Old Book of Lore
 	'01686': { n: 3, traits: [], near: true },
 	'03026': { n: 6, traits: [], near: true }, // No Stone Unturned
@@ -2803,10 +2807,16 @@ function afterTest(g: Game, s: Step) {
 /** The card that reacts, if it still can */
 const findReady = (g: Game, i: Investigator, uid: number) => i.play.find((c) => c.uid === uid && !c.exhausted && !blanked(g, uid) && !offRole(i, c.code))
 /** The searches this investigator's assets offer after a test won or lost by `by`, or after an enemy is defeated */
-function findReacts(g: Game, i: Investigator, after: 'win' | 'lose' | 'defeat', by?: number): Step[] {
+function findReacts(g: Game, i: Investigator, after: 'win' | 'lose' | 'defeat' | 'reveal', by?: number): Step[] {
 	if (by === 0 || !i.deck.length) return []
 	return i.play.filter((c) => FINDS[c.code]?.after === after && findReady(g, i, c.uid)).map((c) => ({ k: 'heroFind', inv: i.idx, data: { own: c.code, uid: c.uid, top: by, ask: true } satisfies Find }))
 }
+/** This investigator revealed a location, or put a new one into play: Whitton Greene */
+const findRevealed = (g: Game, inv?: number | null) => inv != null && now(g, ...findReacts(g, g.invs[inv], 'reveal'))
+/** Whitton Greene: her skills count while you control a Tome or Relic asset */
+const WHITTON: Record<string, Skill[]> = { '60213': ['i'], '60223': ['w', 'i'] }
+const whittonSkill = (g: Game, i: Investigator, s: Skill) =>
+	i.play.some((c) => PCARDS[c.code]?.type === 'asset' && (hasTrait(c.code, 'tome') || hasTrait(c.code, 'relic'))) ? i.play.filter((c) => WHITTON[c.code]?.includes(s) && !blanked(g, c.uid)).length : 0
 /** A search by a card played or used by `i`: first who searches, when the card lets you choose */
 function findStart(g: Game, i: Investigator, own: string, uid?: number): Step {
 	const near = FINDS[own].near ? g.invs.filter((x) => !isOut(x) && !!x.loc && x.loc === i.loc) : []
@@ -9232,7 +9242,8 @@ function hollowStep(g: Game, s: Step) {
 		}
 		case 'hollowThetaReveal':
 			if (s.choice === 'skip') return
-			return revealLocation(g, s.choice, { k: 'revealLoc', ignore: true })
+			revealLocation(g, s.choice, { k: 'revealLoc', ignore: true })
+			return void findRevealed(g, i?.idx)
 		case 'hollowBertie': {
 			h.used.push('bertie@round')
 			const omega = !h.used.includes('omega')
@@ -13005,6 +13016,7 @@ function lairOut(g: Game, code: string, fromId: string, i: Investigator) {
 	l.revealed = true
 	l.clues = clueValue(g, code)
 	take(g.setAside, code)
+	findRevealed(g, i.idx)
 	say(g, `${nameOf(code)} opens up next to ${nameOf(from.code)}.`)
 	notice(g, { kind: 'notice', style: 'location', title: nameOf(code), code })
 	const cx = HEATH_CODEX[code]
@@ -14008,7 +14020,10 @@ function drawLead(g: Game, i: Investigator, code: string) {
 	take(e.leads, code)
 	seeLeads(g, [code])
 	if (isSuspect(code)) return suspectOut(g, code)
-	if (isHideout(code)) return hideoutOut(g, code)
+	if (isHideout(code)) {
+		hideoutOut(g, code)
+		return void findRevealed(g, i.idx)
+	}
 	now(g, { k: 'revealEnc', inv: i.idx, code })
 }
 /** A Suspect's Revelation: into play at its location with 1 clue per investigator on it (aloof). */
@@ -16041,6 +16056,7 @@ function tracesLeadOut(g: Game, i: Investigator, code: string) {
 /** A Witness's or Suspect's Revelation: into play at its location (putting a set-aside location into play). */
 function storyOut(g: Game, i: Investigator | null, code: string, at?: string): Location | undefined {
 	const t = g.traces!
+	const had = g.locs.length
 	take(g.setAside, code)
 	let l: Location | undefined
 	if (code === T_.adele && !at) {
@@ -16065,6 +16081,7 @@ function storyOut(g: Game, i: Investigator | null, code: string, at?: string): L
 	}
 	l ??= loc(g, i?.loc ?? null)
 	if (!l) return
+	if (g.locs.length > had) findRevealed(g, i?.idx)
 	t.story = t.story.filter((x) => x.code !== code)
 	t.story.push({ code, loc: l.id, d: 0, h: 0 })
 	say(g, `${nameOf(code)} is at ${nameOf(l.code)}.`)
