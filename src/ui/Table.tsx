@@ -6,6 +6,8 @@ import {
 	canCancel,
 	abilityOptions,
 	committable,
+	inReach,
+	packed,
 	committedIcons,
 	heroTests,
 	actCard,
@@ -245,7 +247,7 @@ export function Table({ game: g, act: send, seat, onFriend, undo, onHome, onNew,
 		}
 		if (committing && mine(me.idx)) return act({ t: 'commit', uid })
 		if (myTurn) {
-			const c = me.hand.find((x) => x.uid === uid)
+			const c = inReach(me, uid)
 			if (c && playable(g, me, c).ok) return act({ t: 'play', uid })
 		}
 		openZoom(code)
@@ -282,7 +284,7 @@ export function Table({ game: g, act: send, seat, onFriend, undo, onHome, onNew,
 			<InvPanel g={g} me={me} setView={(p?.kind === 'mulligan' || p?.kind === 'pickHand') && myPrompt ? () => {} : setView} setPop={setPop} />
 			<ActionBar g={g} me={me} myTurn={myTurn} act={act} />
 			<PlayRow g={g} me={me} setPop={setPop} />
-			<Hand g={g} me={me} myTurn={myTurn} committing={committing} marked={mulligan ? mull : pickingHand ? picked : []} onTap={tapHand} />
+			<Hand g={g} me={me} pack={committing || pickingHand ? [] : packed(me)} myTurn={myTurn} committing={committing} marked={mulligan ? mull : pickingHand ? picked : []} onTap={tapHand} />
 			<Piles g={g} me={me} committing={committing && myPrompt} act={act} />
 			{(p?.kind === 'commit' || p?.kind === 'result') && <TestPanel g={g} act={act} mine={mine} />}
 			{p && myPrompt && <PromptLayer g={g} act={act} mull={mull} picked={picked} me={me} />}
@@ -1523,6 +1525,7 @@ function PlayRow({ g, me, setPop }: { g: Game; me: Investigator; setPop: (p: Pop
 function Hand({
 	g,
 	me,
+	pack,
 	myTurn,
 	committing,
 	marked,
@@ -1530,6 +1533,7 @@ function Hand({
 }: {
 	g: Game
 	me: Investigator
+	pack: Investigator['hand']
 	myTurn: boolean
 	committing: boolean
 	marked: number[]
@@ -1538,7 +1542,7 @@ function Hand({
 	const { width: stageWidth, vertical } = useStage()
 	const center = stageWidth / 2
 	const under = committing ? committable(me) : []
-	const cards = [...me.hand, ...under]
+	const cards = [...me.hand, ...under, ...pack]
 	const committed = committing ? g.test!.committed.filter((c) => (c.owner ?? g.test!.inv) === me.idx) : []
 	const all = [...cards.map((c) => ({ ...c, com: false })), ...committed.map((c) => ({ ...c, com: true }))]
 	const W = vertical ? 112 : 100
@@ -1568,6 +1572,7 @@ function Hand({
 							</div>
 						)}
 						{!c.com && under.some((x) => x.uid === c.uid) && <div className="locked-note">beneath {me.name.split(' ')[0]}</div>}
+						{pack.some((x) => x.uid === c.uid) && <div className="locked-note" title="In the Backpack: it may be played as if it were in your hand">Backpack</div>}
 						{marked.includes(c.uid) && (
 							<div style={{ position: 'absolute', top: -22, width: '100%', textAlign: 'center', fontSize: 13 }} className="gold">
 								✔ chosen

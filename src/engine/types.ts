@@ -67,6 +67,8 @@ export interface Investigator {
 	beneath?: (PlayerCard & { owner?: number })[]
 	/** what Subject 5U-21 devoured with Uncontrolled Hunger faceup: set aside (the rest is `beneath` Ravenous) */
 	eaten?: (PlayerCard & { owner?: number })[]
+	/** Backpack: the cards attached to each one whose search is over (`uid`: the Backpack), playable as if in hand; missing in games saved before December 29, 2026 */
+	packs?: { uid: number; cards: PlayerCard[] }[]
 	/** Lola Hayes' role (a class, or neutral); missing until she has chosen one */
 	role?: string
 }

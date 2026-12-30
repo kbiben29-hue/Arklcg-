@@ -201,8 +201,11 @@ The campaign: Prologue → I River of Blood → II New Horizons → Interlude, F
   - Done 2026-12-29 (12j, eighteenth part: Whitton Greene, both; `after: 'reveal'` in `FINDS`, `findRevealed`, `whittonSkill` in engine.ts), for everyone; Mandy counts. Asked with her card after her owner reveals a location (moving there, codex Theta)
     or draws a card that puts one into play (a Hideout, a Lair, a Traces Witness); her skills count while a Tome or Relic asset is in play. By hand, with her own button (it runs the search): locations revealed or put into play by an act or agenda, or
     by the Mine Cart, where it is not known who did it. Guesses (no rulings looked up): what the location itself does comes first; a location put into play by a card you draw counts as put into play by you.
+  - Done 2026-12-29 (12j, nineteenth part: Backpack, both; `packs` in `FINDS`, `Investigator.packs`, `packed`, `inReach`, `packWatch` in engine.ts), for everyone; Mandy counts (a fourth card). What is in it lies at the end of your hand, marked
+    "Backpack", and is played from there; it cannot be committed and does not count for the hand size. One that is empty is discarded, also when you do not search; one that leaves play takes its cards to the discard pile. One already in play in an older
+    saved game stays as it was. Guesses (no rulings looked up): the cards stay yours when somebody else gets the Backpack; reactions that play a card from your hand offer only the hand (the Forged Permit offers both).
   - Left, 12j (the rest, one or two per chat), in this order: Mandy, third part (her reaction and the Research cards for cards still by hand, such as
-    Backpack, Flare (its exile must reach the campaign log) and searches of the encounter deck), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
+    Flare (its exile must reach the campaign log) and searches of the encounter deck), Pete (90046: cards attached to locations and enemies are not modelled yet; do that first), Hank and his two Resolute sides
     and Diana (both better with step 14). Also: Ursula and Daniela (12001) offer only the basic action, not an
     Investigate or Fight ability on a card; the two Carolyns see healing done by card effects the engine runs, not healing done by hand.
   - Left, 12k: elder signs with a choice, still by hand (only their number counts): Daniela (12001), Trish (both), Dexter (both), Rex (02002), Minh, Akachi, Yorick, Leo, Ursula, Finn's clue, Calvin, both Carolyns,

@@ -1,6 +1,6 @@
 // Answers every prompt with a legal, mostly sensible move (tests play whole games with it).
 import { PCARDS } from '../data/data'
-import { bloodOn, isBeast, isHoward, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, maySoak, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, committable, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
+import { packed, bloodOn, isBeast, isHoward, isJulia, isCob, cobMoveCost, plantKey, MAEL, MAEL_KEYS, SANCTUMS, LAIR, lairKnows, LIGHT, lightOpen, carOf, GEAR, GEAR_LEAVE, canFlipAct, maySoak, connected, deepOpen, DEEP, aboard, reefMoveCost, TRACES, TRACES_CODEX, CULPRITS, isOtherworld, fightTargets, committable, iconsFor, locAbilities, loc, parleyOptions, playable, shroud, skillValue, testTotal, canAdvanceAct, type Game, type Intent } from './engine'
 
 export function botMove(g: Game, r: () => number): Intent {
 	const p = g.prompt!
@@ -415,7 +415,7 @@ export function botMove(g: Game, r: () => number): Intent {
 			if (engaged.length && r() < 0.8) return r() < 0.6 ? { t: 'fight', enemy: engaged[0].uid } : { t: 'evade', enemy: engaged[0].uid }
 			const ft = fightTargets(g, i)
 			if (ft.length && r() < 0.3) return { t: 'fight', enemy: ft[0].uid }
-			const play = i.hand.find((c) => playable(g, i, c).ok)
+			const play = [...i.hand, ...packed(i)].find((c) => playable(g, i, c).ok)
 			if (play && r() < 0.4) return { t: 'play', uid: play.uid }
 			if (l.clues > 0 && skillValue(g, i, 'i') + 1 >= shroud(g, l) && r() < 0.8) return { t: 'investigate' }
 			const nb = connected(g, l.id)

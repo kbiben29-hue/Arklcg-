@@ -608,6 +608,7 @@ function run(g: Game) {
 		if (g.seals) sealsFall(g)
 		bountyWatch(g)
 		lilyWatch(g)
+		packWatch(g)
 		const s = g.steps.shift()
 		if (!s) {
 			// the Waveworn Idol's action outside your turn: back to where the game was once it is spent
@@ -1620,7 +1621,7 @@ function turnDo(g: Game, i: Investigator, it: Intent): boolean | void {
 			return
 		}
 		case 'play': {
-			const c = i.hand.find((x) => x.uid === it.uid)
+			const c = inReach(i, it.uid)
 			if (!c) return false
 			const pl = playable(g, i, c)
 			if (!pl.ok) return false
@@ -2730,13 +2731,16 @@ const TRICK = '12011'
  *  `after`: a reaction that exhausts it (`findReacts`), to a test won or lost (then as many cards as it was won or lost by), an enemy defeated or a location revealed (`findRevealed`);
  *  `near`: an investigator at your location searches (`findStart`); `sizes`: how many cards, chosen first; `weak`: so many weaknesses among them are drawn as well;
  *  `wins`: a skill card, for whoever takes the test when it succeeds; `plays`: the card found is played, for `Find.off` (or `less`) less;
+ *  `packs`: so many cards, never a weakness, are attached to the asset (Backpack: `Investigator.packs`);
  *  `clues`: so many of your clues may be placed on your location, each for 2 of the cards */
-const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat' | 'reveal'; near?: boolean; sizes?: number[]; weak?: number; wins?: boolean; plays?: boolean; less?: number; clues?: number }> = {
+const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; event?: boolean; enters?: boolean; after?: 'win' | 'lose' | 'defeat' | 'reveal'; near?: boolean; sizes?: number[]; weak?: number; wins?: boolean; plays?: boolean; less?: number; clues?: number; packs?: number }> = {
 	'01532': { n: 0, traits: ['tome'], asset: true, enters: true }, // Research Librarian
 	'60260': { n: 6, traits: ['tome'], asset: true, enters: true }, // University Archivist
 	'11012': { n: 9, traits: ['firearm'], asset: true, enters: true }, // "Viola" Case
 	'60159': { n: 6, traits: ['firearm', 'upgrade'], enters: true }, // Protective Vest
 	'60181': { n: 9, traits: ['firearm', 'upgrade'], enters: true },
+	'04037': { n: 6, traits: ['item', 'supply'], enters: true, packs: 3 }, // Backpack
+	'53011': { n: 12, traits: ['item', 'supply'], enters: true, packs: 3 },
 	'02184': { n: 9, traits: ['weapon'], asset: true }, // Prepared for the Worst
 	'12023': { n: 9, traits: ['tool', 'weapon'], asset: true }, // Right Tool for the Job
 	'03271': { n: 3, traits: ['spell'] }, // Arcane Initiate
@@ -2759,6 +2763,28 @@ const FINDS: Record<string, { n: number; traits: string[]; asset?: boolean; even
 	[TRICK]: { n: 0, traits: ['spell', 'item'], asset: true, plays: true, less: 2 }, // "For my next trick..."
 	'06202': { n: 0, traits: ['spell'] }, // Word of Command
 	'06205': { n: 0, traits: [] }, // Lucid Dreaming
+}
+/** The cards attached to your Backpacks: they may be played as if they were in your hand */
+export const packed = (i: Investigator): PlayerCard[] => (i.packs ?? []).flatMap((p) => p.cards)
+/** A card you could play: in your hand or in a Backpack */
+export const inReach = (i: Investigator, uid: number) => [...i.hand, ...packed(i)].find((x) => x.uid === uid)
+/** An empty Backpack is discarded; when one leaves play, what is still in it goes to the discard pile */
+function packWatch(g: Game) {
+	for (const i of g.invs) {
+		if (!i.packs?.length) continue
+		for (const p of i.packs) {
+			const holder = g.invs.find((x) => x.play.some((c) => c.uid === p.uid))
+			if (holder && p.cards.length) continue
+			i.packs = i.packs.filter((x) => x !== p)
+			if (holder) {
+				say(g, 'The Backpack is empty: it is discarded.')
+				discardInPlay(g, holder, holder.play.find((c) => c.uid === p.uid)!)
+			} else if (p.cards.length) {
+				i.discard.push(...p.cards)
+				say(g, `The Backpack is gone, and with it ${p.cards.map((c) => nameOf(c.code)).join(', ')}.`)
+			}
+		}
+	}
 }
 /** Searches for a copy of one card, chosen first (`heroName`, then `Find.only`): a Spell of your deck by name, or a card in your play area or hand */
 const NAMERS = { word: '06202', lucid: '06205' }
@@ -2794,8 +2820,8 @@ type Place = { name: string; n: number; traits: string[]; asset?: boolean; plays
 /** That search as a step; `own` is the card shown for it */
 const placeFind = (i: Investigator, own: string, place: Place, off?: number): Step => ({ k: 'heroFind', inv: i.idx, data: { own, place, off } satisfies Find })
 /** `more`: cards searched on top of the printed number; `take`: how many cards may be taken; `stage`: 1 the search itself, 2 the choice, 3 the weaknesses;
- *  `by`: whose card it is, when `uid` is not the searcher's own; `off`: how much less the card found costs; `paid`, `got`: clues placed and cards taken so far (Captivating Discovery); `only`: the one name that can be taken */
-type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number; off?: number; paid?: number; got?: number; only?: string; place?: Place }
+ *  `by`: whose card it is, when `uid` is not the searcher's own; `off`: how much less the card found costs; `paid`, `got`: clues placed and cards taken so far (Captivating Discovery); `only`: the one name that can be taken; `pack`: the Backpack the cards go into */
+type Find = { own: string; by?: number; uid?: number; top?: number; ask?: boolean; stage?: number; more?: number; take?: number; n?: number; pick?: number; off?: number; paid?: number; got?: number; only?: string; pack?: number; place?: Place }
 /** Mandy's elder sign: any card of the top 3, drawn or committed to the test, before its result (`own` is her own card) */
 const SIGN_FIND: (typeof FINDS)[string] = { n: 3, traits: [] }
 /** What the search turns up that must wait until the test is over: it could start a test of its own. (`before`: kept if the token is played again) */
@@ -2911,7 +2937,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 			mandy.used.push(MANDY_USED)
 			say(g, `Mandy Thompson: ${i.name} ${ch === 'more' ? 'searches 3 more cards' : 'may take 1 more card'}.`)
 		}
-		return go({ stage: 1, more: ch === 'more' ? 3 : 0, take: ch === 'take' ? 2 : 1 })
+		return go({ stage: 1, more: ch === 'more' ? 3 : 0, take: (f.packs ?? 1) + (ch === 'take' ? 1 : 0) })
 	}
 	// from here on the cards have been seen: no taking back
 	g.undoAction = null
@@ -2965,7 +2991,7 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 	let { paid = 0, got = 0 } = d
 	const owed = () => got < 2 * paid + (paid ? take - 1 : 0)
 	const canPay = () => !!i.loc && paid < (f.clues ?? 0) && i.clues > 0
-	const fits = (code: string) => (!d.only || nameOf(code) === d.only) && (!f.clues || owed() || canPay()) && (!f.plays || (free ? !isWeakness(code) && ['asset', 'event'].includes(PCARDS[code]?.type) : heroPlayable(g, i, { uid: 0, code }, off))) && !(f.weak && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
+	const fits = (code: string) => (!d.only || nameOf(code) === d.only) && (!f.clues || owed() || canPay()) && (!f.plays || (free ? !isWeakness(code) && ['asset', 'event'].includes(PCARDS[code]?.type) : heroPlayable(g, i, { uid: 0, code }, off))) && !((f.weak || f.packs) && isWeakness(code)) && (!f.traits.length || f.traits.some((t) => hasTrait(code, t)) && (!f.asset || PCARDS[code]?.type === 'asset') && (!f.event || PCARDS[code]?.type === 'event'))
 	const pool = i.deck.slice(0, n)
 	const c = pool.find((x) => String(x.uid) === ch) ?? pool.find((x) => x.uid === d.pick)
 	const evil = !!c && !!PCARDS[c.code].subtype && ['treachery', 'enemy'].includes(PCARDS[c.code].type)
@@ -2985,12 +3011,15 @@ function findStep(g: Game, i: Investigator, s: Step): unknown {
 			got++
 		}
 		i.deck = i.deck.filter((x) => x !== c)
-		say(g, `${i.name} ${ch === 'commit' ? 'commits' : 'takes'} ${nameOf(c.code)}.`)
+		say(g, `${i.name} ${ch === 'commit' ? 'commits' : f.packs ? 'packs' : 'takes'} ${nameOf(c.code)}.`)
 		// a weakness that comes to a hand is resolved as if it were drawn
 		const drawn: Step = { k: 'weakness', inv: i.idx, uid: c.uid, code: c.code }
 		if (evil) wait(drawn, later)
 		else if (ch === 'commit') for (const t of [g.test!, g.test!.before!.test]) t.committed.push({ ...c, owner: i.idx })
-		else i.hand.push(c)
+		else if (d.pack != null) {
+			const p = (i.packs ??= []).find((x) => x.uid === d.pack)
+			p ? p.cards.push(c) : i.packs.push({ uid: d.pack, cards: [c] })
+		} else i.hand.push(c)
 		if (own === BOOK_PLAYS && tome?.uses && !evil) later(g, { k: 'heroBook', inv: i.idx, data: { ...d, pick: c.uid } })
 		const again = (f.clues || take > 1) && i.deck.slice(0, n - 1).some((x) => fits(x.code))
 		if (again) go(f.clues ? { n: n - 1, paid, got } : { n: n - 1, take: take - 1, pick: undefined })
@@ -3031,6 +3060,10 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 		if (options.length) g.prompt = { kind: 'choose', inv: i.idx, title, options, then, data, ...(optional ? { optional } : {}) }
 	}
 	switch (s.k) {
+		// Backpack: the search is over, whatever came of it (`packWatch` discards an empty one)
+		case 'heroPacked':
+			if (!i.packs?.some((p) => p.uid === s.data)) (i.packs ??= []).push({ uid: s.data as number, cards: [] })
+			return
 		case 'heroFlip': {
 			const c = i.play.find((x) => String(x.uid) === ch)
 			if (!c) return
@@ -3118,7 +3151,7 @@ function heroOwnStep(g: Game, i: Investigator, s: Step): void {
 			return say(g, `${i.name} ignores the regulation of ${PCARDS[c.code].sub} this round.`)
 		}
 		case 'heroTape': {
-			const c = i.hand.find((x) => x.uid === s.data)
+			const c = inReach(i, s.data)
 			if (c) payAndPlay(g, i, c, 0, ch === 'fast')
 			return
 		}
@@ -3881,7 +3914,7 @@ function heroStep(g: Game, s: Step) {
 		case 'heroMarionDo':
 			return s.choice === 'skip' ? undefined : heroPlay(g, i, Number(s.choice))
 		case 'heroAmina': {
-			const c = i.hand.find((x) => x.uid === s.data)
+			const c = inReach(i, s.data)
 			if (!c) return
 			payAndPlay(g, i, c, s.choice === 'cut' ? 3 : 0)
 			if (s.choice !== 'cut') return
@@ -5454,7 +5487,7 @@ function ensureAssetSlots(g: Game, i: Investigator, played: InPlay) {
 function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i.idx, to?: number) {
 	if (isOut(i)) return
 	const giver = g.invs[from]
-	const c = giver.hand.find((x) => x.uid === uid)
+	const c = inReach(giver, uid)
 	if (!c) return
 	const pc = PCARDS[c.code]
 	if (to == null && isItem(c.code) && shrewd(g, i)) {
@@ -5467,6 +5500,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	const holder = g.invs[to ?? from]
 	if (!paid) i.resources -= pc.cost ?? 0
 	giver.hand = giver.hand.filter((x) => x !== c)
+	for (const p of giver.packs ?? []) p.cards = p.cards.filter((x) => x !== c)
 	count(i, 'played')
 	if (improvised(i, c.code)) i.used = i.used.filter((u) => u !== IMPROV)
 	say(g, `${i.name} plays ${pc.name}${giver !== i ? ` from ${giver.name}'s hand` : ''}${holder !== i ? `, for ${holder.name}` : ''}.`)
@@ -5477,7 +5511,8 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 		hero(g, i, 'played', { uid: c.uid, name: pc.name })
 		if (c.code === COLT && giver === i) later(g, { k: 'heroColt', inv: i.idx })
 		if (c.code === COBC.charlie) later(g, { k: 'cobCharlie', inv: i.idx })
-		if (FINDS[c.code]?.enters) later(g, { k: 'heroFind', inv: holder.idx, data: { own: c.code, ask: true } })
+		if (FINDS[c.code]?.packs) later(g, { k: 'heroFind', inv: holder.idx, data: { own: c.code, ask: true, pack: ip.uid } satisfies Find }, { k: 'heroPacked', inv: holder.idx, data: ip.uid })
+		else if (FINDS[c.code]?.enters) later(g, { k: 'heroFind', inv: holder.idx, data: { own: c.code, ask: true } })
 		// "When you play X" etc. and passive text the engine can't read is left to the player
 		const t = (pc.text ?? '').replace(/<[^>]+>/g, '')
 		if (/^(Fast\. )?(When|After) .* (play|enters play)/m.test(t)) later(g, { k: 'manual', inv: holder.idx, code: c.code, text: pc.text ?? '' })
@@ -23914,7 +23949,7 @@ export function cobAbilityOk(g: Game, i: Investigator, code: string): boolean {
 	return false
 }
 /** Forged Permit: Item assets in hand that could be played for free. */
-const permitted = (g: Game, i: Investigator) => i.hand.filter((c) => PCARDS[c.code]?.type === 'asset' && hasTrait(c.code, 'item') && playable(g, { ...i, resources: 99, actions: 9 }, c).ok)
+const permitted = (g: Game, i: Investigator) => [...i.hand, ...packed(i)].filter((c) => PCARDS[c.code]?.type === 'asset' && hasTrait(c.code, 'item') && playable(g, { ...i, resources: 99, actions: 9 }, c).ok)
 /** The abilities of The Blood Blight, the Fang of Zburamoarte, Sanguine Song and the Forged Permit. */
 function cobAbility(g: Game, i: Investigator, c: InPlay): boolean | void {
 	if (!cobAbilityOk(g, i, c.code)) return false
@@ -24334,7 +24369,7 @@ function cobStep(g: Game, s: Step) {
 			return now(g, { ...fightStep(g, i!, chosen, 3, 0, 'c', nameOf(COBC.fang), COBC.fang), ...(s.data ? { twice: true } : {}), perBlood: 'damage' })
 		case 'cobPermit': {
 			const x = i!.play.find((p) => p.uid === s.data)
-			const it = i!.hand.find((p) => p.uid === Number(s.choice))
+			const it = inReach(i!, Number(s.choice))
 			if (!x || !it) return
 			discardInPlay(g, i!, x)
 			return now(g, { k: 'playCard', inv: i!.idx, uid: it.uid, paid: true }, { k: 'cobPermitUse', inv: i!.idx, uid: it.uid })

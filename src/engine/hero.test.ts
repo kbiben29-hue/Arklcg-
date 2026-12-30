@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
 import { check, starterDeck } from '../data/decks'
-import { abilityOptions, apply, canCancel, connected, costOf, enemyHp, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, parleyOptions, playable, sealsOn, skillValue, testTotal, totalDoom, weaknessPool, type Game } from './engine'
+import { abilityOptions, apply, canCancel, connected, costOf, enemyHp, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, packed, parleyOptions, playable, sealsOn, skillValue, testTotal, totalDoom, weaknessPool, type Game } from './engine'
 import { botMove } from './bot'
 import { abilities, skillBonus } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -2983,9 +2983,59 @@ test('Whitton Greene: after you reveal a location she finds a Tome or Relic; her
 	assert.deepEqual(v(put(put(lib('01501', [], []), WHITTON2), TOME)), plus(1, 1, 0))
 })
 
+test('Backpack: up to 3 Items or Supplies go into it, to be played as if in hand; empty, it is discarded', () => {
+	const [PACK, PACK2] = ['04037', '53011']
+	const BODY = cardOf((c) => c.type === 'asset' && c.slot === 'Body' && (c.cost ?? 9) <= 3 && !c.unique && !c.permanent && !c.subtype && c.name !== 'Backpack' && !/enters play|Limit|only/.test(c.text ?? ''))
+	const BADITEM = cardOf((c) => !!c.subtype && /Item/.test(c.traits ?? ''))
+	const inside = (g: Game) => packed(g.invs[0]).map((c) => c.code)
+	const inPlayOf = (g: Game) => g.invs[0].play.map((c) => c.code)
+	const g = playIt(lib('01501', [PACK], [WEAPON, SKILL_W, BADITEM, TOME, WEAPON, SKILL_W, TOME]), PACK)
+	assert.deepEqual(opts(g).map((o) => o.code), [PACK])
+	const seen = pickOf(g, 'yes')
+	assert.equal(opts(seen).length, 6)
+	assert.deepEqual(canTake(seen), [WEAPON, TOME, WEAPON])
+	let full = pickCode(pickCode(pickCode(seen, WEAPON), TOME), WEAPON)
+	quiet(full)
+	assert.deepEqual([inside(full), handOf(full), inPlayOf(full), full.invs[0].play[0].exhausted], [[WEAPON, TOME, WEAPON], [], [PACK], false])
+	// a saved game keeps them
+	full = JSON.parse(JSON.stringify(full))
+	// played from it, with its cost and its action
+	const play = (x: Game, code: string) => settle(apply(x, { t: 'play', uid: packed(x.invs[0]).find((c) => c.code === code)!.uid }))
+	const one = play(full, WEAPON)
+	assert.deepEqual([inside(one), handOf(one), inPlayOf(one)], [[TOME, WEAPON], [], [PACK, WEAPON]])
+	assert.deepEqual([full.invs[0].resources - one.invs[0].resources, full.invs[0].actions - one.invs[0].actions], [PCARDS[WEAPON].cost, 1])
+	const poor = structuredClone(full)
+	poor.invs[0].resources = 0
+	assert.throws(() => assert.equal(inside(play(poor, WEAPON)).length, 2))
+	// the last one out: the Backpack is discarded
+	const two = pickOf(pickCode(seen, WEAPON), 'skip')
+	assert.deepEqual(inside(two), [WEAPON])
+	const out = play(two, WEAPON)
+	assert.deepEqual([inPlayOf(out), out.invs[0].discard.map((c) => c.code)], [[WEAPON], [PACK]])
+	// nothing put into it, or no search at all: discarded too
+	for (const x of [pickOf(seen, 'skip'), pickOf(g, 'skip')]) assert.deepEqual([settle(x).invs[0].play.length, settle(x).invs[0].discard.map((c) => c.code)], [0, [PACK]])
+	// it leaves play (another Body asset): what is in it is discarded with it
+	const change = structuredClone(full)
+	change.invs[0].hand = [{ uid: change.uid++, code: BODY }]
+	change.invs[0].resources = 9
+	const changed = pickCode(playIt(change, BODY), PACK)
+	assert.deepEqual([inPlayOf(changed), inside(changed), changed.invs[0].discard.map((c) => c.code).sort()], [[BODY], [], [PACK, WEAPON, TOME, WEAPON].sort()])
+	// a Backpack from an older saved game, searched by hand, stays
+	const old = put(lib('01501', [], []), PACK)
+	assert.deepEqual(inPlayOf(settle(step(old, { k: 'heroGain', inv: 0, n: 1 }))), [PACK])
+	// level 2 searches 12; Mandy: 3 more cards or a fourth card
+	assert.equal(opts(pickOf(playIt(lib('01501', [PACK2], [WEAPON]), PACK2), 'yes')).length, 12)
+	const mandy = pickOf(playIt(lib('06002', [PACK], [WEAPON, TOME, WEAPON, TOME, WEAPON]), PACK), 'yes')
+	assert.deepEqual(opts(mandy).map((o) => o.id), ['more', 'take'])
+	let four = pickOf(mandy, 'take')
+	for (const c of [WEAPON, TOME, WEAPON, TOME]) four = pickCode(four, c)
+	quiet(four)
+	assert.equal(inside(four).length, 4)
+})
+
 test('a bot plays Mandy with searches to the end, alone and with others', () => {
 	const deck = (c: string) => starterDeck(INVESTIGATORS.find((x) => x.code === c)!, weaknessPool()[0], 1)
-	const extra = ['60213', '60223', TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521', '09047', '09047', '12011', '06202', '06205', '06205']
+	const extra = ['04037', '04037', '53011', '60213', '60223', TOOLS, TOOLS, LIBRARIAN, LIBRARIAN, INITIATE, INITIATE, REVEAL, REVEAL, REVEAL, FINDER, '12006', '60159', '60181', '02184', '50010', '60326', '60105', '12090', '60424', '10032', '01531', '01686', '03026', '03307', '05153', '12040', '03231', '03231', '03158', '03158', '01533', '01521', '09047', '09047', '12011', '06202', '06205', '06205']
 	for (const scenario of ['the_pit_of_despair', 'hemlock_house', 'river_of_blood'] as const)
 		for (const team of [['06002'], ['01501', '06002']]) {
 			const r = rand(11)
