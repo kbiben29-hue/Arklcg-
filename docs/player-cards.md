@@ -127,6 +127,12 @@ New player card steps add their notes at the end of "Done", with their guesses.
   defeats it. ArkhamDB's FAQ: a card dealt by First Watch cannot be avoided with it, so there it is not offered. Guesses: an enemy that is found has to be taken; with Mandy's second enemy level 3 goes on the first one chosen. In The Longest Night
   the encounter deck holds no enemies: level 0 then draws the top card, level 3 finds nothing.
 
+- Done 2026-12-30 (13a, first part; `TestMods` and `testWords` in cards.ts, `cardTest`, `symbolsTaken`, `tradeAsk`, `tradeDo` in engine.ts, `SkillTest.mods` / `with`; `fights.test.ts`): the sentences that
+  belong to a card's own fight, investigation or evasion. A new wording is one line in `testWords`, and `cardTest` or `testDone` applies it. Damage or horror for a revealed symbol comes once per test, hit or miss, before the
+  result; if it takes the investigator out, the attack does nothing. Only tokens that count in the end (`draws`) are looked at: a token cancelled or replaced costs nothing (guess, no rulings looked up). Exhausting or
+  discarding the card for more damage is asked with the card after a success; Machete asks only when the enemy is the one enemy engaged with you. Roland's advanced .38 Special has its bonuses now; the ammo it gets back is still by hand.
+  Starter decks pick differently, since `autoScore` counts more cards as run whole.
+
 ## Someday
 
 Not in the order of steps: only when Kris asks for one of these.

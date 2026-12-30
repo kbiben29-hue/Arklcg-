@@ -1,7 +1,7 @@
 // The rules. newGame() sets up The Pit of Despair; apply(game, intent) returns the next game state.
 // Work waits in g.steps (plain data so games can be saved); anything the player must decide is g.prompt.
 import { BAGS, BLOOD_BLIGHT, CHOSEN, CHOSEN_FED, COB, COB_STORY, ENC, FHV, GUIDE, HEMLOCK_CURSE, PCARDS, SKILL_NAME, TDC, TTN_GUIDE, TTN_STORY, card, hasTrait, traitsOf, type Skill, SKILLS } from '../data/data'
-import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff } from './cards'
+import { abilities, boosts, eventEffects, isFast, skillBonus, slotsOf, SLOT_LIMIT, usesOf, elderSign, type Eff, type TestMods } from './cards'
 import { pick, shuffle } from './rng'
 import type { Abducted, Car, CobState, GearState, JobState, LairState, LightState, MaelState, TracesState, DawnState, DeepState, ReefState, Difficulty, Dir, ElinaState, Enemy, Game, HeathState, HouseState, InPlay, Investigator, Key, Location, NightState, Option, PlayerCard, Prompt, SkillTest, Step, ValeState } from './types'
 
@@ -787,7 +787,7 @@ function exec(g: Game, s: Step) {
 		case 'afterEngage':
 			return afterEngage(g, s.enemy, s.inv)
 		case 'eff':
-			return runEff(g, g.invs[s.inv], s.eff as Eff, s.src)
+			return runEff(g, g.invs[s.inv], s.eff as Eff, s.src, s.uid)
 		case 'manual':
 			noteTokens(g, s.inv, s.text ?? '')
 			g.prompt = { kind: 'manual', inv: s.inv, code: s.code, text: s.text }
@@ -1896,7 +1896,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 	if (ab.discardSelf && uid !== 'inv') discardInPlay(g, i, ip)
 	const own = LOOKERS.includes(c.code) || !!FINDS[c.code]
 	if (own) later(g, FINDS[c.code] ? findStart(g, i, c.code, ip.uid) : { k: 'heroScry', inv: i.idx, data: c.code })
-	else for (const e of ab.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code })
+	else for (const e of ab.effects) later(g, { k: 'eff', inv: i.idx, eff: e, src: c.code, ...(uid !== 'inv' ? { uid } : {}) })
 	if (!own && (!ab.effects.length || !ab.auto)) later(g, { k: 'manual', inv: i.idx, code: c.code, text: ab.text })
 	if (ip.useKind && ip.uses === 0 && /supply|supplies|charge|secret|ammo/.test(ip.useKind) && /discard .* if it has no/i.test(PCARDS[c.code]?.text ?? '')) discardInPlay(g, i, ip)
 }
@@ -4784,11 +4784,36 @@ function choice(g: Game, s: Step) {
 		case 'cavernMove':
 			return moveTo(g, i!, s.choice)
 		case 'pickTarget': {
-			const d = s.data as { eff: Eff; src: string }
+			const d = s.data as { eff: Eff; src: string; uid?: number }
 			const e = enemy(g, Number(s.choice))
 			if (!e) return
-			if (d.eff.k === 'fight') now(g, fightStep(g, i!, e, d.eff.bonus, d.eff.dmg, d.eff.skill ?? 'c', nameOf(d.src), d.src))
-			if (d.eff.k === 'evade') now(g, evadeStep(g, i!, e, d.eff.bonus, d.eff.skill ?? 'a'))
+			if (d.eff.k === 'fight' || d.eff.k === 'evade') now(g, cardTest(g, i!, d.eff, d.src, d.uid, e))
+			return
+		}
+		case 'symbolsTaken': {
+			// the horror or damage of a revealed symbol took the investigator out: the test does nothing more
+			if (!isOut(i!)) return
+			const end = g.steps.findIndex((x) => x.k === 'clearTest')
+			g.steps = g.steps.filter((x, k) => k > end || !['tradeAsk', 'hitEnemy', 'investigated', 'evaded'].includes(x.k))
+			return
+		}
+		case 'tradeAsk': {
+			const c = i!.play.find((x) => x.uid === s.uid)
+			const { how, n, alone } = s.trade as NonNullable<TestMods['trade']>
+			if (!c || isOut(i!) || !enemy(g, s.enemy) || (how === 'exhaust' && c.exhausted)) return
+			if (alone && g.enemies.filter((x) => engagedWith(g, x, i!)).map((x) => x.uid).join() !== String(s.enemy)) return
+			g.prompt = { kind: 'choose', inv: i!.idx, title: `${how === 'exhaust' ? 'Exhaust' : 'Discard'} ${nameOf(c.code)} to deal +${n} damage?`, options: [{ id: 'yes', label: `+${n} damage`, code: c.code }], then: 'tradeDo', data: { uid: c.uid, how, n }, optional: true }
+			return
+		}
+		case 'tradeDo': {
+			const d = s.data as { uid: number; how: 'exhaust' | 'discard'; n: number }
+			const c = i!.play.find((x) => x.uid === d.uid)
+			const hit = g.steps.find((x) => x.k === 'hitEnemy')
+			if (s.choice !== 'yes' || !c || !hit) return
+			hit.n += d.n
+			say(g, `${i!.name} ${d.how}s ${nameOf(c.code)}: +${d.n} damage.`)
+			if (d.how === 'exhaust') c.exhausted = true
+			else discardInPlay(g, i!, c)
 			return
 		}
 		case 'idolAsk':
@@ -5775,7 +5800,31 @@ function moveOptions(g: Game, i: Investigator): Location[] {
 	return cardMoves(g, i).map((id) => loc(g, id)!)
 }
 
-function runEff(g: Game, i: Investigator, e: Eff, src: string) {
+/** The skill test of a card's own fight, investigation or evasion, with all the card adds (`TestMods`). `uid`: the card in play. */
+function cardTest(g: Game, i: Investigator, e: Extract<Eff, { k: 'fight' | 'investigate' | 'evade' }>, src: string, uid?: number, foe?: Enemy): Step {
+	const m = e.mods
+	const l = loc(g, i.loc)!
+	const bonus = m?.clued && l.clues > 0 ? m.clued : e.bonus
+	const s =
+		e.k === 'investigate'
+			? testStep(g, i, e.skill ?? 'i', shroud(g, l), 'investigate', `${nameOf(src)}: investigate`, { target: l.id, bonus, extraClues: e.clues, bonusNote: bonus ? `${nameOf(src)} +${bonus}` : '' })
+			: e.k === 'fight'
+				? fightStep(g, i, foe!, bonus, e.dmg, e.skill ?? 'c', nameOf(src), src)
+				: evadeStep(g, i, foe!, bonus, e.skill ?? 'a')
+	if (!m) return s
+	if (m.less) {
+		s.diff = Math.max(0, s.diff - m.less)
+		s.label += ` (${e.k === 'evade' ? 'evade' : 'shroud'} ${m.less > 0 ? '-' : '+'}${Math.abs(m.less)})`
+	}
+	// (`testDone` sets the damage of a hit to 1 + extraDamage)
+	if (m.hurt) {
+		s.extraDamage = m.hurt - 1
+		s.onWin = [...s.onWin, { k: 'hitEnemy', inv: i.idx, enemy: foe!.uid, n: 1, src }]
+	}
+	return { ...s, mods: m, ...(uid != null ? { with: uid } : {}) }
+}
+
+function runEff(g: Game, i: Investigator, e: Eff, src: string, uid?: number) {
 	if (!i || isOut(i)) return
 	const l = loc(g, i.loc)!
 	switch (e.k) {
@@ -5801,7 +5850,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			return
 		}
 		case 'investigate':
-			now(g, testStep(g, i, e.skill ?? 'i', shroud(g, l) , 'investigate', `${nameOf(src)}: investigate`, { target: l.id, bonus: e.bonus, extraClues: e.clues, bonusNote: e.bonus ? `${nameOf(src)} +${e.bonus}` : '' }))
+			now(g, cardTest(g, i, e, src, uid))
 			return
 		case 'fight':
 		case 'evade': {
@@ -5812,8 +5861,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 			}
 			if (!opts.length) return say(g, 'There is no enemy to target.')
 			if (opts.length === 1) {
-				if (e.k === 'fight') now(g, fightStep(g, i, opts[0], e.bonus, e.dmg, e.skill ?? 'c', nameOf(src), src))
-				else now(g, evadeStep(g, i, opts[0], e.bonus, e.skill ?? 'a'))
+				now(g, cardTest(g, i, e, src, uid, opts[0]))
 				return
 			}
 			g.prompt = {
@@ -5822,7 +5870,7 @@ function runEff(g: Game, i: Investigator, e: Eff, src: string) {
 				title: `${nameOf(src)}: choose an enemy`,
 				options: opts.map((x) => ({ id: String(x.uid), label: nameOf(x.code), code: x.code })),
 				then: 'pickTarget',
-				data: { eff: e, src },
+				data: { eff: e, src, uid },
 			}
 			return
 		}
@@ -5943,7 +5991,9 @@ function startTest(g: Game, s: Step) {
 		...(s.twice ? { twice: true } : {}),
 		...(s.perBlood ? { perBlood: s.perBlood } : {}),
 		...(s.sealAll ? { sealAll: true } : {}),
-	}	// Flux Stabilizer: +2 for each clue she placed since her last test this phase
+		...(s.mods ? { mods: s.mods, with: s.with } : {}),
+	}
+	// Flux Stabilizer: +2 for each clue she placed since her last test this phase
 	const flux = i.used.filter((u) => u === FLUX_BOOST).length
 	if (flux) {
 		i.used = i.used.filter((u) => u !== FLUX_BOOST)
@@ -6234,7 +6284,13 @@ function testDone(g: Game) {
 	const i = g.invs[t.inv]
 	const steps: Step[] = signSteps(i, t, true)
 	const finds: Step[] = []
+	// "If a … symbol is revealed during this attack": once, whatever the result, before the damage is dealt
+	const sym = t.mods?.sym
+	if (sym && t.draws?.some((x) => sym.toks.includes(x))) steps.push({ k: 'damage', inv: i.idx, dmg: sym.dmg, hor: sym.hor, direct: false, src: t.source.split(':')[0] }, { k: 'symbolsTaken', inv: i.idx })
 	if (t.success) {
+		const { by, trade } = t.mods ?? {}
+		if (by && (t.by ?? 0) >= by.at) t.extraDamage += by.n
+		if (trade && t.with != null) steps.push({ k: 'tradeAsk', inv: i.idx, uid: t.with, enemy: t.target, trade })
 		// Zoey's elder sign: her attack deals +1 damage
 		if (i.code === HERO.zoey && t.kind === 'fight' && t.draws?.includes('elder_sign')) t.extraDamage++
 		const draws: Step[] = []

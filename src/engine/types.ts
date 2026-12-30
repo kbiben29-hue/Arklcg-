@@ -1,4 +1,5 @@
 import type { Skill } from '../data/data'
+import type { TestMods } from './cards'
 
 export type Key = 'red' | 'blue' | 'green' | 'yellow' | 'purple' | 'black' | 'white'
 export const PHASES = ['mythos', 'investigation', 'enemy', 'upkeep'] as const
@@ -193,6 +194,9 @@ export interface SkillTest {
 	keepBless?: boolean
 	/** bless and curse tokens revealed without effect (Wendy's elder sign) */
 	shown?: string[]
+	/** what the card used for this test adds, and that card in play (`cardTest`) */
+	mods?: TestMods
+	with?: number
 	/** a base value of its own ("Skids" gambling): only wild boosts help */
 	flat?: boolean
 }

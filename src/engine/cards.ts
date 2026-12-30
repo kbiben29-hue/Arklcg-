@@ -2,10 +2,26 @@
 // to the player ("do this by hand"), with the card text shown and the manual tools open.
 import { PCARDS, SKILL_TAG, type Skill } from '../data/data'
 
+/** What a card adds to its own fight, investigation or evasion, beyond a bonus and damage (`cardTest` in engine.ts). */
+export interface TestMods {
+	/** less shroud (below 0: more), or less evade */
+	less?: number
+	/** the bonus when there are clues on your location, instead of the usual one */
+	clued?: number
+	/** +n damage when you succeed by `at` or more */
+	by?: { at: number; n: number }
+	/** damage to the enemy you evaded */
+	hurt?: number
+	/** a revealed token among these costs you damage or horror, once */
+	sym?: { toks: string[]; dmg: number; hor: number }
+	/** on a success you may exhaust or discard the card for +n damage; `alone`: only against the one enemy engaged with you */
+	trade?: { how: 'exhaust' | 'discard'; n: number; alone?: boolean }
+}
+
 export type Eff =
-	| { k: 'fight'; bonus: number; dmg: number; skill?: Skill }
-	| { k: 'investigate'; bonus: number; clues: number; skill?: Skill }
-	| { k: 'evade'; bonus: number; skill?: Skill }
+	| { k: 'fight'; bonus: number; dmg: number; skill?: Skill; mods?: TestMods }
+	| { k: 'investigate'; bonus: number; clues: number; skill?: Skill; mods?: TestMods }
+	| { k: 'evade'; bonus: number; skill?: Skill; mods?: TestMods }
 	| { k: 'gain'; n: number }
 	| { k: 'draw'; n: number }
 	| { k: 'discover'; n: number }
@@ -48,10 +64,48 @@ const skillOf = (s: string): Skill | undefined => SKILL_TAG[s.replace(/[[\]]/g, 
 /** Splits text into its sentences, keeping "(...)" reminders out. */
 function sentences(t: string): string[] {
 	return strip(t)
+		// "Fight ([combat])." names the skill; Roland's .38 Special puts its second bonus in brackets
+		.replace(/\b(Fight|Investigate|Evade) \((\[\w+\])\)/g, '$1 $2')
+		.replace(/ \(if there are 1 or more clues on your location, you get \+(\d) \[\w+\],? instead\)\./g, '. With clues here +$1.')
 		.replace(/\([^)]*\)/g, '')
 		.split(/(?<=[.!])\s+/)
 		.map((s) => s.trim())
 		.filter(Boolean)
+}
+
+/** Sentences about the fight, investigation or evasion just before them. False: not one of these. */
+function testWords(s: string, e: Eff | undefined): boolean {
+	if (e?.k !== 'fight' && e?.k !== 'investigate' && e?.k !== 'evade') return false
+	const mods = (m: TestMods) => ((e.mods = { ...e.mods, ...m }), true)
+	const what = { fight: 'attack', investigate: 'investigation', evade: 'evasion attempt' }[e.k]
+	let m: RegExpMatchArray | null
+	if ((m = s.match(/^You get \+(\d) \[\w+\] for this (?:test|evasion attempt)$/))) return (e.bonus += Number(m[1])), true
+	if ((m = s.match(/^With clues here \+(\d)$/))) return mods({ clued: Number(m[1]) })
+	if ((m = s.match(/^This (attack|investigation|evasion attempt) uses (\[\w+\]) instead of \[\w+\](?: and deals \+(\d) damage)?$/)) && m[1] === what) {
+		e.skill = skillOf(m[2])
+		if (m[3] && e.k === 'fight') e.dmg += Number(m[3])
+		return true
+	}
+	if ((m = s.match(/^If an? (.+) (?:symbol|token) is revealed during this (attack|investigation|evasion attempt|test), take (\d) (damage|horror)$/)) && (m[2] === what || m[2] === 'test')) {
+		const toks = [...m[1].matchAll(/\[(\w+)\]|(\+\d|\b0\b)/g)].map((x) => x[1] ?? x[2])
+		return toks.length > 0 && mods({ sym: { toks, dmg: m[4] === 'damage' ? Number(m[3]) : 0, hor: m[4] === 'horror' ? Number(m[3]) : 0 } })
+	}
+	if (e.k === 'fight') {
+		if ((m = s.match(/^You deal \+(\d) damage for this attack$/))) return (e.dmg += Number(m[1])), true
+		if ((m = s.match(/^If you succeed by (\d) or more, this attack deals \+(\d) damage$/))) return mods({ by: { at: Number(m[1]), n: Number(m[2]) } })
+		// (every card with these words means itself)
+		if ((m = s.match(/^If you succeed( and the attacked enemy is the only enemy engaged with you)?, you may (exhaust|discard) .+? to deal \+(\d) damage(?: for this attack)?$/)))
+			return mods({ trade: { how: m[2] as 'exhaust' | 'discard', n: Number(m[3]), ...(m[1] ? { alone: true } : {}) } })
+	}
+	if (e.k === 'investigate') {
+		if ((m = s.match(/^Your location gets ([-+]\d) shroud for this investigation$/))) return mods({ less: -Number(m[1]) })
+		if ((m = s.match(/^If you succeed, discover (\d) additional clues? at (?:this|your) location$/))) return (e.clues += Number(m[1])), true
+	}
+	if (e.k === 'evade') {
+		if ((m = s.match(/^The chosen enemy gets -(\d) evade for this evasion attempt$/))) return mods({ less: Number(m[1]) })
+		if ((m = s.match(/^If you succeed, deal (\d) damage to the (?:evaded enemy|enemy just evaded)$/))) return mods({ hurt: Number(m[1]) })
+	}
+	return false
 }
 
 /** One effect sentence → effect, or null. Later sentences can modify the previous effect. */
@@ -66,9 +120,11 @@ export function parseEffects(text: string): { effects: Eff[]; auto: boolean } {
 		// Tony's .38 Long Colt: counted in the engine (`fightStep`, `bountyPaid`)
 		if (/^You get \+1 \[combat\] for each bounty|^If this attack defeats an enemy with 1 or more bounties/.test(s)) continue
 		if (/^(Fast|Uses|Exceptional|Myriad|Permanent|Seal|Peril|Surge)\b/.test(s)) continue
-		if ((m = s.match(/^Fight$/))) out.push({ k: 'fight', bonus: 0, dmg: 0 })
-		else if ((m = s.match(/^Investigate$/))) out.push({ k: 'investigate', bonus: 0, clues: 0 })
-		else if ((m = s.match(/^Evade$/))) out.push({ k: 'evade', bonus: 0 })
+		if (testWords(s, last)) continue
+		if ((m = s.match(/^(Fight|Investigate|Evade)(?: (?:using )?(\[\w+\])(?: instead of \[\w+\])?)?$/))) {
+			const own = m[2] ? { skill: skillOf(m[2]) } : {}
+			out.push(m[1] === 'Fight' ? { k: 'fight', bonus: 0, dmg: 0, ...own } : m[1] === 'Investigate' ? { k: 'investigate', bonus: 0, clues: 0, ...own } : { k: 'evade', bonus: 0, ...own })
+		}
 		else if ((m = s.match(/^Move$/))) out.push({ k: 'move' })
 		else if (
 			(m = s.match(/^You get \+(\d) (\[\w+\]) (?:and deal \+(\d) damage )?for this (attack|investigation|evasion|skill test)$/))
@@ -79,7 +135,7 @@ export function parseEffects(text: string): { effects: Eff[]; auto: boolean } {
 				if (m[3] && last.k === 'fight') last.dmg += Number(m[3])
 			} else if (sk) out.push({ k: 'boost', skill: sk, n: Number(m[1]) })
 			else auto = false
-		} else if ((m = s.match(/^This attack deals \+(\d) damage$/)) && last?.k === 'fight') last.dmg += Number(m[1])
+		} else if ((m = s.match(/^This attack deals \+ ?(\d) damage$/)) && last?.k === 'fight') last.dmg += Number(m[1])
 		else if ((m = s.match(/^(?:Use|Test) (\[\w+\]) instead of (\[\w+\])$/)) && last && 'bonus' in last) {
 			;(last as { skill?: Skill }).skill = skillOf(m[1])
 		} else if (

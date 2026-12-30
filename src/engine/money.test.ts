@@ -339,7 +339,8 @@ test('the campaign log after Blood Money', () => {
 test('the bot plays Blood Money to the end, 1–4 investigators, every difficulty', () => {
 	const seen: Record<string, number> = {}
 	let far = 0
-	for (let k = 0; k < 40; k++) {
+	// (any ending but defeat is about 1 game in 20 for the bot: 40 games were too few to count on one)
+	for (let k = 0; k < 100; k++) {
 		const g = fresh({ players: 1 + (k % 4), seed: 1900 + k, difficulty: (['easy', 'standard', 'hard', 'expert'] as const)[(k >> 2) % 4], blood: k % 7, flags: k % 3 ? ['killed_julia_stern'] : ['defeated_zburamoarte'], extra: k % 5 ? [] : [COBC.charlie, COBC.reynolds] }, 'blood_money')
 		if (k % 2) for (const i of g.invs) (i.hp = 30), (i.san = 30)
 		// one in three begins with Priscilla Thomas gone and clues in hand, to get to the last act more often
@@ -351,7 +352,7 @@ test('the bot plays Blood Money to the end, 1–4 investigators, every difficult
 		seen[o.over!.resolution] = (seen[o.over!.resolution] ?? 0) + 1
 		if (o.act.stage === 3) far++
 	}
-	console.log(`act 3 in ${far} of 40: ${JSON.stringify(seen)}`)
-	assert.ok(far > 5, `act 3 in ${far}: ${JSON.stringify(seen)}`)
+	console.log(`act 3 in ${far} of 100: ${JSON.stringify(seen)}`)
+	assert.ok(far > 12, `act 3 in ${far}: ${JSON.stringify(seen)}`)
 	assert.ok(Object.keys(seen).length >= 2, JSON.stringify(seen))
 })

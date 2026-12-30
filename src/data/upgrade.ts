@@ -114,7 +114,7 @@ export function offers(inv: PCard, from: string[], to: string[], out: string | n
 	const seen = new Set<string>()
 	const size = requirements(inv).size
 	const fits = out ? !PCARDS[out]?.permanent : check(inv, to).count < size
-	const was = check(inv, to, {}, Infinity, opts.earned).errors.length
+	const was = check(inv, to, {}, Infinity, opts.earned).errors
 	const room = out ? 0 : disciplineRoom(inv, to, opts.earned)
 	return pool(inv, {}, rewards)
 		// Directives are chosen when the deck is made
@@ -128,7 +128,9 @@ export function offers(inv: PCard, from: string[], to: string[], out: string | n
 			seen.add(key)
 			if (out && same(out) === key) return []
 			const next = swap(to, out, c.code)
-			if (check(inv, next, {}, Infinity, opts.earned).errors.length > was) return []
+			// (a card that fills a short deck takes one error away: a third copy must not slip in for it)
+			const errs = check(inv, next, {}, Infinity, opts.earned).errors
+			if (errs.length > was.length || errs.some((e) => /^Too many copies/.test(e) && !was.includes(e))) return []
 			if (changes(inv, from, next, opts).some((x) => x.add && !x.upgrade && researched(PCARDS[x.add]))) return []
 			return [{ code: c.code, out, cost: upgradeCost(inv, from, next, opts) - now }]
 		})
