@@ -3115,3 +3115,93 @@ test('Flare: a fight at +3 and +2 damage without provoking, or an Ally from any 
 	delete old.invs[0].start
 	assert.ok(!deckCodes(old.invs[0]).includes(FLARE))
 })
+
+const STALK = '60567'
+const PAINT = '12051'
+const HORNET = '09068'
+const PARTY = '11053'
+const YOUNG = '01181'
+const BULL = '07088'
+const ACOLYTE = '01169'
+const CLEANER = '73040'
+const FEAR = Object.values(ENC).find((c) => c.type === 'treachery')!.code
+/** The hand is one card; the encounter deck and its discard pile are these. */
+const hunt = (own: string, enc: string[], pile: string[] = [], others: string[] = []) => edit(clues(lib('01501', [own], [], others), 3), (x) => {
+	x.encDeck = [...enc]
+	x.encDiscard = [...pile]
+	x.invs[0].clues = 0
+	x.invs[0].resources = 5
+	x.enemies = []
+})
+const nine = [RATS, ...Array(8).fill(FEAR), YOUNG]
+
+test('Stalk Prey and Paint the Town Red: an enemy among the top 9 of the encounter deck is drawn', () => {
+	const g = playIt(hunt(STALK, nine), STALK)
+	// the 9 cards are shown, the tenth is not; only the enemy can be taken, and nothing can be taken back
+	assert.deepEqual([opts(g).length, canTake(g), canCancel(g)], [9, [RATS], false])
+	const got = pickCode(g, RATS)
+	quiet(got)
+	assert.deepEqual([last(got).code, last(got).engaged, got.encDeck.length, got.invs[0].clues, got.invs[0].hand.length, got.invs[0].resources], [RATS, 0, 9, 1, 1, 4])
+	// no enemy taken: nothing after "Then" happens
+	const none = settle(pickOf(g, 'skip'))
+	quiet(none)
+	assert.deepEqual([none.enemies.length, none.invs[0].clues, none.invs[0].hand.length, none.encDeck.length], [0, 0, 0, 10])
+	assert.deepEqual(canTake(playIt(hunt(STALK, Array(9).fill(FEAR)), STALK)), [])
+	// resources for its printed health
+	const paint = pickCode(playIt(hunt(PAINT, [YOUNG, FEAR]), PAINT), YOUNG)
+	assert.deepEqual([last(paint).code, paint.invs[0].resources], [YOUNG, 8])
+	// an empty deck: the discard pile is shuffled into it first; without either the card cannot be played
+	assert.deepEqual(canTake(playIt(hunt(PAINT, [], [YOUNG]), PAINT)), [YOUNG])
+	const bare = hunt(PAINT, [])
+	assert.equal(playable(bare, bare.invs[0], bare.invs[0].hand[0]).ok, false)
+})
+
+test('Stalk Prey: an enemy that spawns somewhere else may be followed, once', () => {
+	const g = hunt(STALK, [])
+	const here = g.invs[0].loc!
+	const next = connected(g, here)[0]
+	const stalk = (x: Game) => settle(step(x, { k: 'heroStalk', inv: 0, data: { own: STALK, got: [RATS], from: g.uid } } as never))
+	const away = stalk(bring(g, RATS, next))
+	assert.deepEqual(ids(away), [next])
+	const stay = settle(pickOf(away, 'skip'))
+	quiet(stay)
+	assert.equal(stay.invs[0].loc, here)
+	assert.equal(settle(pickOf(away, next)).invs[0].loc, next)
+	// it is here, or gone: nothing to follow
+	quiet(stalk(bring(g, RATS, here)))
+	quiet(stalk(g))
+})
+
+test("Kicking the Hornet's Nest and Where's the party?: the enemy comes engaged, not drawn", () => {
+	const nest = pickCode(playIt(hunt(HORNET, nine), HORNET), RATS)
+	quiet(nest)
+	assert.deepEqual([last(nest).code, last(nest).engaged, last(nest).exhausted, nest.invs[0].clues, nest.invs[0].resources], [RATS, 0, false, 1, 6])
+	// the whole deck and the discard pile, each enemy once; a parley does not provoke
+	const g = playIt(foe(hunt(PARTY, [RATS, RATS, FEAR], [ACOLYTE])), PARTY)
+	assert.deepEqual([canTake(g), g.invs[0].damage + g.invs[0].horror], [[RATS, ACOLYTE], 0])
+	const party = pickCode(g, RATS)
+	quiet(party)
+	// Swarm of Rats: 1 damage, so 1 card
+	assert.deepEqual([last(party).code, last(party).engaged, last(party).exhausted, party.encDeck.length, party.encDiscard, party.invs[0].hand.length], [RATS, 0, true, 2, [ACOLYTE], 1])
+	// from the discard pile: it leaves it, and still places its doom
+	const pile = pickCode(g, ACOLYTE)
+	assert.deepEqual([last(pile).code, last(pile).doom, pile.encDeck.length, pile.encDiscard], [ACOLYTE, 1, 3, []])
+	// Kicking the Hornet's Nest is no parley: the ready enemy attacks first
+	const hurt = playIt(foe(hunt(HORNET, nine)), HORNET)
+	assert.ok(hurt.invs[0].damage + hurt.invs[0].horror > 0)
+	// Elite enemies: only Stalk Prey finds them
+	assert.deepEqual(canTake(playIt(hunt(HORNET, [CLEANER, RATS]), HORNET)), [RATS])
+	assert.deepEqual(canTake(playIt(hunt(STALK, [CLEANER, RATS]), STALK)), [CLEANER, RATS])
+})
+
+test('Mandy: 3 more cards of the encounter deck, or 1 more enemy', () => {
+	const g = playIt(hunt(HORNET, nine, [], ['06002']), HORNET)
+	assert.deepEqual([ids(g), canCancel(g)], [['more', 'take'], true])
+	assert.deepEqual(canTake(settle(pickOf(g, 'more'))), [RATS, YOUNG])
+	const two = settle(pickOf(playIt(hunt(HORNET, [RATS, YOUNG], [], ['06002']), HORNET), 'take'))
+	const end = pickCode(pickCode(two, RATS), YOUNG)
+	quiet(end)
+	assert.deepEqual([end.enemies.map((e) => [e.code, e.engaged]).sort(), end.encDeck.length, end.invs[0].clues, end.invs[0].resources], [[[RATS, 0], [YOUNG, 0]], 0, 1, 9])
+	// once a round
+	assert.equal(settle(step(end, { k: 'heroHunt', inv: 0, data: { own: HORNET } } as never)).prompt?.kind, 'turn')
+})
