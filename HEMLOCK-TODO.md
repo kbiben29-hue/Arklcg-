@@ -13,6 +13,17 @@ Goal: Hemlock Vale looks, feels and plays like *The Innsmouth Conspiracy* and *T
    If part of the step is left over, don't tick it: write what is left under it.
 5. Push to main (it publishes), then give Kris the play link and the name of the next step.
 
+## First: experience
+
+(Moved to the front on 2026-12-30; it keeps its number.)
+
+- [ ] **7. Spend experience between scenarios.** Innsmouth has an Upgrade decks screen (`ui/Upgrade.tsx`, `data/upgrade.ts`) before the next
+  scenario; Hemlock Vale saves `xp` but never lets you spend it. Same flow here, for every scenario that starts with
+  whole decks, respecting `xpLocked` (a prelude's bonus waits until after the next scenario), keeping the campaign's
+  story cards in the deck, and covering reinforcements' experience.
+  Build it for The Drowned City's log (`ark.tdc`) in the same step or right after it, as 7b: `Upgrade` already takes a `book` (Innsmouth and Children of
+  Blood). Waiting for it in both campaigns: the place Flare leaves when it is exiled (`ticShort`) and Lily Chen's further Disciplines.
+
 ## Part 1: Make the locations and table match
 
 - [x] (2026-12-17) **1. The Vale's locations as art tiles.** The biggest difference. The four Vale preludes (Welcome to Hemlock
@@ -42,10 +53,6 @@ Goal: Hemlock Vale looks, feels and plays like *The Innsmouth Conspiracy* and *T
 
 ## Part 2: Finish the campaign
 
-- [ ] **7. Spend experience between scenarios.** Innsmouth has an Upgrade decks screen (`ui/Upgrade.tsx`, `data/upgrade.ts`) before the next
-  scenario; Hemlock Vale saves `xp` but never lets you spend it. Same flow here, for every scenario that starts with
-  whole decks, respecting `xpLocked` (a prelude's bonus waits until after the next scenario), keeping the campaign's
-  story cards in the deck, and covering reinforcements' experience.
 - [ ] **8. Fate of the Vale, act 1: The Abyss.** Replace the guide viewer + manual table with a real game (`isFate`,
   `g.fate`): setup from the log, the Mirror Nests and The Abyss, the Shattered Selves and Old Memories, the Cosmic
   Emissary, agenda 1, the encounter cards, chaos tokens. Until step 10 is done, keep the manual version as the one the

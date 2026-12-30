@@ -70,6 +70,7 @@ sound named in the notes: `grep -n name docs/*.md`.
 | `docs/hemlock-scenarios.md` | changing or reusing the rules of one Vale scenario, prelude or evening |
 | `docs/innsmouth.md` | Innsmouth's log (`ark.tic`), tables and rulings; also **for every campaign**: Upgrade decks, empty locations, giving keys, losing actions, taking an action out of turn (`actOutOfTurn`) |
 | `docs/innsmouth-scenarios.md` | changing Innsmouth II–VIII, Hidden Truths or the Epilogue, or using Devil Reef or Horror in High Gear as a model |
+| `docs/player-cards.md` | any player card step: what runs by itself, with the guesses, and what is left for someday (search it, it is long) |
 | `docs/traces-to-nowhere.md` | changing Traces to Nowhere, or using it as a model |
 
 Keep this file short (under 40 KB): notes about one campaign or scenario go into its file in `docs/` (a new campaign gets
@@ -145,5 +146,6 @@ Everything else (Innsmouth, Traces to Nowhere, Children of Blood, player cards):
    as HEMLOCK-TODO.md. Background for its steps:
 1. Innsmouth: `docs/innsmouth.md`.
 2. Traces to Nowhere: `docs/traces-to-nowhere.md`. Children of Blood: `docs/children-of-blood.md`.
-3. More player card text automated (reactions with triggers, "instead" effects, investigator abilities).
-4. Spending XP in Hemlock Vale and The Drowned City (Innsmouth has it: `data/upgrade.ts`, `ui/Upgrade.tsx`).
+3. Player cards: `docs/player-cards.md` (steps 13a to 13f).
+4. Order over all lists: player cards, step 16, Hemlock Vale, The Drowned City.
+5. Spending XP in Hemlock Vale and The Drowned City: the first Hemlock step (Innsmouth has it: `data/upgrade.ts`, `ui/Upgrade.tsx`).
