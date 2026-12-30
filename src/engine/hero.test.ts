@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { ENC, INVESTIGATORS, PCARDS } from '../data/data'
 import { check, starterDeck } from '../data/decks'
 import { abilityOptions, apply, canCancel, connected, costOf, enemyHp, heroExtra, heroTests, inBag, maxHand, maxSan, maySoak, moveBarred, newGame, packed, parleyOptions, playable, sealsOn, skillValue, testTotal, totalDoom, weaknessPool, type Game } from './engine'
+import { deckCodes } from '../store'
 import { botMove } from './bot'
 import { abilities, skillBonus } from './cards'
 import { bring, fresh, last, pickOf, put, rand, reveal, settle, step, toTurn } from './cobtest'
@@ -3044,4 +3045,73 @@ test('a bot plays Mandy with searches to the end, alone and with others', () => 
 			while (!g.over && n++ < 6000) g = apply(g, botMove(g, r))
 			assert.ok(g.over, `${scenario} ${team.length}: ${JSON.stringify(g.prompt)?.slice(0, 200)}`)
 		}
+})
+
+test('Flare: a fight at +3 and +2 damage without provoking, or an Ally from any deck put into play; then it is exiled', () => {
+	const [FLARE, MILAN, LEO, CAT] = ['02115', '01533', '01548', '01555']
+	const ids = (g: Game) => opts(g).map((o) => o.id)
+	const mine = (g: Game) => edit(g, (x) => {
+		x.invs[0].start = [FLARE, FLARE, SKILL]
+		x.invs[0].resources = 2
+		for (const i of x.invs.slice(1)) i.deck = [LEO, CAT, ...Array(20).fill(SKILL)].map((code) => ({ uid: x.uid++, code }))
+	})
+	const gone = (g: Game) => {
+		assert.deepEqual(deckCodes(g.invs[0]), [FLARE, SKILL])
+		assert.ok(![...g.invs[0].discard, ...g.invs[0].hand].some((c) => c.code === FLARE))
+	}
+	// the fight: the ready enemy does not attack, and the choice is the cards themselves
+	const ready = foe(mine(lib('01502', [FLARE], [MILAN], ['01501'])))
+	const uid = last(ready).uid
+	const g = playIt(ready, FLARE)
+	assert.deepEqual(ids(g), [`foe${uid}`, 'deck0', 'deck1'])
+	assert.deepEqual(opts(g).map((o) => o.code), ['01170', '01502', '01501'])
+	// nothing has been seen yet: the card can still be taken back
+	assert.equal(canCancel(g), true)
+	const test = apply(g, { t: 'choose', id: `foe${uid}` })
+	assert.deepEqual([test.test!.bonus, test.test!.extraDamage, test.invs[0].actions, test.invs[0].resources], [3, 2, 2, 0])
+	const hit = settle(test)
+	assert.deepEqual([hit.invs[0].damage + hit.invs[0].horror, hit.enemies.some((e) => e.uid === uid)], [0, false])
+	quiet(hit)
+	gone(hit)
+	// it is exiled when the fight fails too
+	gone(settle(test, false))
+	// your own deck: the enemy attacks first, the Ally costs nothing and does not come to the hand
+	const own = settle(pickOf(g, 'deck0'))
+	assert.ok(own.invs[0].damage + own.invs[0].horror > 0)
+	assert.deepEqual([opts(own).length, canTake(own)], [9, [MILAN]])
+	const milan = pickCode(own, MILAN)
+	quiet(milan)
+	assert.deepEqual([milan.invs[0].play.map((c) => c.code), handOf(milan), milan.invs[0].resources, milan.invs[0].actions], [[MILAN], [], 0, 2])
+	gone(milan)
+	// somebody else's deck, wherever they are: the player of Flare chooses and controls, the Ally stays its owner's
+	const far = settle(pickOf(g, 'deck1'))
+	assert.equal(far.prompt?.kind === 'choose' && far.prompt.inv, 0)
+	assert.deepEqual(canTake(far), [LEO, CAT])
+	const leo = pickCode(far, LEO)
+	quiet(leo)
+	assert.deepEqual([inPlayOf(leo, LEO).owner, leo.invs[0].deck.length, leo.invs[1].deck.length, leo.invs[1].play.length], [1, 21, 21, ready.invs[1].play.length])
+	gone(leo)
+	// defeated by the attack: no search, but the card is exiled
+	const dead = settle(pickOf(edit(g, (x) => void (x.invs[0].damage = x.invs[0].hp - 1)), 'deck1'))
+	assert.ok(dead.invs[0].defeated)
+	gone(dead)
+	// nothing taken: exiled all the same
+	gone(settle(pickOf(far, 'skip')))
+	// a unique Ally that is in play already cannot come
+	const twice = settle(pickOf(playIt(put(mine(lib('01502', [FLARE], [], ['01501'])), LEO, 1), FLARE), 'deck1'))
+	assert.deepEqual(canTake(twice), [CAT])
+	// your own Research cards do not count in another deck; an Ally that searches when it enters play does so
+	const lad = settle(pickOf(playIt(mine(lib('01502', [FLARE], [LIBRARIAN, TOME])), FLARE), 'deck0'))
+	assert.deepEqual(canTake(settle(pickOf(pickCode(lad, LIBRARIAN), 'yes'))), [TOME])
+	// Mandy: a second Ally; one slot, so one of them has to go
+	const two = settle(pickOf(settle(pickOf(playIt(mine(lib('01502', [FLARE], [MILAN, CAT], ['06002'])), FLARE), 'deck0')), 'take'))
+	const full = pickCode(pickCode(two, MILAN), CAT)
+	assert.deepEqual(opts(full).map((o) => o.code), [MILAN])
+	const end = settle(pickOf(full, opts(full)[0].id))
+	quiet(end)
+	assert.deepEqual(end.invs[0].play.map((c) => c.code), [CAT])
+	// a game saved before the deck was kept: the card is simply no longer there
+	const old = settle(pickOf(far, 'skip'))
+	delete old.invs[0].start
+	assert.ok(!deckCodes(old.invs[0]).includes(FLARE))
 })

@@ -409,8 +409,14 @@ export const ticFresh = (log: DeckLog, k: number) => log.flags.includes(`newdeck
  * end screen puts the decks it was played with back into the log. */
 export const ticCanUpgrade = <L extends DeckLog>(log: L | null, onTable?: string): log is L =>
 	!!log && log.step !== 'campaign_ended' && log.step !== 'tic_epilogue' && log.step !== onTable && !needsReinforcements(log).length
+/** A deck short of cards (one was exiled): level 0 cards fill it up for free. */
+const ticShort = (log: DeckLog, k: number) => {
+	const inv = PCARDS[log.investigators[k]]
+	const c = inv && log.decks[k]?.length ? check(inv, log.decks[k], {}, Infinity) : null
+	return !!c && c.count < c.size
+}
 /** Is there anything to do on the "Upgrade decks" screen? */
-export const ticHasUpgrades = (log: DeckLog) => log.investigators.some((_, k) => (log.spendable?.[k] ?? 0) > 0 || ticFresh(log, k) || disciplineRoom(PCARDS[log.investigators[k]], log.decks[k], ticEarned(log, k)) > 0)
+export const ticHasUpgrades = (log: DeckLog) => log.investigators.some((_, k) => (log.spendable?.[k] ?? 0) > 0 || ticFresh(log, k) || ticShort(log, k) || disciplineRoom(PCARDS[log.investigators[k]], log.decks[k], ticEarned(log, k)) > 0)
 /** Experience spent so far. Logs from before it was written down: at least what the cards in the deck are worth. */
 export const ticSpent = (log: DeckLog, k: number) => log.spent?.[k] ?? check(PCARDS[log.investigators[k]], log.decks[k]).xp
 /** All the experience an investigator has earned in this campaign: spent, free to spend and recorded for later. */

@@ -114,6 +114,17 @@ test('a short deck is filled with level 0 cards for free', () => {
 	assert.equal(free.find((o) => PCARDS[o.code].xp === 2 && !PCARDS[o.code].permanent && !PCARDS[o.code].exceptional)!.cost, 2)
 })
 
+test('an exiled card leaves a place in the deck: Upgrade decks opens for it without any experience', () => {
+	const l = { ...log(), spendable: [0, 0] }
+	assert.equal(ticHasUpgrades(l), false)
+	const less = { ...l, decks: [swap(l.decks[0], own(l.decks[0])[0], null), l.decks[1]] }
+	assert.equal(ticHasUpgrades(less), true)
+	const zero = offers(roland, less.decks[0], less.decks[0], null, ticOpts(less, 0)).find((o) => o.cost === 0)!
+	const full = ticUpgrade(less, [swap(less.decks[0], null, zero.code), less.decks[1]])
+	assert.equal(full.decks[0].length, l.decks[0].length)
+	assert.equal(ticHasUpgrades(full), false)
+})
+
 test('the campaign log: decks saved, experience taken off, all or nothing', () => {
 	const l = log()
 	const out = own(l.decks[0])[0]
