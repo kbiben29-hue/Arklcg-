@@ -831,6 +831,8 @@ export interface Game {
 	chosen?: { owner: number; sealed: number }
 	/** Tony Morgan: the enemies already in play when the engine last looked (uids); a new one may get bounties. Missing in games saved before this. */
 	met?: number[]
+	/** On the Hunt (3): the copies attached to an enemy (by uid), until it is gone */
+	hunts?: { uid: number; code: string; owner: number; enemy: number }[]
 	/** bless and curse tokens sealed on an enemy (by uid) or an investigator: out of the bag until it is gone */
 	seals?: { tok: string; enemy?: number; inv?: number }[]
 	/** River of Blood (Children of Blood, Scenario I) */

@@ -3860,6 +3860,14 @@ input.search:focus {
 	background: #3a2a0aee;
 	border-color: #d9b45a;
 }
+.hunt-tag {
+	color: #dcecff;
+	background: #14283eee;
+	border-color: #7fa8d6;
+}
+.hunt-tag.low {
+	top: 35px;
+}
 .strength-tag {
 	top: auto;
 	right: 1px;

@@ -1408,6 +1408,11 @@ function EnemyChip({ g, e, w, onTap, hot }: { g: Game; e: Enemy; w: number; onTa
 					{`$${e.bounties}`}
 				</div>
 			)}
+			{g.hunts?.some((x) => x.enemy === e.uid) && (
+				<div className={`snare-tag hunt-tag${e.bounties ? ' low' : ''}`} title="On the Hunt is attached: 3 resources for whoever played it, when they defeat it">
+					Hunt
+				</div>
+			)}
 			{(e.snares ?? 0) > 0 && (
 				<div className="snare-tag" title={`${e.snares} snare${e.snares === 1 ? '' : 's'}: she can be hurt`}>
 					⛓{e.snares}
@@ -2143,6 +2148,7 @@ function PopMenu({ g, me, pop, act, close, myTurn }: { g: Game; me: Investigator
 				{e.exhausted ? ' · exhausted' : ''}
 				{e.doom ? ` · ${e.doom} doom` : ''}
 				{e.bounties ? ` · ${e.bounties} bount${e.bounties === 1 ? 'y' : 'ies'}` : ''}
+				{g.hunts?.filter((x) => x.enemy === e.uid).map((x) => ` · On the Hunt: ${g.invs[x.owner].name} gains 3 resources by defeating it`)}
 				{e.snares != null ? ` · ${e.snares || 'no'} snare${e.snares === 1 ? '' : 's'}${e.snares ? '' : ': damage does nothing'}` : g.river && isJuliaCode(e.code) ? ' · no snare: damage does nothing' : ''}
 				{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === COBC.strength) ? ' · Unnatural Strength (+1 fight, +1 damage)' : ''}
 				{g.cob?.attached.some((x) => x.enemy === e.uid && x.code === MONEY.rebirth) ? ' · Sanguine Rebirth (a Spawn of Zburamoarte rises when it is defeated)' : ''}

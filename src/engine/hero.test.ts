@@ -3205,3 +3205,68 @@ test('Mandy: 3 more cards of the encounter deck, or 1 more enemy', () => {
 	// once a round
 	assert.equal(settle(step(end, { k: 'heroHunt', inv: 0, data: { own: HORNET } } as never)).prompt?.kind, 'turn')
 })
+
+const HUNT0 = '03263'
+const HUNT3 = '08028'
+const maySkip = (g: Game) => g.prompt?.kind === 'choose' && !!g.prompt.optional
+/** The first investigator is about to draw an encounter card in the mythos phase. */
+const mythos = (cards: string[], enc: string[], others: string[] = []) => step(edit(hunt(cards[0], enc, [], others), (x) => {
+	x.phase = 'mythos'
+	x.steps = []
+	x.invs[0].hand = cards.map((code) => ({ uid: x.uid++, code }))
+}), { k: 'mythosDraw', inv: 0 })
+
+test('On the Hunt: an enemy among the top 9 comes engaged, in place of the draw', () => {
+	const g = mythos([HUNT0, HUNT0, HUNT3], [FEAR, CLEANER, ...Array(7).fill(FEAR), YOUNG])
+	// one choice for each level, only at this moment and only in the mythos phase
+	assert.deepEqual([opts(g).map((o) => o.code), maySkip(g)], [[HUNT0, HUNT3], true])
+	assert.equal(playable(g, g.invs[0], g.invs[0].hand[0]).ok, false)
+	assert.equal(step(edit(g, (x) => void ((x.prompt = null), (x.phase = 'investigation'))), { k: 'mythosDraw', inv: 0 }).prompt?.kind, 'notice')
+	assert.equal(step(edit(g, (x) => void ((x.prompt = null), (x.invs[0].hand = x.invs[0].hand.slice(0, 1)), (x.invs[0].resources = 0))), { k: 'mythosDraw', inv: 0 }).prompt?.kind, 'notice')
+	// not played: the card is drawn as always
+	const no = pickOf(g, 'skip')
+	assert.deepEqual([no.prompt?.kind, no.encDeck.length, no.invs[0].hand.length], ['notice', 9, 3])
+	// played: 9 cards seen, an Elite enemy counts, and it has to be taken
+	const seen = pickCode(g, HUNT0)
+	assert.deepEqual([opts(seen).length, canTake(seen), maySkip(seen)], [9, [CLEANER], false])
+	const got = pickCode(seen, CLEANER)
+	assert.deepEqual([last(got).code, last(got).engaged, got.encDeck.length, got.invs[0].resources, got.invs[0].discard.at(-1)!.code, got.hunts], [CLEANER, 0, 9, 4, HUNT0, undefined])
+	assert.ok(!drew(got, got.invs[0].name, CLEANER))
+	// a card that surges is a draw too
+	const surge = step(edit(g, (x) => void ((x.prompt = null), (x.steps = []))), { k: 'surge', inv: 0 })
+	assert.deepEqual(opts(surge).map((o) => o.code), [HUNT0, HUNT3])
+})
+
+test('On the Hunt: no enemy found, so the top card is drawn', () => {
+	const seen = pickCode(mythos([HUNT0], Array(9).fill(FEAR)), HUNT0)
+	assert.deepEqual([canTake(seen), maySkip(seen)], [[], true])
+	const x = pickOf(seen, 'skip')
+	assert.deepEqual([x.prompt?.kind, x.encDeck.length], ['notice', 8])
+	// level 3 has no such line
+	const y = pickCode(mythos([HUNT3], Array(9).fill(FEAR)), HUNT3)
+	assert.deepEqual([y.encDeck.length, y.enemies.length, y.invs[0].discard.at(-1)!.code], [9, 0, HUNT3])
+})
+
+test('On the Hunt (3): attached to the enemy, 3 resources for its owner who defeats it', () => {
+	const seen = pickCode(mythos([HUNT3], [...Array(12).fill(FEAR), RATS], ['01503']), HUNT3)
+	assert.deepEqual(canTake(seen), [RATS])
+	const g = pickCode(seen, RATS)
+	const held = (x: Game, n = 0) => x.invs[n].discard.filter((c) => c.code === HUNT3).length
+	assert.deepEqual([last(g).code, last(g).engaged, g.hunts?.map((h) => [h.owner, h.enemy]), held(g)], [RATS, 0, [[0, last(g).uid]], 0])
+	const mine = kill(g)
+	assert.deepEqual([mine.enemies.length, mine.hunts, held(mine), mine.invs[0].resources - g.invs[0].resources], [0, [], 1, 3])
+	// somebody else defeats it: the card is discarded, nothing gained
+	const other = settle(step(g, { k: 'hitEnemy', inv: 1, enemy: last(g).uid, n: 20 }))
+	assert.deepEqual([other.hunts, held(other), held(other, 1), other.invs[0].resources - g.invs[0].resources, other.invs[1].resources - g.invs[1].resources], [[], 1, 0, 0, 0])
+})
+
+test('On the Hunt: a card dealt by First Watch is not replaced; Mandy finds 1 more enemy', () => {
+	const { asked } = drawing('01501', [], [RATS, RATS], [WATCH, HUNT0])
+	const dealt = pickOf(pickOf(edit(asked, (x) => void (x.phase = 'mythos')), 'yes'), '0')
+	assert.ok(!opts(dealt).some((o) => o.code === HUNT0))
+	const two = pickOf(pickCode(mythos([HUNT3], [RATS, YOUNG, FEAR], ['06002']), HUNT3), 'take')
+	const one = pickCode(two, RATS)
+	assert.ok(maySkip(one))
+	const end = pickCode(one, YOUNG)
+	assert.deepEqual([end.enemies.map((e) => e.code).sort(), end.hunts?.map((h) => end.enemies.find((e) => e.uid === h.enemy)!.code)], [[RATS, YOUNG].sort(), [RATS]])
+})

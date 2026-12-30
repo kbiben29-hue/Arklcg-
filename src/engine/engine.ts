@@ -606,6 +606,7 @@ function run(g: Game) {
 		if ((g.rock || g.heath) && gleamCheck(g)) continue
 		if (g.mael && maelWatch(g)) continue
 		if (g.seals) sealsFall(g)
+		if (g.hunts?.length) huntsFall(g)
 		bountyWatch(g)
 		lilyWatch(g)
 		packWatch(g)
@@ -725,7 +726,7 @@ function exec(g: Game, s: Step) {
 		case 'endTurn':
 			return endTurn(g, g.invs[s.inv])
 		case 'mythosDraw':
-			if (i && !isOut(i)) drawEncounter(g, i)
+			if (i && !isOut(i)) drawOrHunt(g, i, !!s.dealt)
 			return
 		case 'checkDoom':
 			return checkDoom(g)
@@ -779,7 +780,7 @@ function exec(g: Game, s: Step) {
 			if (!s.liber) liberOff(g)
 			return revealEncounter(g, g.invs[s.inv], s.code, !!s.sure)
 		case 'surge':
-			if (i && !isOut(i)) drawEncounter(g, i)
+			if (i && !isOut(i)) drawOrHunt(g, i)
 			return
 		case 'spawnEngaged':
 			return spawnEngaged(g, s.code, g.invs[s.inv])
@@ -1455,13 +1456,14 @@ function spendAction(g: Game, i: Investigator, n = ACTION_COST, provoke = true) 
 	}
 }
 
-/** `asked`: the game itself is offering First Watch, at its one moment */
+/** `asked`: the game itself is offering First Watch or On the Hunt, at its one moment */
 export function playable(g: Game, i: Investigator, c: PlayerCard, asked = false): { ok: boolean; why?: string; fast: boolean } {
 	const pc = PCARDS[c.code]
 	const fast = isFast(c.code) || tapeFast(g, i, c.code)
 	if (!pc || !['asset', 'event'].includes(pc.type)) return { ok: false, why: 'Skills are committed to tests', fast }
 	if (c.code === SENSITIVITY) return { ok: false, why: 'Offered when a card you have beneath you is drawn', fast }
 	if (c.code === FIRST_WATCH && !asked) return { ok: false, why: 'Offered when encounter cards are about to be drawn', fast }
+	if (ON_HUNT.includes(c.code) && !asked) return { ok: false, why: 'Offered when you are about to draw an encounter card in the mythos phase', fast }
 	if (offRole(i, c.code)) return { ok: false, why: `Not your role (${i.role})`, fast }
 	if (regulated(g, i, DIRECTIVE.tape) && timesOf(i, 'played') >= 2) return { ok: false, why: 'Red Tape: 2 cards this round', fast }
 	if (pc.type === 'event' && fightBarred(g, i) && eventEffects(c.code).effects.some((e) => e.k === 'fight')) return { ok: false, why: 'Due Diligence: 2 fights this round', fast }
@@ -2432,6 +2434,8 @@ const FATES = ['08066', '60415']
 const SCROLLS = ['05116', '05188', '05189'] // Scroll of Secrets: the bottom card; the bottom 3; the top or bottom card
 const LOOKERS = [...SCRYING, ALYSSA, ...SCROLLS]
 const FIRST_WATCH = '06110'
+/** On the Hunt, level 0 and level 3 */
+const ON_HUNT = ['03263', '08028']
 const GLORIA_MAX = 3
 /** Her replacements: Ruth Westmacott (for Psychic Sensitivity) and Liber Omnium Finium (for Prophecy of the End) */
 const RUTH = '98020'
@@ -3073,15 +3077,17 @@ function findStep(g: Game, me: Investigator, s: Step): unknown {
 }
 
 // ---- Searching the encounter deck for an enemy (`heroHunt`)
-/** How many cards from the top (0: the whole deck); `elite`: Elite enemies too; `draws`: the enemy is drawn, not spawned engaged with you; `pile`: the discard pile as well */
-const HUNTS: Record<string, { n: number; elite?: boolean; draws?: boolean; pile?: boolean }> = {
+/** How many cards from the top (0: the whole deck); `elite`: Elite enemies too; `draws`: the enemy is drawn, not spawned engaged with you; `pile`: the discard pile as well; `must`: an enemy that is there has to be taken */
+const HUNTS: Record<string, { n: number; elite?: boolean; draws?: boolean; pile?: boolean; must?: boolean }> = {
 	'60567': { n: 9, elite: true, draws: true }, // Stalk Prey
 	'12051': { n: 9, draws: true }, // Paint the Town Red
 	'09068': { n: 9 }, // Kicking the Hornet's Nest
 	'11053': { n: 0, pile: true }, // "Where's the party?"
+	'03263': { n: 9, elite: true, must: true }, // On the Hunt
+	'08028': { n: 0, elite: true, must: true }, // On the Hunt (3)
 }
-/** `n`: cards searched, once Mandy has been asked; `take`: enemies still to choose; `got`: those chosen; `from`: the uids from here on are new */
-type Hunt = { own: string; n?: number; take?: number; got?: string[]; from?: number }
+/** `n`: cards searched, once Mandy has been asked; `take`: enemies still to choose; `got`: those chosen; `from`: the uids from here on are new; `ev`: the event itself */
+type Hunt = { own: string; ev?: number; n?: number; take?: number; got?: string[]; from?: number }
 /** An enemy put into play engaged with somebody, instead of where it would spawn: what it does on entering play still happens */
 function huntSpawn(g: Game, i: Investigator, code: string, exhausted: boolean) {
 	spawnEngaged(g, code, i)
@@ -3094,6 +3100,23 @@ function huntSpawn(g: Game, i: Investigator, code: string, exhausted: boolean) {
 		e.keys.push('black')
 	}
 	if (hasTrait(code, 'deep one') && (g.reef || g.light || g.lair || g.mael)) idolWakes(g, loc(g, i.loc))
+}
+/** An encounter card is about to be drawn: in the mythos phase On the Hunt can take its place (not for a card First Watch `dealt`) */
+function drawOrHunt(g: Game, i: Investigator, dealt = false) {
+	const can = g.phase === 'mythos' && !dealt ? i.hand.filter((c, k) => ON_HUNT.includes(c.code) && i.hand.findIndex((x) => x.code === c.code) === k && playable(g, i, c, true).ok) : []
+	if (!can.length) return drawEncounter(g, i)
+	g.undoAction = null
+	g.prompt = {
+		kind: 'choose', inv: i.idx, title: `${i.name} is about to draw an encounter card: play On the Hunt instead?`, then: 'heroHuntPlay', optional: true,
+		options: can.map((c) => ({ id: String(c.uid), label: `${nameOf(c.code)} (${costOf(g, i, c.code)})`, code: c.code })),
+	}
+}
+/** On the Hunt (3) leaves play with its enemy, or with its owner */
+function huntsFall(g: Game) {
+	const loose = g.hunts!.filter((x) => !enemy(g, x.enemy) || isOut(g.invs[x.owner]))
+	if (!loose.length) return
+	g.hunts = g.hunts!.filter((x) => !loose.includes(x))
+	for (const x of loose) g.invs[x.owner].discard.push({ uid: x.uid, code: x.code })
 }
 function huntStep(g: Game, i: Investigator, s: Step): unknown {
 	const d = s.data as Hunt
@@ -3123,7 +3146,7 @@ function huntStep(g: Game, i: Investigator, s: Step): unknown {
 			}
 			const n = f.n ? Math.min(all, f.n + (ch === 'more' ? 3 : 0)) : all
 			say(g, `${i.name} searches ${f.n ? `the top ${n === 1 ? 'card' : `${n} cards`} of ` : ''}the encounter deck${f.pile ? ' and discard pile' : ''}.`)
-			return now(g, { k: 'heroHunt', inv: i.idx, data: { own, n, take: ch === 'take' ? 2 : 1 } satisfies Hunt })
+			return now(g, { k: 'heroHunt', inv: i.idx, data: { own, ev: d.ev, n, take: ch === 'take' ? 2 : 1 } satisfies Hunt })
 		}
 		// from here on the cards have been seen: no taking back
 		g.undoAction = null
@@ -3134,7 +3157,7 @@ function huntStep(g: Game, i: Investigator, s: Step): unknown {
 		if (c) {
 			c.pile.splice(c.k, 1)
 			say(g, `${i.name} finds ${nameOf(c.code)}.`)
-			const more: Hunt = { own, n: d.n - (c.pile === g.encDeck ? 1 : 0), take: left - 1, got: [...got, c.code] }
+			const more: Hunt = { own, ev: d.ev, n: d.n - (c.pile === g.encDeck ? 1 : 0), take: left - 1, got: [...got, c.code] }
 			if (left > 1 && hits.length > 1) return now(g, { k: 'heroHunt', inv: i.idx, data: more })
 			got.push(c.code)
 		} else if (!ch) {
@@ -3144,7 +3167,7 @@ function huntStep(g: Game, i: Investigator, s: Step): unknown {
 			if (shown.length) {
 				const what = `${f.elite ? '' : 'non-Elite '}enemy`
 				g.prompt = {
-					kind: 'choose', inv: i.idx, then: 'heroHunt', data: d, optional: true,
+					kind: 'choose', inv: i.idx, then: 'heroHunt', data: d, optional: !(f.must && hits.length && !got.length),
 					title: hits.length ? `${name}: ${f.draws ? `draw 1 ${what}` : `1 ${what} spawns engaged with you`}${left > 1 ? ' (then 1 more)' : ''}` : `${name}: there is no ${what} among these cards`,
 					options: shown.map((x) => ({ id: x.id, label: nameOf(x.code), code: x.code, ...(hits.includes(x) ? {} : { disabled: true, look: true }) })),
 				}
@@ -3152,11 +3175,21 @@ function huntStep(g: Game, i: Investigator, s: Step): unknown {
 			}
 		}
 		g.encDeck = shuffle(g.encDeck, rng(g))
-		if (!got.length) return
+		// On the Hunt: "If you cannot, draw the top card of the encounter deck"
+		if (!got.length) return own === ON_HUNT[0] ? now(g, { k: 'mythosDraw', inv: i.idx }) : undefined
 		const done: Step = { k: 'heroHunted', inv: i.idx, data: { own, got, from: g.uid } satisfies Hunt }
 		if (f.draws) return now(g, ...got.map((code): Step => ({ k: 'revealEnc', inv: i.idx, code })), done)
-		now(g, done)
+		const from = g.uid
+		if (!ON_HUNT.includes(own)) now(g, done)
 		for (const code of [...got].reverse()) huntSpawn(g, i, code, !!f.pile)
+		// On the Hunt (3) goes from the discard pile onto the enemy
+		const ev = i.discard.findIndex((x) => x.uid === d.ev)
+		const prey = g.enemies.find((e) => e.uid >= from && e.code === got[0])
+		if (own === ON_HUNT[1] && ev >= 0 && prey) {
+			i.discard.splice(ev, 1)
+			;(g.hunts ??= []).push({ uid: d.ev!, code: own, owner: i.idx, enemy: prey.uid })
+			say(g, `${name} is attached to ${nameOf(prey.code)}.`)
+		}
 		return
 	}
 	// the enemies that came, if they are still there; one that is gone counts as it is printed
@@ -4006,6 +4039,14 @@ function heroStep(g: Game, s: Step) {
 			playCard(g, i, s.uid, true)
 			return now(g, { k: 'heroLook', inv: i.idx, data: { n: order.length, next: 'heroWatchDeal', with: { order } } })
 		}
+		case 'heroHuntPlay': {
+			const c = isOut(i) ? undefined : i.hand.find((x) => String(x.uid) === s.choice)
+			if (!c) return isOut(i) ? undefined : drawEncounter(g, i)
+			if (g.light) g.light.noSurge = null
+			i.resources -= costOf(g, i, c.code)
+			playCard(g, i, c.uid, true)
+			return now(g, { k: 'heroHunt', inv: i.idx, data: { own: c.code, ev: c.uid } satisfies Hunt })
+		}
 		// deal the top `n` cards: 1 at most to each investigator but the one who played it
 		case 'heroWatchDeal': {
 			const { n, order, dealt = [] } = s.data as { n: number; order: number[]; dealt?: [number, string][] }
@@ -4039,7 +4080,7 @@ function heroStep(g: Game, s: Step) {
 			}
 			const next = mine.find(([x]) => x === who)!
 			g.encDeck.unshift(next[1])
-			return now(g, { k: 'mythosDraw', inv: who }, { k: 'heroWatchDraw', inv: i.idx, data: { order, dealt: mine.filter((d) => d !== next) } })
+			return now(g, { k: 'mythosDraw', inv: who, dealt: true }, { k: 'heroWatchDraw', inv: i.idx, data: { order, dealt: mine.filter((d) => d !== next) } })
 		}
 		// these go on even when Gloria is defeated in between
 		case 'heroOrder': {
@@ -5717,6 +5758,7 @@ function playCard(g: Game, i: Investigator, uid: number, paid: boolean, from = i
 	else if (c.code === FAVORS) later(g, { k: 'heroFavor', inv: i.idx })
 	else if (Object.values(NAMERS).includes(c.code)) later(g, { k: 'heroName', inv: i.idx, data: { own: c.code } satisfies Find })
 	else if (FINDS[c.code]) later(g, findStart(g, i, c.code))
+	else if (ON_HUNT.includes(c.code)) return // `heroHuntPlay` goes on with it, in place of the draw
 	else if (HUNTS[c.code]) later(g, { k: 'heroHunt', inv: i.idx, data: { own: c.code } satisfies Hunt })
 	else if (c.code === FIRST_WATCH) return // `heroWatch` goes on with it, before the rest of the mythos phase
 	else if (c.code === FATES[1]) later(g, { k: 'heroLook', inv: i.idx, data: { n: 4, next: 'heroFatesToken' } })
@@ -6248,7 +6290,14 @@ function testDone(g: Game) {
 
 function hitEnemy(g: Game, i: Investigator, uid: number, n: number, src?: string) {
 	const marked = src === 'enc' ? [] : g.enemies.filter((e) => e.bounties)
+	const prey = src === 'enc' ? [] : (g.hunts ?? []).filter((x) => x.owner === i.idx).map((x) => enemy(g, x.enemy))
 	hitAndReact(g, i, uid, n, src)
+	// On the Hunt (3): when you defeat attached enemy, 3 resources
+	for (const e of prey)
+		if (e && !g.enemies.includes(e) && e.damage > 0) {
+			say(g, `On the Hunt: ${i.name} gains 3 resources.`)
+			now(g, { k: 'gain', inv: i.idx, n: 3 })
+		}
 	for (const e of marked) if (!g.enemies.includes(e) && e.damage > 0) bountyPaid(g, i, e.bounties!, src)
 }
 function hitAndReact(g: Game, i: Investigator, uid: number, n: number, src?: string) {
