@@ -1025,6 +1025,15 @@ function endTurn(g: Game, i: Investigator) {
 	if (g.night) g.night.used = g.night.used.filter((u) => !u.endsWith('@turn'))
 	if (g.cob) g.cob.used = g.cob.used.filter((u) => !u.endsWith('@turn'))
 	say(g, `${i.name} ends their turn.`)
+	// events that return to the hand at the end of the turn (`backAtEnd`)
+	for (const u of i.used.filter((u) => u.startsWith('back:'))) {
+		const c = i.discard.find((x) => `back:${x.uid}` === u)
+		if (!c || isOut(i)) continue
+		i.discard = i.discard.filter((x) => x !== c)
+		i.hand.push(c)
+		say(g, `${nameOf(c.code)} returns to ${i.name}'s hand.`)
+	}
+	i.used = i.used.filter((u) => !u.startsWith('back:'))
 	const l = loc(g, i.loc)
 	if (!isOut(i)) {
 		if (i.gasping && !i.breathed) {
@@ -1854,7 +1863,7 @@ function useAbility(g: Game, i: Investigator, uid: number | 'inv', idx: number, 
 		g.test!.bonusNotes.push(`Due Diligence +${n}`)
 		return say(g, `${i.name} exhausts Due Diligence: +${n}.`)
 	}
-	if (fightBarred(g, i) && ab.effects.some((e) => e.k === 'fight')) return false
+	if (fightBarred(g, i) && ab.effects.some((e) => e.k === 'fight' && !e.mods?.orEvade)) return false
 	if (i.code === HERO.lola && uid !== 'inv' && offRole(i, c.code)) return false
 	if (duringTest && ab.timing === 'action') return false
 	if (ab.timing === 'action' && !free && i.actions < Math.max(1, ab.actions)) return false
@@ -4790,6 +4799,49 @@ function choice(g: Game, s: Step) {
 			if (d.eff.k === 'fight' || d.eff.k === 'evade') now(g, cardTest(g, i!, d.eff, d.src, d.uid, e))
 			return
 		}
+		case 'testWay': {
+			const d = s.data as { effs: Eff[]; src: string; uid?: number }
+			const e = d.effs[Number(s.choice)]
+			if (e) runEff(g, i!, e, d.src, d.uid)
+			return
+		}
+		case 'symHand':
+			if (!isOut(i!) && i!.hand.length) g.prompt = { kind: 'pickHand', inv: i!.idx, title: `${nameOf(s.src)}: choose and discard a card from your hand`, count: Math.min(s.n, i!.hand.length), then: 'discardPicked' }
+			return
+		case 'symActions':
+			if (isOut(i!) || !i!.actions) return
+			i!.actions = Math.max(0, i!.actions - s.n)
+			return say(g, `${nameOf(s.src)}: ${i!.name} loses ${s.n} action${s.n > 1 ? 's' : ''}.`)
+		case 'symEnd':
+			if (isOut(i!)) return
+			say(g, `${nameOf(s.src)}: ${i!.name} loses all remaining actions.`)
+			i!.actions = 0
+			if (g.active === i!.idx) later(g, { k: 'endTurn', inv: i!.idx })
+			return
+		case 'ownLoses': {
+			// 0: the card is discarded
+			const c = i!.play.find((x) => x.uid === s.uid)
+			if (!c) return
+			if (s.n) {
+				c.uses = Math.max(0, (c.uses ?? 0) - s.n)
+				say(g, `${nameOf(c.code)} loses ${s.n} ${c.useKind ?? 'use'}.`)
+				if (c.uses || !/If (?:there are no \w+ on .+|.+ has no \w+), discard it/.test(PCARDS[c.code]?.text ?? '')) return
+			}
+			say(g, `${nameOf(c.code)} is discarded.`)
+			return discardInPlay(g, i!, c)
+		}
+		case 'backAtEnd': {
+			const c = i!.discard.findLast((x) => x.code === s.src)
+			if (!c) return
+			i!.used.push(`back:${c.uid}`)
+			return say(g, `${nameOf(c.code)} returns to ${i!.name}'s hand at the end of their turn.`)
+		}
+		case 'walkAsk': {
+			if (isOut(i!)) return
+			const to = moveOptions(g, i!)
+			if (to.length) g.prompt = { kind: 'choose', inv: i!.idx, title: `${nameOf(s.src)}: move to a connecting location?`, options: to.map((x) => ({ id: x.id, label: x.revealed ? nameOf(x.code) : lightName(x), code: x.code, ...(x.revealed ? {} : { back: true }) })), then: 'pickMove', optional: true }
+			return
+		}
 		case 'symbolsTaken': {
 			// the horror or damage of a revealed symbol took the investigator out: the test does nothing more
 			if (!isOut(i!)) return
@@ -5804,14 +5856,29 @@ function moveOptions(g: Game, i: Investigator): Location[] {
 function cardTest(g: Game, i: Investigator, e: Extract<Eff, { k: 'fight' | 'investigate' | 'evade' }>, src: string, uid?: number, foe?: Enemy): Step {
 	const m = e.mods
 	const l = loc(g, i.loc)!
-	const bonus = m?.clued && l.clues > 0 ? m.clued : e.bonus
+	let bonus = m?.clued && l.clues > 0 ? m.clued : e.bonus
+	let dmg = e.k === 'fight' ? e.dmg : 0
+	for (const p of m?.per ?? []) {
+		const n = p.of === 'clue' ? i.clues : g.enemies.filter((x) => engagedWith(g, x, i)).length
+		bonus += Math.min(p.max ?? 99, n * p.n)
+		dmg += Math.min(p.max ?? 99, n * (p.dmg ?? 0))
+	}
+	if (m?.tired && foe?.exhausted) {
+		bonus += m.tired.bonus
+		dmg += m.tired.dmg
+	}
 	const s =
 		e.k === 'investigate'
 			? testStep(g, i, e.skill ?? 'i', shroud(g, l), 'investigate', `${nameOf(src)}: investigate`, { target: l.id, bonus, extraClues: e.clues, bonusNote: bonus ? `${nameOf(src)} +${bonus}` : '' })
 			: e.k === 'fight'
-				? fightStep(g, i, foe!, bonus, e.dmg, e.skill ?? 'c', nameOf(src), src)
+				? fightStep(g, i, foe!, bonus, dmg, e.skill ?? 'c', nameOf(src), src)
 				: evadeStep(g, i, foe!, bonus, e.skill ?? 'a')
 	if (!m) return s
+	for (const a of m.adds ?? []) {
+		const n = skillValue(g, i, a, e.k)
+		s.bonus += n
+		s.bonusNotes = [...s.bonusNotes, `${SKILL_NAME[a]} +${n}`]
+	}
 	if (m.less) {
 		s.diff = Math.max(0, s.diff - m.less)
 		s.label += ` (${e.k === 'evade' ? 'evade' : 'shroud'} ${m.less > 0 ? '-' : '+'}${Math.abs(m.less)})`
@@ -5821,11 +5888,36 @@ function cardTest(g: Game, i: Investigator, e: Extract<Eff, { k: 'fight' | 'inve
 		s.extraDamage = m.hurt - 1
 		s.onWin = [...s.onWin, { k: 'hitEnemy', inv: i.idx, enemy: foe!.uid, n: 1, src }]
 	}
-	return { ...s, mods: m, ...(uid != null ? { with: uid } : {}) }
+	return { ...s, mods: m, own: src, ...(uid != null ? { with: uid } : {}) }
+}
+
+/** A choice of skills, or "Fight/Evade": each way to use the card, as an effect of its own. */
+function testWays(g: Game, i: Investigator, e: Eff): { label: string; eff: Eff }[] {
+	if (!('mods' in e) || (!e.mods?.ways && !e.mods?.orEvade)) return []
+	const { ways, orEvade, ...mods } = e.mods
+	const out: { label: string; eff: Eff }[] = []
+	const kinds = orEvade ? (['fight', 'evade'] as const) : [e.k]
+	for (const k of kinds) {
+		if (orEvade && k === 'fight' && (fightBarred(g, i) || !fightTargets(g, i).length)) continue
+		if (k === 'evade' && !g.enemies.some((x) => engagedWith(g, x, i))) continue
+		// (the first way of a "Fight/Evade" card is the usual skill)
+		for (const [n, w] of (ways ?? [{ skill: e.skill ?? 'c' }]).entries()) {
+			const skill = orEvade && k === 'evade' && n === 0 ? 'a' : w.skill
+			const eff = { ...e, k, skill, bonus: e.bonus + (w.bonus ?? 0), mods } as Eff
+			out.push({ label: `${key(k)}: ${SKILL_NAME[skill]} (${skillValue(g, i, skill, k) + e.bonus + (w.bonus ?? 0)})`, eff })
+		}
+	}
+	return out
 }
 
 function runEff(g: Game, i: Investigator, e: Eff, src: string, uid?: number) {
 	if (!i || isOut(i)) return
+	const ways = testWays(g, i, e)
+	if (!ways.length && e.k === 'fight' && e.mods?.orEvade) return say(g, 'There is no enemy to target.')
+	if (ways.length && (e.k !== 'fight' || e.mods?.orEvade || fightTargets(g, i).length)) {
+		g.prompt = { kind: 'choose', inv: i.idx, title: `${nameOf(src)}: which way?`, options: ways.map((w, n) => ({ id: String(n), label: w.label, code: src })), then: 'testWay', data: { effs: ways.map((w) => w.eff), src, uid } }
+		return
+	}
 	const l = loc(g, i.loc)!
 	switch (e.k) {
 		case 'gain':
@@ -5991,7 +6083,7 @@ function startTest(g: Game, s: Step) {
 		...(s.twice ? { twice: true } : {}),
 		...(s.perBlood ? { perBlood: s.perBlood } : {}),
 		...(s.sealAll ? { sealAll: true } : {}),
-		...(s.mods ? { mods: s.mods, with: s.with } : {}),
+		...(s.mods ? { mods: s.mods, with: s.with, own: s.own } : {}),
 	}
 	// Flux Stabilizer: +2 for each clue she placed since her last test this phase
 	const flux = i.used.filter((u) => u === FLUX_BOOST).length
@@ -6278,6 +6370,9 @@ function mateoSign(g: Game, i: Investigator, draws: string[]) {
 	return true
 }
 
+/** Tokens with a symbol: all but the numbers (bless and curse count too). */
+const TOKEN_SYMBOLS = ['skull', 'cultist', 'tablet', 'elder_thing', 'auto_fail', 'elder_sign', 'bless', 'curse']
+
 function testDone(g: Game) {
 	const t = g.test
 	if (!t) return
@@ -6286,7 +6381,12 @@ function testDone(g: Game) {
 	const finds: Step[] = []
 	// "If a … symbol is revealed during this attack": once, whatever the result, before the damage is dealt
 	const sym = t.mods?.sym
-	if (sym && t.draws?.some((x) => sym.toks.includes(x))) steps.push({ k: 'damage', inv: i.idx, dmg: sym.dmg, hor: sym.hor, direct: false, src: t.source.split(':')[0] }, { k: 'symbolsTaken', inv: i.idx })
+	const struck = !!sym && !!t.draws?.some((x) => sym.toks.includes(x))
+	if (sym && struck) {
+		if (sym.dmg || sym.hor) steps.push({ k: 'damage', inv: i.idx, dmg: sym.dmg, hor: sym.hor, direct: false, src: t.own ? nameOf(t.own) : t.source.split(':')[0] }, { k: 'symbolsTaken', inv: i.idx })
+		if (sym.drop) steps.push({ k: 'symHand', inv: i.idx, n: sym.drop, src: t.own })
+		if (sym.lose) steps.push({ k: 'symActions', inv: i.idx, n: sym.lose, src: t.own })
+	}
 	if (t.success) {
 		const { by, trade } = t.mods ?? {}
 		if (by && (t.by ?? 0) >= by.at) t.extraDamage += by.n
@@ -6310,6 +6410,8 @@ function testDone(g: Game) {
 			else if (s.k === 'hitEnemy') steps.push({ ...s, n: 1 + t.extraDamage })
 			else steps.push(s)
 		}
+		if (t.mods?.slip && (t.by ?? 0) >= t.mods.slip) steps.push({ k: 'evaded', inv: i.idx, enemy: t.target, auto: true })
+		if (t.mods?.walk === 'win') steps.push({ k: 'walkAsk', inv: i.idx, src: t.own })
 		steps.push(...draws)
 	} else {
 		if (t.kind === 'fight' && typeof t.target === 'number') {
@@ -6340,7 +6442,11 @@ function testDone(g: Game) {
 	}
 	steps.push(...t.after, ...signSteps(i, t, false))
 	if (HERO_WHEN[i.code]?.on.includes('test')) steps.push({ k: 'heroTry', inv: i.idx, when: 'test', kind: t.kind, ok: !!t.success, by: t.by ?? 0 })
-	steps.push({ k: 'clearTest' }, ...finds, ...findReacts(g, i, t.success ? 'win' : 'lose', t.by ?? 0))
+	// the card itself, once the test has resolved
+	const { back, short, walk } = t.mods ?? {}
+	if (back && (back.by ? t.success && (t.by ?? 0) >= back.by : back.fail ? !t.success : t.draws?.some((x) => TOKEN_SYMBOLS.includes(x)))) steps.push({ k: 'backAtEnd', inv: i.idx, src: t.own })
+	if (t.with != null && ((struck && sym!.toss) || (short && !(t.success && (t.by ?? 0) >= short.at)))) steps.push({ k: 'ownLoses', inv: i.idx, uid: t.with, n: short?.uses ?? 0 })
+	steps.push({ k: 'clearTest' }, ...(walk === 'always' ? [{ k: 'walkAsk', inv: i.idx, src: t.own }] : []), ...(struck && sym!.end ? [{ k: 'symEnd', inv: i.idx, src: t.own }] : []), ...finds, ...findReacts(g, i, t.success ? 'win' : 'lose', t.by ?? 0))
 	now(g, ...steps)
 }
 
@@ -6540,7 +6646,7 @@ export function abilityOptions(g: Game, i: Investigator, during: 'turn' | 'test'
 			const limitKey = `${c.code}#${idx}@${ab.limit === 'phase' ? 'phase' : ab.limit === 'game' ? 'game' : 'round'}`
 			const ok =
 				!(ab.exhaust && c.exhausted) &&
-				!(fightBarred(g, i) && ab.effects.some((e) => e.k === 'fight')) &&
+				!(fightBarred(g, i) && ab.effects.some((e) => e.k === 'fight' && !e.mods?.orEvade)) &&
 				!(ab.spend && c.uses < ab.spend.n) &&
 				!(ab.resources && i.resources < ab.resources) &&
 				!(ab.limit && i.used.includes(limitKey)) &&

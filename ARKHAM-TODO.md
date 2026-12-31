@@ -107,9 +107,10 @@ wordings that many cards share work; rare one-off cards stay by hand and don't h
 - [x] (2026-12-30) **13a, first part. The wordings most fight, investigate and evade cards share.** Another skill, less shroud or evade, +damage (also "by 2 or
   more"), additional clues, "Fight ([combat])", a revealed symbol that costs damage or horror, "you may exhaust / discard it to deal +1 damage". Shrivelling,
   Flashlight, Machete, Broken Bottle and Roland's .38 Special run whole. Notes at the end of "Done" in `docs/player-cards.md`.
-- [ ] **13a, second part. More fight, investigate and evade wordings.** "This attack deals +1 damage" after a sentence the engine can't read, "if the
+- [x] (2026-12-30) **13a, second part. More fight, investigate and evade wordings.** "This attack deals +1 damage" after a sentence the engine can't read, "if the
   targeted enemy is exhausted, …", "add your [willpower] value to your skill value", "+X", a choice of skills ("[combat] or [agility]", "Fight/Evade"),
   "you may move to a connecting location", "return it to your hand at the end of your turn", symbols that end your turn or make you discard (Rite of Seeking, Mists of R'lyeh).
+  Rarer wordings of single cards stay by hand (list at the end of "Done" in `docs/player-cards.md`).
 - [ ] **13b. Staple events.** Offered with the card at the right moment: "Play when you would fail" (Lucky!), "Play after you defeat an enemy" (Evidence!),
   "Play only during your turn" (Elusive), and plain ones like Drawn to the Flame, Sneak Attack, Dynamite Blast, Working a Hunch.
 - [ ] **13c. Cancel, ignore and "instead"** (about 90): attacks (Dodge), treacheries (both Wards of Protection), chaos tokens, damage and horror. One

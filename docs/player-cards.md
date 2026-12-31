@@ -132,6 +132,12 @@ New player card steps add their notes at the end of "Done", with their guesses.
   result; if it takes the investigator out, the attack does nothing. Only tokens that count in the end (`draws`) are looked at: a token cancelled or replaced costs nothing (guess, no rulings looked up). Exhausting or
   discarding the card for more damage is asked with the card after a success; Machete asks only when the enemy is the one enemy engaged with you. Roland's advanced .38 Special has its bonuses now; the ammo it gets back is still by hand.
   Starter decks pick differently, since `autoScore` counts more cards as run whole.
+- Done 2026-12-30 (13a, second part; same functions, plus `testWays`, `SkillTest.own` and the steps `testWay`, `symHand`, `symActions`, `symEnd`, `ownLoses`, `backAtEnd`, `walkAsk`): a sentence about the test counts even after
+  one done by hand; exhausted target (`tired`), your other skill added (`adds`, counted when the test starts), +1 per clue or engaged enemy (`per`), a choice of skills and Fight/Evade (`ways`, `orEvade`: asked with the card before
+  the enemy), a move after the test (`walk`), back to hand at the end of the turn (`back`, an `i.used` note `back:<uid>`), "do not succeed by at least 2" (`short`: Lockpicks, Suggestion), Cheap Shot's evasion (`slip`), and symbols that end the
+  turn, take an action, a hand card or the card itself (`sym`). Guesses, no rulings looked up: bless and curse tokens count as symbols for "if a symbol was revealed"; "+N skill value" beside a choice of skills applies to either skill.
+  Still by hand: "+X" from ammo spent or a printed cost (M1918 BAR, Gatling Gun, "Catch!"), Spectral Razor's and Meat Cleaver's bracketed bonus, charges lost or spent for a revealed symbol (Cosmic Flame, Second Sight, Shadowmeld), "does not
+  ready" (Slip Away), base skills (Duke), Dial of Ancients' tokens and damage.
 
 ## Someday
 

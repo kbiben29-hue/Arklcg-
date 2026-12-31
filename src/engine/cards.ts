@@ -12,10 +12,27 @@ export interface TestMods {
 	by?: { at: number; n: number }
 	/** damage to the enemy you evaded */
 	hurt?: number
-	/** a revealed token among these costs you damage or horror, once */
-	sym?: { toks: string[]; dmg: number; hor: number }
+	/** a revealed token among these costs you damage or horror, once; `drop` cards from your hand, `lose` actions, the card itself (`toss`), or the rest of your turn (`end`) */
+	sym?: { toks: string[]; dmg: number; hor: number; drop?: number; lose?: number; toss?: boolean; end?: boolean }
 	/** on a success you may exhaust or discard the card for +n damage; `alone`: only against the one enemy engaged with you */
 	trade?: { how: 'exhaust' | 'discard'; n: number; alone?: boolean }
+	/** add these skills of yours to the skill value */
+	adds?: Skill[]
+	/** +n (and +dmg damage) for each clue you have or enemy engaged with you, `max` at most */
+	per?: { of: 'clue' | 'enemy'; n: number; dmg?: number; max?: number }[]
+	/** against an exhausted enemy */
+	tired?: { bonus: number; dmg: number }
+	/** a choice of skills, asked before the test; `orEvade`: "Fight/Evade" */
+	ways?: { skill: Skill; bonus?: number }[]
+	orEvade?: boolean
+	/** you may move to a connecting location: on a success, or whatever the result */
+	walk?: 'win' | 'always'
+	/** the event returns to your hand at the end of your turn: on a success by `by` or more, a revealed symbol, or a failure */
+	back?: { by?: number; sym?: boolean; fail?: boolean }
+	/** a success by this much or more also evades the attacked enemy */
+	slip?: number
+	/** no success by `at` or more: the card loses `uses`, or is discarded (0) */
+	short?: { at: number; uses: number }
 }
 
 export type Eff =
@@ -67,6 +84,10 @@ function sentences(t: string): string[] {
 		// "Fight ([combat])." names the skill; Roland's .38 Special puts its second bonus in brackets
 		.replace(/\b(Fight|Investigate|Evade) \((\[\w+\])\)/g, '$1 $2')
 		.replace(/ \(if there are 1 or more clues on your location, you get \+(\d) \[\w+\],? instead\)\./g, '. With clues here +$1.')
+		.replace(/\b(Fight|Investigate|Evade) \((\[\w+\]) or (\[\w+\])\)\./g, '$1 $2. You may use $3.')
+		.replace(/\bFight\/Evade\./g, 'Fight. Or evade.')
+		.replace(/You get \+X (\[\w+\]) for this attack\. X is the number of enemies engaged with you\./g, 'You get +1 $1 for this attack for each enemy engaged with you.')
+		.replace(/ \(to a maximum of \+(\d)(?: damage)?\)/g, ' up to $1')
 		.replace(/\([^)]*\)/g, '')
 		.split(/(?<=[.!])\s+/)
 		.map((s) => s.trim())
@@ -79,27 +100,62 @@ function testWords(s: string, e: Eff | undefined): boolean {
 	const mods = (m: TestMods) => ((e.mods = { ...e.mods, ...m }), true)
 	const what = { fight: 'attack', investigate: 'investigation', evade: 'evasion attempt' }[e.k]
 	let m: RegExpMatchArray | null
-	if ((m = s.match(/^You get \+(\d) \[\w+\] for this (?:test|evasion attempt)$/))) return (e.bonus += Number(m[1])), true
+	if ((m = s.match(/^You get \+(\d) (?:\[\w+\]|skill value) for this (?:test|attack|investigation|evasion|evasion attempt)$/))) return (e.bonus += Number(m[1])), true
 	if ((m = s.match(/^With clues here \+(\d)$/))) return mods({ clued: Number(m[1]) })
 	if ((m = s.match(/^This (attack|investigation|evasion attempt) uses (\[\w+\]) instead of \[\w+\](?: and deals \+(\d) damage)?$/)) && m[1] === what) {
 		e.skill = skillOf(m[2])
 		if (m[3] && e.k === 'fight') e.dmg += Number(m[3])
 		return true
 	}
-	if ((m = s.match(/^If an? (.+) (?:symbol|token) is revealed during this (attack|investigation|evasion attempt|test), take (\d) (damage|horror)$/)) && (m[2] === what || m[2] === 'test')) {
+	if ((m = s.match(/^If an? (.+) (?:symbol|token) is revealed during this (attack|investigation|evasion attempt|test), (.+)$/)) && (m[2] === what || m[2] === 'test')) {
 		const toks = [...m[1].matchAll(/\[(\w+)\]|(\+\d|\b0\b)/g)].map((x) => x[1] ?? x[2])
-		return toks.length > 0 && mods({ sym: { toks, dmg: m[4] === 'damage' ? Number(m[3]) : 0, hor: m[4] === 'horror' ? Number(m[3]) : 0 } })
+		if (!toks.length) return false
+		const sym = { toks, dmg: 0, hor: 0 }
+		const cost = m[3]
+		if ((m = cost.match(/^take (\d) (damage|horror)$/))) return mods({ sym: { ...sym, [m[2] === 'damage' ? 'dmg' : 'hor']: Number(m[1]) } })
+		if ((m = cost.match(/^lose (\d) actions? this turn(?: and take (\d) horror)?$/))) return mods({ sym: { ...sym, lose: Number(m[1]), hor: Number(m[2] ?? 0) } })
+		if (cost === 'choose and discard a card from your hand') return mods({ sym: { ...sym, drop: 1 } })
+		if (cost === 'after this test resolves lose all remaining actions and immediately end your turn') return mods({ sym: { ...sym, end: true } })
+		// (every card with these words means itself)
+		if (/^discard .+ after the attack resolves$/.test(cost)) return mods({ sym: { ...sym, toss: true } })
+		return false
 	}
+	// your other skills: added, or used instead
+	if ((m = s.match(/^Add your (\[\w+\])(?: value)? to your (?:skill value|\[\w+\]) for this (?:test|attack|investigation|evasion attempt)$/))) return mods({ adds: [...(e.mods?.adds ?? []), skillOf(m[1])!] })
+	const usual = { skill: e.skill ?? ({ fight: 'c', investigate: 'i', evade: 'a' } as const)[e.k] }
+	if (s === 'Or evade' && e.k === 'fight') return mods({ orEvade: true })
+	if ((m = s.match(/^You may use (\[\w+\])$/))) return mods({ ways: [usual, { skill: skillOf(m[1])! }] })
+	if ((m = s.match(/^(?:For this (?:attack|investigation|evasion attempt), )?you may use (?:your )?(\[\w+\]) (?:instead|in place) of (?:your )?\[\w+\](?: or \[\w+\])?(?: for this (?:attack|investigation|evasion attempt|attack or evasion attempt))?(?:,? and you get \+(\d) skill value(?: for this test)?)?$/i))) {
+		e.bonus += Number(m[2] ?? 0)
+		return mods({ ways: [usual, { skill: skillOf(m[1])! }] })
+	}
+	if ((m = s.match(/^Either use your (\[\w+\]) or get \+(\d) \[\w+\] for this (?:attack|investigation|evasion attempt)$/))) return mods({ ways: [{ ...usual, bonus: Number(m[2]) }, { skill: skillOf(m[1])! }] })
+	if ((m = s.match(/^You may use either (\[\w+\]) or (\[\w+\]) for this attack, instead of \[\w+\]$/))) return mods({ ways: [usual, { skill: skillOf(m[1])! }, { skill: skillOf(m[2])! }] })
+	if ((m = s.match(/^You must use either (\[\w+\]) or (\[\w+\]) instead of \[\w+\] and get \+(\d) skill value for this attack$/))) {
+		e.bonus += Number(m[3])
+		return mods({ ways: [{ skill: skillOf(m[1])! }, { skill: skillOf(m[2])! }] })
+	}
+	if ((m = s.match(/^You get \+(\d) \[\w+\] for this (?:attack|investigation|evasion|evasion attempt) for each (clue|enemy) (?:you control|engaged with you)(?: up to (\d))?$/)))
+		return mods({ per: [...(e.mods?.per ?? []), { of: m[2] as 'clue' | 'enemy', n: Number(m[1]), ...(m[3] ? { max: Number(m[3]) } : {}) }] })
+	// what happens after it
+	if (/^If you succeed, (?:after evading the chosen enemy, )?you may move to a connecting location$/.test(s)) return mods({ walk: 'win' })
+	if (s === 'After this test resolves, you may move to a connecting location') return mods({ walk: 'always' })
+	if ((m = s.match(/^If (you succeed by (\d) or more|you fail|a symbol was revealed during this (?:attack|investigation|evasion attempt)), return .+ to your hand at the end of your turn$/)))
+		return mods({ back: m[2] ? { by: Number(m[2]) } : m[1] === 'you fail' ? { fail: true } : { sym: true } })
+	if ((m = s.match(/^If you do not succeed by at least (\d), (?:remove (\d) \w+ from|discard) .+$/))) return mods({ short: { at: Number(m[1]), uses: Number(m[2] ?? 0) } })
 	if (e.k === 'fight') {
 		if ((m = s.match(/^You deal \+(\d) damage for this attack$/))) return (e.dmg += Number(m[1])), true
 		if ((m = s.match(/^If you succeed by (\d) or more, this attack deals \+(\d) damage$/))) return mods({ by: { at: Number(m[1]), n: Number(m[2]) } })
+		if ((m = s.match(/^You deal \+(\d) damage for this attack for each clue you have(?: up to (\d))?$/))) return mods({ per: [...(e.mods?.per ?? []), { of: 'clue', n: 0, dmg: Number(m[1]), ...(m[2] ? { max: Number(m[2]) } : {}) }] })
+		if ((m = s.match(/^If the (?:targeted|attacked) enemy is exhausted, (?:you get \+(\d) \[\w+\] and deal \+(\d) damage for this attack|this attack deals \+(\d) damage)$/))) return mods({ tired: { bonus: Number(m[1] ?? 0), dmg: Number(m[2] ?? m[3]) } })
+		if ((m = s.match(/^If you succeed by (\d) or more, automatically evade the attacked enemy$/))) return mods({ slip: Number(m[1]) })
 		// (every card with these words means itself)
 		if ((m = s.match(/^If you succeed( and the attacked enemy is the only enemy engaged with you)?, you may (exhaust|discard) .+? to deal \+(\d) damage(?: for this attack)?$/)))
 			return mods({ trade: { how: m[2] as 'exhaust' | 'discard', n: Number(m[3]), ...(m[1] ? { alone: true } : {}) } })
 	}
 	if (e.k === 'investigate') {
 		if ((m = s.match(/^Your location gets ([-+]\d) shroud for this investigation$/))) return mods({ less: -Number(m[1]) })
-		if ((m = s.match(/^If you succeed, discover (\d) additional clues? at (?:this|your) location$/))) return (e.clues += Number(m[1])), true
+		if ((m = s.match(/^If (?:you succeed|successful),? (?:you )?discover (\d) additional clues? at (?:this|your) location$/))) return (e.clues += Number(m[1])), true
 	}
 	if (e.k === 'evade') {
 		if ((m = s.match(/^The chosen enemy gets -(\d) evade for this evasion attempt$/))) return mods({ less: Number(m[1]) })
@@ -115,12 +171,18 @@ export function parseEffects(text: string): { effects: Eff[]; auto: boolean } {
 	for (const s0 of sentences(text)) {
 		const s = s0.replace(/\.$/, '')
 		let m: RegExpMatchArray | null
-		const last = out[out.length - 1]
+		// a sentence about the test still counts after one that has to be done by hand
+		const last = out.findLast((x) => x.k === 'fight' || x.k === 'investigate' || x.k === 'evade') ?? out[out.length - 1]
 		if (/^(Max|Limit) (once|twice|1|2)/i.test(s)) continue
 		// Tony's .38 Long Colt: counted in the engine (`fightStep`, `bountyPaid`)
 		if (/^You get \+1 \[combat\] for each bounty|^If this attack defeats an enemy with 1 or more bounties/.test(s)) continue
 		if (/^(Fast|Uses|Exceptional|Myriad|Permanent|Seal|Peril|Surge)\b/.test(s)) continue
 		if (testWords(s, last)) continue
+		// Rite of Seeking: "Investigate. Investigate using [willpower] instead of [intellect]." is one investigation
+		if ((m = s.match(/^Investigate using (\[\w+\]) instead of \[\w+\]$/)) && last?.k === 'investigate') {
+			last.skill = skillOf(m[1])
+			continue
+		}
 		if ((m = s.match(/^(Fight|Investigate|Evade)(?: (?:using )?(\[\w+\])(?: instead of \[\w+\])?)?$/))) {
 			const own = m[2] ? { skill: skillOf(m[2]) } : {}
 			out.push(m[1] === 'Fight' ? { k: 'fight', bonus: 0, dmg: 0, ...own } : m[1] === 'Investigate' ? { k: 'investigate', bonus: 0, clues: 0, ...own } : { k: 'evade', bonus: 0, ...own })

@@ -126,3 +126,104 @@ test('the wordings are read whole; a choice of skills is still by hand', () => {
 	assert.deepEqual(abilities('60407').find((a) => a.effects[0]?.k === 'fight')!.effects[0].k === 'fight' && (abilities('60407').find((a) => a.effects[0]?.k === 'fight')!.effects[0] as { mods?: { sym?: { toks: string[] } } }).mods?.sym?.toks, ['elder_sign', '+1', '0'])
 	assert.ok(!abilities('60559').some((a) => a.auto && a.effects.some((e) => e.k === 'fight')))
 })
+
+// ---- 13a, second part
+const turnOf = (g: Game, code: string, ab = 0) => apply(g, { t: 'ability', uid: card(g, code)!.uid, ab })
+/** An event in hand, played: against the last enemy when there is a choice. */
+function event(g: Game, code: string): Game {
+	g = structuredClone(g)
+	g.invs[0].play = []
+	g.invs[0].resources = 9
+	g.invs[0].hand = [{ uid: 9001, code }]
+	g = apply(g, { t: 'play', uid: 9001 })
+	if (g.prompt?.kind === 'choose') g = pickOf(g, String(last(g).uid))
+	assert.equal(g.prompt?.kind, 'commit', titleOf(g))
+	return g
+}
+
+test('Rite of Seeking: one investigation with willpower; a symbol ends the turn', () => {
+	const g = use(ready('02028', 0), '02028')
+	assert.equal(g.test!.skill, 'w')
+	assert.equal(g.test!.extraClues, 1)
+	const ok = settle(reveal(g, ['0'], 20))
+	quiet(ok)
+	assert.ok(ok.invs[0].actions > 0 && !ok.invs[0].turnDone)
+	const skull = settle(reveal(g, ['skull'], 20))
+	assert.ok(skull.log.some((l) => JSON.stringify(l).includes('loses all remaining actions')))
+	assert.ok(skull.invs[0].turnDone || skull.invs[0].actions === 0 || skull.round > g.round)
+})
+
+test("Mists of R'lyeh: a move after evading, a discard for a symbol", () => {
+	const g = structuredClone(use(ready('04029'), '04029'))
+	g.invs[0].hand = [{ uid: 9002, code: '01586' }, { uid: 9003, code: '01586' }]
+	let t = settle(reveal(g, ['0'], 20))
+	assert.match(String(titleOf(t)), /move to a connecting location/)
+	assert.ok(last(t).exhausted)
+	assert.ok(t.prompt?.kind === 'choose' && t.prompt.options.every((o) => o.code))
+	const to = t.prompt?.kind === 'choose' ? t.prompt.options[0].id : ''
+	assert.equal(pickOf(t, to).invs[0].loc, to)
+	assert.equal(pickOf(t, 'skip').invs[0].loc, g.invs[0].loc)
+	t = settle(reveal(g, ['auto_fail'], 20))
+	assert.equal(t.prompt?.kind, 'pickHand', titleOf(t))
+	assert.ok(!last(t).exhausted)
+})
+
+test('Another skill added: Lockpicks and Cheap Shot, with what a narrow result costs', () => {
+	let g = use(ready('60305', 0), '60305')
+	assert.equal(g.test!.bonus, g.invs[0].skills.a)
+	assert.ok(card(settle(reveal(g, ['0'], 20)), '60305'))
+	assert.ok(!card(settle(reveal(g, ['auto_fail'], 20)), '60305'))
+	g = use(ready('60372', 0, 3), '60372')
+	assert.equal(card(settle(reveal(g, ['auto_fail'], 20)), '60372')!.uses, 2)
+	g = use(ready('60372', 0, 1), '60372')
+	assert.ok(!card(settle(reveal(g, ['auto_fail'], 20)), '60372'))
+	const shot = settle(reveal(event(ready('01586'), '60312'), ['0'], 20))
+	assert.deepEqual([hurt(shot), last(shot).exhausted, last(shot).engaged], [1, true, null])
+})
+
+test('Backstab (3): back in hand at the end of the turn, only on a success by 2', () => {
+	const g = event(ready('01586'), '60329')
+	assert.equal(g.test!.skill, 'a')
+	const held = (x: Game) => x.invs[0].hand.some((c) => c.uid === 9001)
+	const hit = settle(reveal(g, ['0'], 20))
+	assert.equal(hurt(hit), 3)
+	assert.ok(!held(hit) && hit.invs[0].discard.some((c) => c.uid === 9001))
+	assert.ok(held(apply(hit, { t: 'endTurn' })))
+	assert.ok(!held(apply(settle(reveal(g, ['auto_fail'], 20)), { t: 'endTurn' })))
+})
+
+test('A choice of skills, and Fight/Evade, asked with the card', () => {
+	let g = turnOf(ready('10065'), '10065')
+	assert.ok(g.prompt?.kind === 'choose' && g.prompt.options.length === 2 && g.prompt.options.every((o) => o.code === '10065'))
+	g = pickOf(g, '1')
+	assert.deepEqual([g.test!.skill, g.test!.extraDamage], ['a', 1])
+	const cane = turnOf(ready('11074'), '11074', 1)
+	assert.ok(cane.prompt?.kind === 'choose')
+	assert.deepEqual(cane.prompt.options.map((o) => o.label.replace(/ \(.*/, '')), ['Fight: Combat', 'Fight: Willpower', 'Evade: Agility', 'Evade: Willpower'])
+	const slip = pickOf(cane, '3').test!
+	assert.deepEqual([slip.kind, slip.skill, slip.bonus], ['evade', 'w', 1])
+	// not engaged: only the fight is left
+	const away = ready('11074')
+	last(away).engaged = null
+	const only = turnOf(away, '11074', 1)
+	assert.ok(only.prompt?.kind === 'choose' && only.prompt.options.length === 2)
+	// Ceremonial Sickle: willpower, or +1 combat
+	const s = turnOf(ready('09082'), '09082')
+	assert.deepEqual([pickOf(s, '0').test!.bonus, pickOf(s, '1').test!.bonus], [1, 0])
+})
+
+test('Exhausted enemies, enemies engaged with you, and symbols that cost the card or an action', () => {
+	const tired = ready('07025')
+	assert.deepEqual([use(tired, '07025').test!.bonus, use(tired, '07025').test!.extraDamage], [0, 0])
+	last(tired).exhausted = true
+	assert.deepEqual([use(tired, '07025').test!.bonus, use(tired, '07025').test!.extraDamage], [2, 1])
+	assert.equal(use(ready('03147', 2), '03147').test!.bonus, 2)
+	const bat = use(ready('01574'), '01574')
+	assert.ok(card(settle(reveal(bat, ['cultist'], 20)), '01574'))
+	const broken = settle(reveal(bat, ['skull'], 20))
+	assert.ok(!card(broken, '01574') && hurt(broken) === 2)
+	const light = event(ready('01586'), '01566')
+	assert.equal(settle(reveal(light, ['skull'], 20)).invs[0].actions, light.invs[0].actions - 1)
+	// the sentence after one that is done by hand still counts
+	assert.equal(use(ready('02014'), '02014').test!.extraDamage, 1)
+})

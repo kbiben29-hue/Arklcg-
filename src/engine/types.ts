@@ -197,6 +197,8 @@ export interface SkillTest {
 	/** what the card used for this test adds, and that card in play (`cardTest`) */
 	mods?: TestMods
 	with?: number
+	/** the code of that card */
+	own?: string
 	/** a base value of its own ("Skids" gambling): only wild boosts help */
 	flat?: boolean
 }
